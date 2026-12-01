@@ -1,10 +1,12 @@
 'use client';
 import { useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
-import { CAMPAIGN_NAME_MAX, CampaignDraftSaveSchema, CampaignDraftSchema, calendarDays, outreachIsAutomatic, quietDays, shortDateLabel, workingDay, type CalendarSuggestion, type CampaignDraft } from '@/lib/campaign-planner';
+import { CAMPAIGN_NAME_MAX, CampaignDraftSaveSchema, CampaignDraftSchema, calendarDays, outreachIsAutomatic, quietDays, shortDateLabel, workingDay, type CalendarSuggestion, type CampaignDraft, type CampaignEvent } from '@/lib/campaign-planner';
 import { addDays } from '@/lib/dates';
 import type { LeftOut } from '@/lib/campaign-planning-service';
 import { prepareStudioAction, previewCalendarAction, saveCalendarAction } from '@/lib/actions/campaign-planner';
+import { eventChoicesAction } from '@/lib/actions/sales-portal';
+import type { PortalEvent } from '@/lib/sales-portal';
 import { optionLabel } from '@/lib/twenty/labels';
 import { PeoplePicker } from './people-picker';
 import { OutreachBuilder } from './outreach-builder';
@@ -25,8 +27,10 @@ type SaveState = 'idle' | 'saving' | 'saved' | 'failed';
  * reached, the paces that fill the most working days, and who was left out and why. Publishing
  * sends the request again and the server refits it; the fingerprint proves it is the plan shown.
  */
-export function CampaignWorkspace({ initial, pods, products, campaignId, revision: initialRevision, canPublish = true, status, today, audience = 'CRM', contactBase = '/people', section }: {
+export function CampaignWorkspace({ initial, pods, products, campaignId, revision: initialRevision, canPublish = true, status, today, audience = 'CRM', contactBase = '/people', section, eventsConnected = false }: {
   initial: CampaignDraft; pods: WorkspacePod[]; products: string[]; campaignId?: string; revision?: string; canPublish?: boolean; status?: string; today: string;
+  /** The Sales Portal is connected (Settings > Sales Portal): People asks whether this is an event campaign. */
+  eventsConnected?: boolean;
   /** SANDBOX: a cold campaign, fixed when it is made (W7, B045): cold contacts, the cold checks, and who claims whom. */
   audience?: 'CRM' | 'SANDBOX';
   /** Where a left-out person's page is: People, or the cold contact pages. */
@@ -258,6 +262,7 @@ export function CampaignWorkspace({ initial, pods, products, campaignId, revisio
         <Field label="End date" required><input aria-label="End date" type="date" value={draft.endDate} min={draft.startDate} onChange={e => patch({ endDate: e.target.value })} className={`w-full ${noWorkingDays ? '!border-amber-300' : ''}`} />{noWorkingDays && !startPassed && <p className="mt-1 text-xs text-amber-800">No working days in these dates. <button type="button" className="font-medium text-brand-700 hover:underline" onClick={() => patch({ endDate: firstWorkingDay })}>End on {shortDateLabel(firstWorkingDay)}</button></p>}</Field>
         <div className="md:col-span-2 lg:col-span-4"><span className="mb-2 block text-sm font-medium">Products</span><div className="flex flex-wrap gap-2">{products.map(p => <button key={p} type="button" aria-pressed={draft.productInterest.includes(p)} onClick={() => patch({ productInterest: draft.productInterest.includes(p) ? draft.productInterest.filter(x => x !== p) : [...draft.productInterest, p] })} className={draft.productInterest.includes(p) ? 'chip' : 'chip-muted !border !border-line'}>{optionLabel(p)}</button>)}</div></div>
       </section>
+      {(eventsConnected || draft.event) && <EventQuestion value={draft.event ?? null} podId={draft.podId} connected={eventsConnected} onChange={event => patch({ event })} />}
       <section className="surface p-5"><div className="mb-4 flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-semibold">Who will run this campaign?</h2>{cold && <p className="mt-1 text-sm text-ink-600">A contact nobody owns is claimed by the FO who runs it when the campaign starts. A contact someone owns stays theirs, so pick its owner too.</p>}</div><label className="flex items-center gap-3 text-sm">New people a day<input aria-label="Default new people per day" className="!w-20 !font-medium" type="number" min={1} max={500} value={draft.defaultBatchSize || ''} onChange={e => { const n = Number(e.target.value); patch({ defaultBatchSize: n, fos: draft.fos.map(f => f.batchSize === draft.defaultBatchSize ? { ...f, batchSize: n } : f) }); }} /></label></div>{pod && !pod.fos.length && <p className="text-sm text-ink-500">No FOs work in {pod.name}.</p>}<div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{pod?.fos.map(fo => { const selected = draft.fos.find(f => f.id === fo.id); return <div key={fo.id} className={`flex items-center justify-between gap-2 rounded-xl border p-3 ${selected ? 'border-brand-200 bg-brand-50/40' : 'border-line'}`}><label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" checked={!!selected} onChange={() => patch({ fos: selected ? draft.fos.filter(f => f.id !== fo.id) : [...draft.fos, { id: fo.id, batchSize: draft.defaultBatchSize }] })} />{fo.name}{selected && review?.droppedFos.some(d => d.id === fo.id) && <span className="text-xs font-normal text-ink-500">Sends nothing: {review.droppedFos.find(d => d.id === fo.id)!.reason}</span>}</label>{selected && <input type="number" aria-label={`${fo.name} new people per day`} min={1} max={500} value={selected.batchSize || ''} className="!w-20 !font-medium" onChange={e => patch({ fos: draft.fos.map(f => f.id === fo.id ? { ...f, batchSize: Number(e.target.value) } : f) })} />}</div>; })}</div></section>
       <section className="surface p-5"><div className="mb-4 flex flex-wrap items-center justify-between gap-2"><h2 className="font-semibold">{cold ? 'Your contacts' : 'Your audience'} <span className="ml-2 rounded-full bg-brand-50 px-2 py-1 font-medium text-brand-800">{draft.personIds.length}</span></h2></div><PeoplePicker audience={audience} campaignPodId={draft.podId} campaignFoIds={draft.fos.map(f => f.id)} campaignId={id} key={draft.podId} initialPod={pod?.podOwnerValue} value={draft.personIds} onChange={personIds => { setSubset(s => s.filter(id => personIds.includes(id))); patch({ personIds, assignments: Object.fromEntries(Object.entries(draft.assignments).filter(([id]) => personIds.includes(id))) }); }} /></section>
     </>}
@@ -314,6 +319,55 @@ function weekendOnly(start: string, end: string) {
   if (!start || !end || end < start || calendarDays(start, end).length) return null;
   let d = start; while (!workingDay(d)) d = addDays(d, 1);
   return d;
+}
+
+type EventChoices = { key: string; events: PortalEvent[] } | { key: string; error: string };
+
+/**
+ * "Is this an event campaign?" (owner, 1 Dec 2026), then before or after the event, then which of the pod's
+ * registered events in the Sales Portal. Never holds the campaign up: when the list cannot be loaded the line says
+ * so and the person carries on, and an event chosen before stays chosen.
+ */
+function EventQuestion({ value, podId, connected, onChange }: { value: CampaignEvent | null; podId: string; connected: boolean; onChange: (event: CampaignEvent | null) => void }) {
+  const [choices, setChoices] = useState<EventChoices | null>(null);
+  const phase = value?.phase;
+  const key = phase && podId ? `${podId}|${phase}` : '';
+  // One request per pod and phase; a newer question replaces an older answer.
+  useEffect(() => {
+    if (!key || !phase) return;
+    if (!connected) { setChoices({ key, error: 'The event list could not be loaded.' }); return; }
+    let live = true;
+    setChoices(null);
+    eventChoicesAction(podId, phase).then(r => { if (live) setChoices(r.ok ? { key, events: r.events } : { key, error: r.error }); }, () => { if (live) setChoices({ key, error: 'The event list could not be loaded.' }); });
+    return () => { live = false; };
+  }, [key, podId, phase, connected]);
+  const current = choices?.key === key ? choices : null;
+  const events = current && 'events' in current ? current.events : null;
+  const listed = value?.id ? events?.find(e => e.id === value.id) : undefined;
+  // An event opened from the portal comes without its name; the list gives it.
+  useEffect(() => { if (value?.id && !value.name && listed) onChange({ ...value, name: listed.name }); }, [listed, value, onChange]);
+  const pods = new Set(events?.map(e => e.podName ?? '')).size > 1;
+  const label = (e: PortalEvent) => [e.name, e.when, e.place, pods ? e.podName : null].filter(Boolean).join(' · ');
+  const choice = (on: boolean, text: string, click: () => void) => <button type="button" aria-pressed={on} onClick={click} className={on ? 'chip' : 'chip-muted !border !border-line'}>{text}</button>;
+  return <section className="surface space-y-4 p-5" aria-label="Event">
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2"><span className="w-56 text-sm font-medium">Is this an event campaign?</span><div className="flex flex-wrap gap-2">{choice(!value, 'No', () => onChange(null))}{choice(!!value, 'Yes', () => { if (!value) onChange({ phase: 'PRE' }); })}</div></div>
+    {value && <>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2"><span className="w-56 text-sm font-medium">Before or after the event?</span><div className="flex flex-wrap gap-2">{choice(value.phase === 'PRE', 'Before the event', () => { if (value.phase !== 'PRE') onChange({ phase: 'PRE' }); })}{choice(value.phase === 'POST', 'After the event', () => { if (value.phase !== 'POST') onChange({ phase: 'POST' }); })}</div></div>
+      <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
+        <label htmlFor="campaign-event" className="w-56 pt-2 text-sm font-medium">Which event?</label>
+        <div className="min-w-0 flex-1 space-y-1.5">
+          {events ? <select id="campaign-event" aria-label="Which event" value={value.id ?? ''} onChange={e => { const picked = events.find(x => x.id === e.target.value); onChange(picked ? { phase: value.phase, id: picked.id, name: picked.name } : { phase: value.phase }); }} className="w-full max-w-xl">
+            <option value="">{events.length ? 'Choose an event' : 'No registered events to choose from'}</option>
+            {value.id && !listed && <option value={value.id}>{value.name ?? 'The event chosen before'} (not in the list now)</option>}
+            {events.map(e => <option key={e.id} value={e.id}>{label(e)}</option>)}
+          </select>
+            : current ? <p role="status" className="pt-2 text-sm text-amber-800">{'error' in current ? current.error : ''}{value.id ? ` Kept: ${value.name ?? 'the event chosen before'}.` : ''}</p>
+            : <p role="status" className="pt-2 text-sm text-ink-500">Loading the pod’s events…</p>}
+          {events && !events.length && <p className="text-xs text-ink-500">Events registered for this pod on the Sales Portal appear here.</p>}
+        </div>
+      </div>
+    </>}
+  </section>;
 }
 
 function PlanSummary({ review, pod, contactBase, onAddFo, onUntick, onApply, busy, undo }: { review: Review; pod?: WorkspacePod; contactBase: string; onAddFo: (id: string) => void; onUntick: (ids: string[]) => void; onApply: (s: CalendarSuggestion) => void; busy: boolean; undo?: ReactNode }) {

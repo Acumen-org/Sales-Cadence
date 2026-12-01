@@ -62,6 +62,12 @@ enum CampaignAudience {
   SANDBOX
 }
 
+/// Whether an event campaign runs before or after its event (the Sales Portal's Events, owner 1 Dec 2026).
+enum CampaignEventPhase {
+  PRE
+  POST
+}
+
 enum CampaignSource {
   IDS
   CSV
@@ -335,6 +341,12 @@ model Campaign {
   runNumber Int @default(1)
   /// Which table personIds refers to: Twenty people (CRM) or sandbox contacts. Never mixed.
   audience       CampaignAudience @default(CRM)
+  /// The Sales Portal event this campaign is for (its track id, trk-…), with its phase and the event's name
+  /// when it was chosen. The id and phase are set together or not at all (the name only when it was known); the
+  /// portal reads them through the read API.
+  eventId        String?
+  eventPhase     CampaignEventPhase?
+  eventName      String?
   createdById    String?
   createdAt      DateTime       @default(now())
   updatedAt      DateTime       @updatedAt

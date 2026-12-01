@@ -71,6 +71,13 @@ const EnvSchema = z.object({
   LINKEDIN_CONSOLE_URL: z.string().optional(),
   LINKEDIN_CONSOLE_API_KEY: z.string().optional(),
   LINKEDIN_CONSOLE_WEBHOOK_SECRET: z.string().optional(),
+  /**
+   * The Sales Portal (owner, 1 Dec 2026): its address and a key with "Read registered events", for the studio's
+   * "Which event?" list. Each overrides what an admin saved under Settings > Sales Portal. Unset there too: the
+   * studio does not ask about events.
+   */
+  SALES_PORTAL_URL: z.string().optional(),
+  SALES_PORTAL_EVENTS_KEY: z.string().optional(),
   WORKER_TICK_SECONDS: z.coerce.number().int().positive().default(300),
   CRM_SYNC_SECONDS: z.coerce.number().int().min(15).max(300).default(60),
   RECONCILE_HOUR: z.coerce.number().int().min(0).max(23).default(2),

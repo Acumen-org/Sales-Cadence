@@ -6,7 +6,7 @@ import { canAddFromAnyPod, canApproveCampaign, canEditCampaign, ROLE_LABELS, ROL
 import { campaignAudienceIssues, type AudienceIssueKind } from './campaign-audience';
 import { cachedPersonName } from './person-cache';
 import { cleanRichText } from './rich-text';
-import { CampaignDraftSaveSchema, CampaignDraftSchema, calendarDays, dateRangeLabel, outreachIsAutomatic, shortDateLabel, spacingInWords, suggestCampaignCalendar, type CalendarSuggestion, type CampaignDraft, type CampaignCalendar, type PlanIssue, type PlannerPerson } from './campaign-planner';
+import { CampaignDraftSaveSchema, CampaignDraftSchema, calendarDays, campaignEventColumns,dateRangeLabel, outreachIsAutomatic, shortDateLabel, spacingInWords, suggestCampaignCalendar, type CalendarSuggestion, type CampaignDraft, type CampaignCalendar, type PlanIssue, type PlannerPerson } from './campaign-planner';
 import { fitCampaign, isFit, type CampaignFit, type FitPace, type FitProblem } from './campaign-fit';
 import { outreachRecipe } from './campaign-starter';
 import { logAudit, userActor } from './audit';
@@ -226,6 +226,7 @@ async function saveDraft(input: unknown, user: SessionUser, options: SaveOptions
       productInterest: d.productInterest, startsPerFoPerDay: d.defaultBatchSize || null, sequenceId: sequenceIds.default,
       plannerDraft: json({ ...d, sequenceIds }), publishedPlan: Prisma.DbNull,
       status: existing?.followupSourceId ? 'PENDING_APPROVAL' as const : 'DRAFT' as const, hardStopAtEnd: true, approvedAt: null, approvedById: null,
+      ...campaignEventColumns(d.event),
     };
     const campaign = existing ? await tx.campaign.update({ where: { id }, data }) : await tx.campaign.create({ data: { id, ...data, createdById: user.id, audience: options.audience ?? 'CRM' } });
     await dropStaleFlows(tx, existing?.plannerDraft, sequenceIds);
@@ -287,6 +288,8 @@ export async function saveCampaignCalendar(input: unknown, user: SessionUser, op
       // A cold plan keeps who was left out and why, and its notes, so the campaign page says so after the redirect (B047).
       publishedPlan: json({ ...fresh.calendar, sequenceIds, ...(fresh.cold ? { cold: { ...fresh.cold, leftOut: fresh.leftOut.map(l => ({ id: l.id, name: l.name, reason: l.reason })) } } : {}) }),
       status: 'SCHEDULED' as const, hardStopAtEnd: true, approvedAt: new Date(), approvedById: user.id,
+      // The event is the request's: the planner fits people and paces, never which event this is for.
+      ...campaignEventColumns(request.event),
     };
     const campaign = existing ? await tx.campaign.update({ where: { id }, data }) : await tx.campaign.create({ data: { id, ...data, createdById: user.id, audience: options.audience ?? 'CRM' } });
     await dropStaleFlows(tx, existing?.plannerDraft, sequenceIds);

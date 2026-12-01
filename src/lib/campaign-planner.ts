@@ -7,6 +7,20 @@ const PACE_RANGE = 'New people a day must be a whole number from 1 to 500.';
 /** B199: the name limit, said in the field and in the refusal, never a silent cut. */
 export const CAMPAIGN_NAME_MAX = 120;
 const NAME_TOO_LONG = `Campaign names can be up to ${CAMPAIGN_NAME_MAX} characters. Shorten this one.`;
+/**
+ * The studio's answer to "Is this an event campaign?" (owner, 1 Dec 2026): absent or null for no; otherwise before
+ * or after the event and, once chosen, the Sales Portal's track id and the event's name. Only a chosen event is
+ * written to the campaign (campaignEventColumns).
+ */
+export const CampaignEventSchema = z.object({
+  phase: z.enum(['PRE', 'POST']),
+  id: z.string().trim().min(1).max(100).regex(/^[A-Za-z0-9_-]+$/, 'That event cannot be read. Choose it again.').optional(),
+  name: z.string().trim().max(300).optional(),
+}).nullable().optional();
+export type CampaignEvent = NonNullable<z.infer<typeof CampaignEventSchema>>;
+/** The campaign's three event columns from the studio's answer: an event and its phase together, or none. */
+export const campaignEventColumns = (e: z.infer<typeof CampaignEventSchema>) =>
+  e?.id ? { eventId: e.id, eventPhase: e.phase, eventName: e.name || null } : { eventId: null, eventPhase: null, eventName: null };
 export const CampaignDraftSchema = z.object({
   name: z.string().trim().min(1, 'Name your campaign.').max(CAMPAIGN_NAME_MAX, NAME_TOO_LONG),
   podId: z.string().min(1), startDate: date, endDate: date,
@@ -20,6 +34,7 @@ export const CampaignDraftSchema = z.object({
   foAssignments: z.record(z.string(), z.string()).optional(),
   /** Set once someone edits the outreach; until then the studio may reshape the starter. */
   outreachEdited: z.boolean().optional(),
+  event: CampaignEventSchema,
 }).superRefine((d, ctx) => {
   const issue = (message: string) => ctx.addIssue({ code: 'custom', message });
   if (d.endDate < d.startDate || diffDays(d.startDate, d.endDate) > 366) issue('The end date must be on or after the start date, and within a year of it.');
@@ -50,6 +65,7 @@ export const CampaignDraftSaveSchema = z.object({
   assignments: z.record(z.string(), z.string()),
   foAssignments: z.record(z.string(), z.string()).optional(),
   outreachEdited: z.boolean().optional(),
+  event: CampaignEventSchema,
 });
 export type PlannerPerson = { id: string; name: string; ownerMemberId: string | null; tags: string[]; contactType: string[]; tier: string | null };
 export type PlannerFo = { id: string; name: string; twentyMemberId: string | null };
