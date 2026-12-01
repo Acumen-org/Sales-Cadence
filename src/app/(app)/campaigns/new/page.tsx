@@ -13,6 +13,7 @@ import type { CampaignDraft } from '@/lib/campaign-planner';
 import { diffDays } from '@/lib/dates';
 import { workspaceTimezone } from '@/lib/workspace';
 import { COLD_CAMPAIGNS_HREF, COLD_CONTACT_BASE } from '@/lib/subject';
+import { salesPortalConnection } from '@/lib/sales-portal';
 
 /**
  * The campaign studio. `?audience=cold` makes a cold campaign (PLAN 4.4): Cold outreach's New
@@ -23,18 +24,21 @@ export async function generateMetadata({ searchParams }: { searchParams: Promise
   return { title: (await searchParams).audience === 'cold' ? 'New campaign · Campaigns · Cold outreach' : 'New campaign · Campaigns' };
 }
 
-export default async function NewCampaignPage({ searchParams }: { searchParams: Promise<{ ids?: string; restart?: string; audience?: string }> }) {
+export default async function NewCampaignPage({ searchParams }: { searchParams: Promise<{ ids?: string; restart?: string; audience?: string; event?: string; phase?: string }> }) {
   const user = await requireUser();
   if (!canCreateCampaign(user)) redirect('/campaigns');
-  const { ids, restart, audience: asked } = await searchParams;
-  const data = await campaignWorkspaceData(user);
+  const { ids, restart, audience: asked, event: eventId, phase } = await searchParams;
+  const [data, eventsConnected] = await Promise.all([campaignWorkspaceData(user), salesPortalConnection().then(Boolean)]);
+  // The Sales Portal's "Start a campaign" opens `?event=<track id>&phase=pre|post`: the event questions come answered.
+  const eventPhase = phase === 'post' ? 'POST' as const : phase === 'pre' ? 'PRE' as const : undefined;
+  const event = typeof eventId === 'string' && /^[A-Za-z0-9_-]{1,100}$/.test(eventId) ? { phase: eventPhase ?? 'PRE' as const, id: eventId } : eventPhase ? { phase: eventPhase } : undefined;
   // The studio and the planner read the same clock: the workspace's.
   const today = todayIn(workspaceTimezone());
   const studio = (audience: 'CRM' | 'SANDBOX', initial: CampaignDraft) => {
     const cold = audience === 'SANDBOX';
     return <div className="px-4 py-5 sm:px-6">
       {cold && <><ActiveSection href={COLD_CONTACT_BASE} /><div className="mb-4 surface"><ColdOutreachTabs current="campaigns" pushes={seesPushes(user)} /></div></>}
-      <CampaignWorkspace today={today} pods={data.pods} products={[...defaultTwentySchema.personValues.productInterest]} initial={initial} audience={audience} {...(cold ? { contactBase: COLD_CONTACT_BASE, section: { label: 'Cold outreach · Campaigns', href: COLD_CAMPAIGNS_HREF } } : {})} />
+      <CampaignWorkspace eventsConnected={eventsConnected} today={today} pods={data.pods} products={[...defaultTwentySchema.personValues.productInterest]} initial={initial} audience={audience} {...(cold ? { contactBase: COLD_CONTACT_BASE, section: { label: 'Cold outreach · Campaigns', href: COLD_CAMPAIGNS_HREF } } : {})} />
     </div>;
   };
   if (restart) {
@@ -54,6 +58,6 @@ export default async function NewCampaignPage({ searchParams }: { searchParams: 
   return studio(asked === 'cold' ? 'SANDBOX' : 'CRM', {
     name: '', podId: data.pods[0]?.id ?? '', startDate: today, endDate: addDays(today, 42), defaultBatchSize: 20,
     fos: [], productInterest: [], personIds: [...new Set(ids?.split(',').filter(Boolean) ?? [])], assignments: {},
-    flows: [{ id: 'default', name: 'Default', steps: data.defaultSteps }], outreachEdited: false,
+    flows: [{ id: 'default', name: 'Default', steps: data.defaultSteps }], outreachEdited: false, ...(event ? { event } : {}),
   });
 }

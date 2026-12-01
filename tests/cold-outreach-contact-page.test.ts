@@ -401,6 +401,9 @@ describe('Cold contact page: tabs (S10)', () => {
   });
 });
 
+/** The day the action ran, as the page writes it ("1 Dec 2026"), in whatever month the suite runs. */
+const TODAY = '\\d{1,2} [A-Z][a-z]{2} \\d{4}';
+
 describe('Cold contact page: tombstones (S10)', () => {
   it('N104: an opted-out contact has a red Do not contact banner: who, when, where, and what it means', async () => {
     const c = await readyContact(b.users.alisa.id, b.pods.Alisa.id);
@@ -411,7 +414,7 @@ describe('Cold contact page: tombstones (S10)', () => {
     const html = await draw(c.id, alisa);
     const words = text(html);
     expect(html).toMatch(/bg-red-50/);
-    expect(words).toMatch(new RegExp(`Do not contact since \\d+ Nov 2026, set by ${K} on the contact page\\. Why: Asked by email`));
+    expect(words).toMatch(new RegExp(`Do not contact since ${TODAY}, set by ${K} on the contact page\\. Why: Asked by email`));
     expect(words).toContain('Do not email, call or message this person. Cadence blocks calls and campaigns.');
     // Nothing to do here but Erase, for an admin.
     expect(words).not.toContain('Log a call');
@@ -425,7 +428,7 @@ describe('Cold contact page: tombstones (S10)', () => {
     expect(await sandboxActions.removeContactsAction(fd({ ids: c.id, reason: 'Not a fit' }))).toEqual(expect.objectContaining({ ok: true }));
     const html = text(await draw(c.id, alisa));
     expect(html).toContain('Removed contact');
-    expect(html).toMatch(new RegExp(`Removed by ${A} on \\d+ Nov 2026\\. Why: Not a fit`));
+    expect(html).toMatch(new RegExp(`Removed by ${A} on ${TODAY}\\. Why: Not a fit`));
     expect(html).toContain('were cleared');
     expect(html).not.toContain('Pod Alisa');
     // N027: Opt out for any sales user (Karson, not the owner), Erase for admins only.
@@ -440,7 +443,7 @@ describe('Cold contact page: tombstones (S10)', () => {
     expect(await sandboxActions.eraseContactAction(fd({ id: c.id }))).toEqual(expect.objectContaining({ ok: true }));
     const erased = text(await draw(c.id, ria));
     expect(erased).toContain('Erased contact');
-    expect(erased).toMatch(new RegExp(`Erased by ${R} on \\d+ Nov 2026`));
+    expect(erased).toMatch(new RegExp(`Erased by ${R} on ${TODAY}`));
     expect((await loadContactPage(c.id, ria))!.more.show).toBe(false);
   });
 

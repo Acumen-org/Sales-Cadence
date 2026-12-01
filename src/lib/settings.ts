@@ -248,6 +248,16 @@ export const EmailSettingsSchema = z.object({
   workEndHour: z.number().int().min(13).max(23).default(19),
 });
 
+/**
+ * The Sales Portal (owner, 1 Dec 2026): where the studio's "Which event?" list comes from. Entered by an admin in
+ * Settings > Sales Portal, no server step, as the LinkedIn key is. SALES_PORTAL_URL and SALES_PORTAL_EVENTS_KEY,
+ * when set, win. The key is stored like the Twenty key and never sent to a browser.
+ */
+export const SalesPortalSettingsSchema = z.object({
+  url: z.string().trim().max(300).default(''),
+  eventsKey: z.string().trim().max(500).default(''),
+});
+
 // .prefault, not .default: Zod 4 returns a default as given, so only a parsed {} fills in each
 // section's own defaults (what .default({}) did in Zod 3).
 export const SettingsSchema = z.object({
@@ -261,6 +271,7 @@ export const SettingsSchema = z.object({
   linkedin: LinkedInSettingsSchema.prefault({}),
   meetings: MeetingsSettingsSchema.prefault({}),
   email: EmailSettingsSchema.prefault({}),
+  salesPortal: SalesPortalSettingsSchema.prefault({}),
 });
 
 export type Settings = z.infer<typeof SettingsSchema>;

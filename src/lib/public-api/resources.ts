@@ -79,6 +79,8 @@ const SEQUENCE = pick('id', 'name', 'description', 'archived', 'campaignOwned', 
 const CAMPAIGN = pick(
   'id', 'name', 'sequenceId', 'podId', 'sourceType', 'sourceRef', 'assignmentMode', 'startDate', 'endDate', 'startsPerFoPerDay', 'hardStopAtEnd', 'status', 'description',
   'followupSourceId', 'followupSourceRun', 'followupWaitDays', 'approvedAt', 'approvedById', 'runNumber', 'audience', 'createdById', 'createdAt', 'updatedAt',
+  // The Sales Portal's event, read by its Events page (owner, 1 Dec 2026).
+  'eventId', 'eventPhase', 'eventName',
 );
 const ENROLLMENT = pick(
   'id', 'personId', 'sandboxContactId', 'companyId', 'foUserId', 'podId', 'campaignId', 'campaignRun', 'cycle', 'sequenceId', 'startDate', 'currentStep', 'currentStepId',

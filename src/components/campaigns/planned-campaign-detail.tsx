@@ -47,6 +47,7 @@ export function PlannedCampaignDetail({ campaign: c, manager, editor = manager, 
           <Link href={back.href} className="text-[12.5px] font-medium text-[#c1d4ca] hover:text-white">← {back.label}</Link>
           <p className="mt-4 flex items-center gap-2 text-[10.5px] font-semibold uppercase tracking-[0.16em] text-[#d5e9ad]"><IconCampaigns size={13} /> {cold ? 'Cold campaign' : 'Campaign'}<span className={`rounded-full px-2 py-0.5 text-[10.5px] normal-case tracking-normal ${c.status === 'ACTIVE' ? 'bg-[#d5e9ad] text-[#203e35]' : 'bg-white/10 text-white'}`}>{campaignStatusLabel(c.status)}</span></p>
           <h1 className="mt-2 break-words text-[30px] font-semibold leading-tight tracking-[-0.03em]">{c.name}</h1>
+          {c.eventId ? <p className="mt-1 text-[13px] text-[#c1d4ca]">{c.eventPhase === 'POST' ? 'After' : 'Before'} the event: <span className="font-medium text-white">{c.eventName ?? 'chosen on the Sales Portal'}</span></p> : null}
         </div>
         <div className="flex flex-wrap gap-2">{editor && editable && <Link className="btn-primary" href={`/campaigns/${c.id}/edit`}>Edit campaign</Link>}{canDelete && <DeleteCampaign id={c.id} name={c.name} simple={!people.launched} />}{manager && ['STOPPED', 'COMPLETED'].includes(c.status) && <Link className="btn-primary" href={`/campaigns/new?restart=${c.id}`}>Plan another run</Link>}{manager && c.status !== 'PENDING_APPROVAL' && <CampaignLifecycle campaignId={c.id} status={c.status} name={c.name} />}</div>
       </div>
