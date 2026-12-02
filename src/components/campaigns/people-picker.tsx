@@ -195,7 +195,7 @@ export function PeoplePicker({ campaignPodId, campaignFoIds, campaignId, value, 
                     {r.ineligibleReason ? <div className={`truncate text-[12px] ${r.state === 'Do not contact' ? 'text-red-700' : 'text-ink-600'}`}>{r.ineligibleReason}{r.company ? <span className="text-ink-400"> · {r.company}</span> : null}</div> : r.title || r.company ? <div className={`truncate text-[12px] ${disabled.has(r.id) ? 'text-ink-400' : 'text-ink-500'}`}>{[r.title, r.company].filter(Boolean).join(' · ')}</div> : null}
                   </td>
                   {cold ? <>
-                    <td className="truncate text-[12.5px] text-ink-700">{r.owner ?? <span className="text-amber-800">Unclaimed</span>}{r.pod ? <div className="truncate text-[12px] text-ink-500">{r.pod}</div> : null}</td>
+                    <td className="truncate text-[12.5px] text-ink-700">{r.owner ?? <span className="text-ink-900">Unclaimed</span>}{r.pod ? <div className="truncate text-[12px] text-ink-500">{r.pod}</div> : null}</td>
                     <td className={`truncate text-[12.5px] ${r.readyTone === 'green' ? 'text-emerald-700' : 'text-ink-600'}`}>{r.ready ?? <span className="text-ink-300">-</span>}</td>
                   </> : <>
                     <td className="truncate text-[12.5px] text-ink-700">{r.pod ?? <span className="text-ink-300">-</span>}</td>

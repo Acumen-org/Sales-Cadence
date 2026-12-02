@@ -49,9 +49,14 @@ type Props = ConfirmOptions & {
 export function ConfirmDialog({ title, effects = [], body, confirmLabel = 'Confirm', cancelLabel = 'Cancel', tone = 'primary', reason, onConfirm, onCancel, pending = false, error = null, children, confirmDisabled = false }: Props) {
   const [text, setText] = useState('');
   const missing = Boolean(reason?.required && !text.trim());
-  // Focus starts on the reason when there is one, else on Cancel (the first control), never on the act itself.
+  // Focus starts on the reason when there is one, else on the first control: Cancel, or a choice the
+  // dialog holds. Never on the act itself.
+  // Only the confirm button confirms (owner, 2 Dec 2026): it is a plain button, not the form's submit,
+  // so Enter pressed on a tick box or a choice above it does nothing, and Enter on Cancel cancels.
+  // A submit stops here too: the dialog is drawn inside the form that asked (ActionForm), and must not
+  // send that form again.
   return <Modal label={title} onClose={() => { if (!pending) onCancel(); }} className="max-w-md">
-    <form className="space-y-4 p-5" onSubmit={(e) => { e.preventDefault(); if (!missing && !confirmDisabled && !pending) onConfirm({ reason: text.trim() }); }}>
+    <form className="space-y-4 p-5" onSubmit={(e) => { e.preventDefault(); e.stopPropagation(); }}>
       <h2 className="text-base font-semibold text-ink-900">{title}</h2>
       {effects.length ? <ul className="list-disc space-y-1 pl-5 text-[13px] text-ink-700">{effects.map((e, i) => <li key={i}>{e}</li>)}</ul> : null}
       {body ? <div className="text-[13px] text-ink-700">{body}</div> : null}
@@ -63,7 +68,7 @@ export function ConfirmDialog({ title, effects = [], body, confirmLabel = 'Confi
       {missing ? <p className="text-[12px] text-ink-500">{reason?.missingHint ?? 'Write the reason to go on.'}</p> : null}
       <div className="flex justify-end gap-2">
         <button type="button" className="btn-secondary" disabled={pending} onClick={onCancel}>{cancelLabel}</button>
-        <button type="submit" className={tone === 'danger' ? 'btn-danger' : 'btn-primary'} disabled={pending || missing || confirmDisabled}>{pending ? 'Working' : confirmLabel}</button>
+        <button type="button" className={tone === 'danger' ? 'btn-danger' : 'btn-primary'} disabled={pending || missing || confirmDisabled} onClick={() => { if (!missing && !confirmDisabled && !pending) onConfirm({ reason: text.trim() }); }}>{pending ? 'Working' : confirmLabel}</button>
       </div>
     </form>
   </Modal>;

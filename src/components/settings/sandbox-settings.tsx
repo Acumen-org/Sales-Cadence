@@ -9,6 +9,7 @@ import { Check } from '@/components/settings/settings-forms';
 import { SyncNowButton } from '@/components/settings/sync-now-button';
 import { cleanupSandboxCrmNowAction, runCrmCheckNowAction, saveCallingSettingsAction, saveSandboxSettingsAction } from '@/lib/actions/settings';
 import { addSuppressionAction } from '@/lib/actions/sandbox';
+import { addSuppressionConfirm } from '@/lib/outreach/confirm-words';
 import { importCallsNowAction, setCallerNumberAction } from '@/lib/actions/call-forms';
 import { optionLabel } from '@/lib/twenty/labels';
 import type { CrmChoice, CrmValueChoices } from '@/lib/sandbox/cold-settings';
@@ -66,7 +67,8 @@ export function ColdOutreachRulesForm({ s, choices }: { s: SandboxSettings; choi
 }
 
 export function SuppressionForm() {
-  return <ActionForm action={addSuppressionAction} resetOnSuccess className="flex flex-wrap items-end gap-2 p-4">
+  // Adding opts out everyone the value matches, for good, so it asks first and names the value.
+  return <ActionForm action={addSuppressionAction} resetOnSuccess className="flex flex-wrap items-end gap-2 p-4" confirm={(fd) => addSuppressionConfirm(String(fd.get('kind') ?? ''), String(fd.get('value') ?? ''))}>
     <label className="block text-xs text-ink-500">Kind<select name="kind" defaultValue="email" className="mt-1"><option value="email">Email</option><option value="phone">Phone</option><option value="linkedin">LinkedIn</option></select></label>
     <label className="block text-xs text-ink-500">Value<input name="value" required className="mt-1 w-72" /></label>
     <button type="submit" className="btn-secondary btn-sm">Add to the list</button>
@@ -115,7 +117,7 @@ export function CallerNumberRow({ number, friendlyName, holder, suggestion, user
     <span className="w-56 shrink-0">{holder ? <Badge tone="green">Assigned to {holder.name}</Badge> : suggestion ? <Badge tone="amber">{`Suggested: ${suggestion.name}, not assigned`}</Badge> : <Badge>Not assigned</Badge>}</span>
     <select aria-label={`Rep for ${number}`} value={to} onChange={(e) => setTo(e.target.value)} className="!w-44 !py-1 text-[13px]"><option value="">Nobody</option>{users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select>
     <button type="button" className="btn-secondary btn-sm" disabled={pending || to === (holder?.id ?? '')} onClick={() => { void save(); }}>{to ? 'Assign' : 'Clear'}</button>
-    {former ? <span className="text-[12px] text-amber-800">Was {former}</span> : null}
+    {former ? <span className="text-[12px] text-ink-900">Was {former}</span> : null}
     {result ? <span role="status" className={`text-[12px] ${result.ok ? 'text-emerald-700' : 'text-red-700'}`}>{result.text}</span> : null}
   </div>;
 }

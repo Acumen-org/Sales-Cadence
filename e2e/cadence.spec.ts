@@ -141,6 +141,10 @@ test('task flow: complete an email, log a call with an outcome, skip with a boun
   await page.getByRole('button', { name: /^Skip(: .+)?$/ }).first().click();
   await page.getByLabel('Why?', { exact: true }).selectOption('bounced');
   await page.getByRole('button', { name: 'Skip step' }).first().click();
+  // A reason that ends the sequence asks first (2 Dec 2026), in Cadence's own dialog.
+  const skipConfirm = page.getByRole('dialog').last();
+  await expect(skipConfirm.getByRole('heading')).toHaveText(/^Skip this step and end .+ for .+\?$/);
+  await skipConfirm.getByRole('button', { name: 'Skip and end', exact: true }).click();
   await expect(page.getByText(/Skipped and removed from the sequence \(bounced\)/)).toBeVisible();
 
   // Person page reflects it
@@ -181,8 +185,8 @@ test('answered call finishes the sequence as replied and shows on Home', async (
   await page.goto('/home');
   await expect(page.getByRole('heading', { name: /this week/ })).toBeVisible();
   // The enrollment's own FO gets the credit, so somebody in the pod table has a reply this week.
-  // FO, This week, Done, Overdue, Due today, Later this week, Replies: the seventh column.
-  const replyCells = await page.locator('table tbody tr td:nth-child(7)').allTextContents();
+  // FO, This week, Replies: the third column.
+  const replyCells = await page.locator('table tbody tr td:nth-child(3)').allTextContents();
   expect(replyCells.some((v) => Number(v.trim()) > 0)).toBe(true);
   // And the person is finished as replied.
   await page.goto('/people?q=' + encodeURIComponent(person.split(' ')[1] ?? person));

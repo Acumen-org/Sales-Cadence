@@ -11,10 +11,13 @@ import { formatLocalDate } from '@/lib/dates';
 import { IconCheck, IconChevronLeft, IconChevronRight, IconClock, IconExternal, IconPhone, IconSkip } from '@/components/icons';
 import { useConfirm } from '@/components/confirm-dialog';
 import { optOutConfirm, rowControlLabel } from '@/lib/task-cues';
+import { endSequenceConfirm, jumpToStepConfirm, skipEndsSequenceConfirm } from '@/lib/confirms';
 import { WorkingDayHint } from './working-day-hint';
 
-export type DispositionOption = { key: string; label: string; answered: boolean };
-export type SkipReasonOption = { key: string; label: string; exit: string };
+/** `endsAsReplied`: logging this outcome finishes the sequence as replied (an answered call, while Settings > Rules count one as a reply). */
+export type DispositionOption = { key: string; label: string; answered: boolean; endsAsReplied?: boolean };
+/** `ends`: this reason ends the sequence as Settings > Rules stand ("Email bounced" only while "exit on bounce" is on). */
+export type SkipReasonOption = { key: string; label: string; exit: string; ends: boolean; badEmail?: boolean; badPhone?: boolean };
 
 type Props = {
   fixedCalendar?: boolean;
@@ -55,6 +58,10 @@ type Props = {
   endReasons?: 'all' | 'cold';
   /** Settings > Rules' working days, for the weekend cue on the snooze date (N103). */
   workingDays?: number[];
+  /** The campaign (or, outside one, the sequence) the step belongs to, named by the confirms that end it. */
+  campaignName?: string | null;
+  /** Settings > Rules: a reply pauses the firm's other people, which the End sequence confirm says. */
+  replyPausesColleagues?: boolean;
 };
 
 type Panel = 'none' | 'call' | 'skip' | 'snooze' | 'more';
@@ -159,14 +166,16 @@ export function TaskActions(p: Props) {
 
   const submitSkip = useCallback(async () => {
     // B059: "Asked not to be contacted" opts the person out for good, so it asks first, naming what it does.
-    const confirm = optOutConfirm(p.skipReasons.find((r) => r.key === reasonKey)?.exit, who);
+    // Any other reason that ends the sequence asks too (owner, 2 Dec 2026); a skip of the one step does not.
+    const reason = p.skipReasons.find((r) => r.key === reasonKey);
+    const confirm = optOutConfirm(reason?.exit, who) ?? (reason?.ends ? skipEndsSequenceConfirm({ name: p.subjectName, campaign: p.campaignName, cold: p.endReasons === 'cold', reasonLabel: reason.label, exit: reason.exit, badEmail: reason.badEmail, badPhone: reason.badPhone }) : null);
     if (confirm && !(await ask(confirm))) return;
     const fd = new FormData();
     fd.set('taskId', p.taskId);
     fd.set('reasonKey', reasonKey);
     if (skipNote.trim()) fd.set('note', skipNote.trim());
     run(() => skipTaskAction(fd));
-  }, [ask, skipNote, p.skipReasons, p.taskId, reasonKey, run, who]);
+  }, [ask, skipNote, p.campaignName, p.endReasons, p.skipReasons, p.subjectName, p.taskId, reasonKey, run, who]);
 
   const submitSnooze = useCallback(() => {
     const ids = p.snoozeTaskIds?.length ? p.snoozeTaskIds : [p.taskId];
@@ -178,8 +187,9 @@ export function TaskActions(p: Props) {
   }, [p.canPickSnoozeDate, p.snoozeTaskIds, p.taskId, run, snoozeDate]);
 
   const submitEnd = useCallback(async () => {
-    const confirm = optOutConfirm(endReason, who);
-    if (confirm && !(await ask(confirm))) return;
+    // Ending a sequence always asks first (owner, 2 Dec 2026), whatever the reason.
+    const confirm = optOutConfirm(endReason, who) ?? endSequenceConfirm({ name: p.subjectName, campaign: p.campaignName, cold: p.endReasons === 'cold', reason: endReason, pausesColleagues: p.replyPausesColleagues });
+    if (!(await ask(confirm))) return;
     const fd = new FormData();
     fd.set('taskId', p.taskId);
     if (endReason === 'replied' || endReason === 'no_reply') {
@@ -189,7 +199,7 @@ export function TaskActions(p: Props) {
       fd.set('reason', endReason);
       run(() => removeFromSequenceAction(fd));
     }
-  }, [ask, endReason, p.afterRepliedUrl, p.taskId, run, who]);
+  }, [ask, endReason, p.afterRepliedUrl, p.campaignName, p.endReasons, p.replyPausesColleagues, p.subjectName, p.taskId, run, who]);
 
   const [delegateTo, setDelegateTo] = useState('');
   const submitDelegate = useCallback(() => {
@@ -199,12 +209,14 @@ export function TaskActions(p: Props) {
     run(() => delegateTaskAction(fd));
   }, [delegateTo, p.snoozeTaskIds, p.taskId, run]);
 
-  const submitMove = useCallback(() => {
+  const submitMove = useCallback(async () => {
+    // The steps jumped over are never worked and there is no jumping back, so it asks first.
+    if (!(await ask(jumpToStepConfirm({ name: p.subjectName, campaign: p.campaignName, cold: p.endReasons === 'cold', fromStep: p.currentStep + 1, toStep: moveTo + 1, toLabel: p.steps.find((s) => s.index === moveTo)?.label })))) return;
     const fd = new FormData();
     fd.set('taskId', p.taskId);
     fd.set('stepIndex', String(moveTo));
     run(() => moveToStepAction(fd), false);
-  }, [moveTo, p.taskId, run]);
+  }, [ask, moveTo, p.campaignName, p.currentStep, p.endReasons, p.steps, p.subjectName, p.taskId, run]);
 
   // Keyboard shortcuts
   useEffect(() => {
@@ -339,7 +351,7 @@ export function TaskActions(p: Props) {
       {panel !== 'none' || error ? (
         <div className="mt-3">
           {error ? (
-            <p className="mb-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[12.5px] text-red-700" role="alert">
+            <p className="mb-2 rounded-lg border border-line bg-white px-3 py-2 text-[12.5px] text-red-700" role="alert">
               {error}
             </p>
           ) : null}
@@ -364,7 +376,7 @@ export function TaskActions(p: Props) {
                   >
                     <input type="radio" name="disposition" value={d.key} checked={disposition === d.key} onChange={() => setDisposition(d.key)} className="h-3.5 w-3.5" />
                     <span className="flex-1 font-normal text-ink-800">{d.label}</span>
-                    {d.answered ? <span className="rounded bg-emerald-50 px-1 text-[10px] text-emerald-700">answered</span> : null}
+                    {d.answered ? <span className="rounded bg-white px-1 text-[10px] text-emerald-700">answered</span> : null}
                     <span className="text-[10px] text-ink-300">{i + 1}</span>
                   </label>
                 ))}
@@ -386,13 +398,13 @@ export function TaskActions(p: Props) {
 
           {panel === 'skip' ? (
             <form
-              className="rounded-xl border border-amber-200 bg-amber-50/70 p-3.5"
+              className="rounded-xl border border-line bg-white p-3.5"
               onSubmit={(e) => {
                 e.preventDefault();
                 void submitSkip();
               }}
             >
-              <p className="mb-2 text-[12.5px] font-medium text-amber-800">Skip this one step</p>
+              <p className="mb-2 text-[12.5px] font-medium text-ink-900">Skip this one step</p>
               <div className="flex flex-wrap items-end gap-2">
                 <div className="min-w-[220px] space-y-1">
                   <label htmlFor={`reason-${p.taskId}`}>Why?</label>
@@ -400,7 +412,7 @@ export function TaskActions(p: Props) {
                     {p.skipReasons.map((r) => (
                       <option key={r.key} value={r.key}>
                         {r.label}
-                        {r.exit !== 'none' ? ' - ends the sequence' : ''}
+                        {r.ends ? ' - ends the sequence' : ''}
                       </option>
                     ))}
                   </select>
@@ -418,7 +430,7 @@ export function TaskActions(p: Props) {
 
           {panel === 'snooze' ? (
             <form
-              className="rounded-xl border border-sky-200 bg-sky-50/70 p-3.5"
+              className="rounded-xl border border-line bg-white p-3.5"
               onSubmit={(e) => {
                 e.preventDefault();
                 submitSnooze();
@@ -498,7 +510,7 @@ export function TaskActions(p: Props) {
                   className="space-y-2 border-t border-line pt-3"
                   onSubmit={(e) => {
                     e.preventDefault();
-                    submitMove();
+                    void submitMove();
                   }}
                 >
                   <p className="text-[12.5px] font-medium text-ink-700">Jump to another step</p>

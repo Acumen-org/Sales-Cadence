@@ -56,7 +56,7 @@ export default async function NumberCheckPage({ params }: { params: Promise<{ id
               <tbody>
                 {rows.map((r) => (
                   // The meeting the check was raised on stands out with a tint.
-                  <tr key={r.id} className={clsx(r.meeting.id === check.meetingId && 'bg-amber-50/60')}>
+                  <tr key={r.id} className={clsx(r.meeting.id === check.meetingId && 'bg-white')}>
                     <td className="whitespace-nowrap text-[12.5px]">{formatLocalDate(meetingDay(r.meeting.occurredAt), 'short')}</td>
                     <td className="text-[12.5px]"><Link href={`/meetings/${r.meeting.id}`} className="text-brand-700 hover:underline">{r.meeting.title}</Link></td>
                     <td className="text-[12.5px]">{r.meeting.bookedBy?.name ?? <Empty />}</td>
