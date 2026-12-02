@@ -47,9 +47,9 @@ export function TaskFlash({ message, tone = 'ok' }: { message: string; tone?: Fl
       <div
         role={tone === 'error' ? 'alert' : 'status'}
         aria-live="polite"
-        className={clsx('pointer-events-auto flex max-w-[min(90vw,34rem)] items-center gap-2.5 border bg-white/95 py-2 pl-3 pr-2 shadow-pop backdrop-blur', tone === 'ok' ? 'rounded-full border-emerald-200' : tone === 'warn' ? 'rounded-2xl border-amber-200' : 'rounded-2xl border-red-200')}
+        className={clsx('pointer-events-auto flex max-w-[min(90vw,34rem)] items-center gap-2.5 rounded-lg border border-line bg-white py-2 pl-3 pr-2 shadow-pop')}
       >
-        <span className={clsx('flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-white', tone === 'ok' ? 'bg-emerald-500' : tone === 'warn' ? 'bg-amber-500' : 'bg-red-600')}>
+        <span className={clsx('flex h-6 w-6 shrink-0 items-center justify-center', tone === 'ok' ? 'text-brand-700' : tone === 'warn' ? 'text-ink-900' : 'text-red-600')}>
           {tone === 'ok' ? <IconCheck size={14} /> : <IconAlert size={14} />}
         </span>
         <span className={clsx('min-w-0 flex-1 text-[13px] font-medium text-ink-800', tone === 'ok' && 'truncate')}>{message}</span>

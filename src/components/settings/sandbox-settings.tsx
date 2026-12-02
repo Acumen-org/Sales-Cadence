@@ -115,7 +115,7 @@ export function CallerNumberRow({ number, friendlyName, holder, suggestion, user
     <span className="w-56 shrink-0">{holder ? <Badge tone="green">Assigned to {holder.name}</Badge> : suggestion ? <Badge tone="amber">{`Suggested: ${suggestion.name}, not assigned`}</Badge> : <Badge>Not assigned</Badge>}</span>
     <select aria-label={`Rep for ${number}`} value={to} onChange={(e) => setTo(e.target.value)} className="!w-44 !py-1 text-[13px]"><option value="">Nobody</option>{users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select>
     <button type="button" className="btn-secondary btn-sm" disabled={pending || to === (holder?.id ?? '')} onClick={() => { void save(); }}>{to ? 'Assign' : 'Clear'}</button>
-    {former ? <span className="text-[12px] text-amber-800">Was {former}</span> : null}
+    {former ? <span className="text-[12px] text-ink-900">Was {former}</span> : null}
     {result ? <span role="status" className={`text-[12px] ${result.ok ? 'text-emerald-700' : 'text-red-700'}`}>{result.text}</span> : null}
   </div>;
 }

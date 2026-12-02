@@ -36,6 +36,6 @@ export async function ColdCampaignNotes({ campaign, launched, timezone }: { camp
   }
   if (!lines.length) return null;
   return <section className="space-y-2" aria-label="Before and at launch">
-    {lines.map((l) => <div key={l.title} role={l.tone === 'amber' ? 'status' : undefined} className={`rounded-xl border p-4 text-sm ${l.tone === 'amber' ? 'border-amber-200 bg-amber-50 text-amber-900' : 'border-line bg-white text-ink-700'}`}><p className="font-medium text-ink-900">{l.title}</p><p className="mt-1">{l.text}</p></div>)}
+    {lines.map((l) => <div key={l.title} role={l.tone === 'amber' ? 'status' : undefined} className={`rounded-xl border p-4 text-sm ${l.tone === 'amber' ? 'border-line bg-white text-ink-900' : 'border-line bg-white text-ink-700'}`}><p className="font-medium text-ink-900">{l.title}</p><p className="mt-1">{l.text}</p></div>)}
   </section>;
 }

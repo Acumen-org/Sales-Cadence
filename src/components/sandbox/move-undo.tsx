@@ -45,7 +45,7 @@ export function UndoMoveButton({ itemIds, label = 'Undo', confirm, campaigns = [
   });
   return <span className="inline-flex flex-wrap items-center gap-2">
     <button type="button" className="btn-secondary btn-sm" disabled={pending || !itemIds.length} onClick={() => { setResult(null); setOpen(true); }}>{finishing ? 'Finish undo' : label}</button>
-    {result ? <span role="status" className={clsx('text-[12px]', result.ok ? 'text-emerald-700' : 'text-amber-800')}>{result.text}</span> : null}
+    {result ? <span role="status" className={clsx('text-[12px]', result.ok ? 'text-emerald-700' : 'text-ink-900')}>{result.text}</span> : null}
     {open ? <ConfirmDialog
       title={finishing ? 'Finish the undo?' : itemIds.length > 1 ? `Undo ${itemIds.length} moves?` : 'Undo this move?'}
       body={finishing ? 'Cadence tries again to take off what is still in the CRM.' : confirm}

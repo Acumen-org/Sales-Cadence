@@ -24,7 +24,7 @@ function Tile({ label, value, hint, href, icon, tone }: { label: string; value: 
     <Link href={href} className="surface group relative block px-5 py-5 transition hover:border-brand-300 hover:shadow-md">
       <span className="flex items-center justify-between gap-2 text-[12px] font-medium text-ink-500">{label}<span className="text-ink-400 group-hover:text-brand-600">{icon}</span></span>
       <span className={clsx('metric-value mt-4 block', value === 0 || value === '0' ? 'text-ink-400' : undefined)}>{value}</span>
-      {hint ? <span className={`mt-3 block text-[11px] ${tone === 'warn' ? 'text-amber-700' : 'text-ink-600'}`}>{hint}</span> : null}
+      {hint ? <span className={`mt-3 block text-[11px] ${tone === 'warn' ? 'text-red-700' : 'text-ink-600'}`}>{hint}</span> : null}
     </Link>
   );
 }
@@ -34,7 +34,7 @@ function Tile({ label, value, hint, href, icon, tone }: { label: string; value: 
  * is in colour, against the muted words around it, rather than a jump to bold mid-sentence.
  */
 function N({ children, tone }: { children: React.ReactNode; tone?: 'warn' }) {
-  return <span className={clsx('font-medium tabular-nums', tone === 'warn' ? 'text-amber-800' : 'text-ink-900')}>{children}</span>;
+  return <span className={clsx('font-medium tabular-nums', tone === 'warn' ? 'text-red-700' : 'text-ink-900')}>{children}</span>;
 }
 
 /** Its own Suspense boundary, for hydration: see the note on the Activity page. Home missed once in thirty walks. */
@@ -131,6 +131,6 @@ async function HomeContent() {
 /** How late an overdue step is, or when a later one falls. */
 function DueLabel({ due, today }: { due: string; today: string }) {
   const late = diffDays(due, today);
-  const [tone, text] = due < today ? ['bg-red-50 text-red-700', late === 1 ? '1 day' : `${late} days`] : ['bg-canvas text-ink-600', formatLocalDate(due)];
-  return <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11.5px] font-medium tabular-nums ${tone}`}>{text}</span>;
+  const [tone, text] = due < today ? ['text-red-700', late === 1 ? '1 day late' : `${late} days late`] : ['text-ink-500', formatLocalDate(due)];
+  return <span className={`shrink-0 text-[12px] tabular-nums ${tone}`}>{text}</span>;
 }

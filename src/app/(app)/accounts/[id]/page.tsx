@@ -116,7 +116,7 @@ export default async function AccountPage({ params, searchParams }: { params: Pr
             {isAdmin(user) ? (
               blocked
                 ? <ActionButton action={unblockAccountAction} payload={{ companyId: company.id }} confirm={unblockAccountConfirm(company.name)}>Unblock account</ActionButton>
-                : <ActionButton action={blockAccountAction} payload={{ companyId: company.id }} confirm={blockAccountConfirm(company.name)} className="btn-ghost btn-sm !text-red-700 hover:!bg-red-50"><IconLock size={13} /> Block account</ActionButton>
+                : <ActionButton action={blockAccountAction} payload={{ companyId: company.id }} confirm={blockAccountConfirm(company.name)} className="btn-ghost btn-sm !text-red-700 hover:!bg-white"><IconLock size={13} /> Block account</ActionButton>
             ) : null}
           </>}
         />
@@ -124,7 +124,7 @@ export default async function AccountPage({ params, searchParams }: { params: Pr
 
       {blocked ? (
         <div className="px-6 pt-3">
-          <div role="status" className="flex flex-wrap items-center gap-2 rounded-xl border border-red-200 bg-red-50/70 px-4 py-3 text-[13px] text-red-800">
+          <div role="status" className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-white px-4 py-3 text-[13px] text-red-800">
             <IconLock size={15} />
             <span className="font-medium">Blocked account</span>
             <span className="text-red-700">{blocked.byName ? `${blocked.byName} · ` : ''}{formatInstant(blocked.at, user.timezone)}{blocked.reason ? ` · ${blocked.reason}` : ''}</span>

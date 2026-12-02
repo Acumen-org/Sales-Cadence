@@ -53,6 +53,26 @@ export async function dismissFollowUpAction(formData: FormData): Promise<ActionR
   return { ok: true, message: 'Closed as not needed.' };
 }
 
+/**
+ * "Not a reply" on a reply waiting for an owner (owner, 2 Dec 2026): a machine's acknowledgement or an
+ * internal update is not an answer to us, so it is closed instead of given to someone. Whoever may
+ * take it may close it: anyone in the contact's pod, or an admin. Biz Ops only reads.
+ */
+export async function notAReplyAction(formData: FormData): Promise<ActionResult> {
+  const user = await requireUser();
+  const actor = toActor(user);
+  if (isBizOps(actor)) return { ok: false, error: 'Biz Ops has read-only access.' };
+  const f = await load(String(formData.get('id') ?? ''));
+  if (!f || f.state !== 'OPEN') return { ok: false, error: 'This task is already closed.' };
+  if (f.foUserId) return { ok: false, error: 'Someone has taken it. They can close it from their tasks.' };
+  const podId = f.sandboxContact?.podId ?? null;
+  if (!isAdmin(actor) && podId && !user.podIds.includes(podId)) return { ok: false, error: 'This contact is in another pod.' };
+  const r = await dismissFollowUp(f.id, `Not a reply to us (marked by ${user.name}).`, userActor(user));
+  if (!r.ok) return r;
+  revalidate();
+  return { ok: true, message: 'Closed as not a reply.' };
+}
+
 export async function moveFollowUpAction(formData: FormData): Promise<ActionResult> {
   const user = await requireUser();
   const f = await load(String(formData.get('id') ?? ''));

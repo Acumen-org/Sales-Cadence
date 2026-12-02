@@ -119,7 +119,7 @@ export async function LinkedInTab({ timezone }: { timezone: string }) {
                 const load = inviteLoad(a.invitesLast7Days, limit);
                 const stale = now - a.seenAt.getTime() > WEEK_MS;
                 return (
-                  <tr key={a.id} className={load === 'at' ? 'bg-red-50/50' : load === 'near' ? 'bg-amber-50/50' : undefined}>
+                  <tr key={a.id} className={load === 'at' ? 'bg-white' : load === 'near' ? 'bg-white' : undefined}>
                     <td className="text-[13px] text-ink-900">{a.name}</td>
                     <td className="num text-[13px]"><Count value={a.invitesLast7Days} /> of <Count value={limit} />{a.inviteWeeklyLimit ? <span className="ml-1 text-[11.5px] text-ink-500">(its own limit)</span> : null}</td>
                     <td>{load === 'at' ? <Badge tone="red">At limit</Badge> : load === 'near' ? <Badge tone="amber">Near limit</Badge> : null}</td>

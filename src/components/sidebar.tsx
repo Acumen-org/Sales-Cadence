@@ -72,9 +72,9 @@ function SidebarContent({ user, mode, dryRun, todayCount, overdueCount, ticketsC
             return <Link key={item.href} href={item.href} onClick={close} aria-current={active ? 'page' : undefined} className={clsx('nav-item', active && 'nav-item-active')}>
               <Opening />
               <Icon size={18} /> <span>{item.label}</span>
-              {item.href === '/tasks' && todayCount + overdueCount > 0 ? <span className={clsx('ml-auto rounded-md px-1.5 py-0.5 text-[10px] tabular-nums', overdueCount ? 'bg-red-400/20 text-red-200' : 'bg-white/10 text-[#dfefc1]')} title={overdueCount ? `${overdueCount} overdue` : undefined}>{todayCount + overdueCount}</span> : null}
-              {item.href === '/meetings' && approvalsCount > 0 ? <span className="ml-auto rounded-md bg-amber-300/20 px-1.5 py-0.5 text-[10px] tabular-nums text-amber-100" title={`${approvalsCount} ${approvalsCount === 1 ? 'meeting waits' : 'meetings wait'} for your approval`}>{approvalsCount}</span> : null}
-              {item.href === '/tickets' && ticketsCount > 0 ? <span className="ml-auto rounded-md bg-amber-300/20 px-1.5 py-0.5 text-[10px] tabular-nums text-amber-100" title={`${ticketsCount} ${ticketsCount === 1 ? 'ticket' : 'tickets'} open`}>{ticketsCount}</span> : null}
+              {item.href === '/tasks' && todayCount + overdueCount > 0 ? <span className="ml-auto text-[12px] font-medium tabular-nums text-[#dfefc1]" title={overdueCount ? `${overdueCount} overdue` : undefined}>{todayCount + overdueCount}</span> : null}
+              {item.href === '/meetings' && approvalsCount > 0 ? <span className="ml-auto text-[12px] font-medium tabular-nums text-[#dfefc1]" title={`${approvalsCount} ${approvalsCount === 1 ? 'meeting waits' : 'meetings wait'} for your approval`}>{approvalsCount}</span> : null}
+              {item.href === '/tickets' && ticketsCount > 0 ? <span className="ml-auto text-[12px] font-medium tabular-nums text-[#dfefc1]" title={`${ticketsCount} ${ticketsCount === 1 ? 'ticket' : 'tickets'} open`}>{ticketsCount}</span> : null}
             </Link>;
           })}</div>
         </div>)}
@@ -82,7 +82,7 @@ function SidebarContent({ user, mode, dryRun, todayCount, overdueCount, ticketsC
       <div className="shrink-0 px-3 pb-3">
         {user.role === 'ADMIN' ? <Link href="/settings" onClick={close} aria-current={pathname.startsWith('/settings') ? 'page' : undefined} className={clsx('nav-item mb-3', pathname.startsWith('/settings') && 'nav-item-active')}><IconSettings size={18} /> Settings</Link> : null}
         <div className="mx-1 mb-3 rounded-lg border border-white/10 px-3 py-3">
-          <div className="flex items-center gap-2 text-[11px] font-medium text-[#dbe5df]"><span className={clsx('h-1.5 w-1.5 rounded-full', mode === 'mock' ? 'bg-[#d5e9ad]' : 'bg-sky-300')} />{mode === 'mock' ? 'Demo workspace' : dryRun ? 'CRM · dry run' : 'CRM workspace'}</div>
+          <div className="flex items-center gap-2 text-[11px] font-medium text-[#dbe5df]">{mode === 'mock' ? 'Demo workspace' : dryRun ? 'CRM · dry run' : 'CRM workspace'}</div>
         </div>
         <div className="flex items-center gap-2.5 border-t border-white/10 px-2 pt-4">
           <Avatar name={user.name} shape="circle" size={33} />

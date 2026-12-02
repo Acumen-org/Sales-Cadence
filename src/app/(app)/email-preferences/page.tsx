@@ -36,7 +36,7 @@ export default async function EmailPreferencesPage() {
                 <label key={c.mode} className="flex cursor-pointer items-start gap-3 rounded-xl border border-line bg-white p-3.5 transition-colors hover:border-brand-200 has-[:checked]:border-brand-300 has-[:checked]:bg-brand-50/60">
                   <input type="radio" name="mode" value={c.mode} defaultChecked={me.emailNotifications === c.mode} className="mt-0.5" />
                   <span className="min-w-0">
-                    <span className="block text-[13.5px] font-medium text-ink-900">{c.title}{c.recommended ? <span className="ml-2 rounded-full bg-brand-100 px-1.5 text-[11px] font-medium text-brand-800">Recommended</span> : null}</span>
+                    <span className="block text-[13.5px] font-medium text-ink-900">{c.title}{c.recommended ? <span className="ml-2 text-[12px] font-normal text-ink-500">Recommended</span> : null}</span>
                     <span className="mt-0.5 block text-[12.5px] text-ink-600">{c.body}</span>
                   </span>
                 </label>

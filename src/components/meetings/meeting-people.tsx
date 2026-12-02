@@ -128,7 +128,7 @@ function MeetingNumber({ name, info }: { name: string; info: ProspectNumber | un
   ].filter(Boolean).join(' ');
   return (
     <span className="group relative inline-flex">
-      <span tabIndex={0} aria-describedby={tipId} className={clsx('cursor-help rounded-full border px-2.5 py-0.5 text-[12px] font-medium tabular-nums underline decoration-dotted underline-offset-[3px] outline-none focus-visible:ring-2 focus-visible:ring-brand-300', first ? 'border-emerald-200 bg-emerald-50 text-emerald-800 decoration-emerald-400' : 'border-line bg-canvas text-ink-700 decoration-ink-300')}>
+      <span tabIndex={0} aria-describedby={tipId} className={clsx('cursor-help rounded-md border px-2 py-0.5 text-[12px] font-medium tabular-nums underline decoration-dotted underline-offset-[3px] outline-none focus-visible:ring-2 focus-visible:ring-brand-300', first ? 'border-line bg-white text-ink-900 decoration-emerald-400' : 'border-line bg-canvas text-ink-700 decoration-ink-300')}>
         {first ? '1st meeting' : `${ordinal(info.number)} meeting`}
       </span>
       <span id={tipId} role="tooltip" className="pointer-events-none absolute right-0 top-full z-40 mt-1.5 w-64 rounded-lg bg-ink-900 px-3 py-2 text-[12px] leading-snug text-white opacity-0 shadow-lg transition group-hover:opacity-100 group-focus-within:opacity-100">
@@ -235,7 +235,7 @@ export function MeetingPeople({ fos, value, onChange, day, meetingId, showBooked
         {value.team.length ? (
           <ul aria-labelledby="team-label" className="flex flex-wrap gap-1.5">
             {value.team.map((t) => (
-              <li key={t.userId} className="flex items-center gap-2 rounded-full border border-line bg-white py-1 pl-1 pr-1.5 text-[13px] text-ink-800">
+              <li key={t.userId} className="flex items-center gap-2 rounded-lg border border-line bg-white py-1 pl-1 pr-1.5 text-[13px] text-ink-800">
                 <Avatar name={t.name} shape="circle" size={22} />
                 <span>{t.name}</span>
                 <button type="button" aria-label={`Remove ${t.name}`} onClick={() => set({ team: value.team.filter((x) => x.userId !== t.userId) })} className="grid h-5 w-5 place-items-center rounded-full text-ink-400 hover:bg-canvas hover:text-ink-700"><IconClose size={12} /></button>

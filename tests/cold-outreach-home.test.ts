@@ -144,14 +144,19 @@ describe('Home: CRM and cold work together', () => {
     expect(html).toContain('oldest 2 d');
   });
 
-  it('B185: the board fits 1280px: the week\'s bar keeps at least 150px and shrinks with its column', () => {
+  it('B185: the board fits 1280px: the week keeps at least 330px for its bar and the words beside it', () => {
     const fixed = Object.values(TEAM_BOARD_WIDTHS).reduce((a, w) => a + w, 0);
     // 1280px less the 232px sidebar and the page's 32px margins on each side.
-    expect(1280 - 232 - 64 - fixed).toBeGreaterThanOrEqual(150);
+    expect(1280 - 232 - 64 - fixed).toBeGreaterThanOrEqual(330);
     const row: TeamRow = { id: 'u1', name: 'Alisa Marsh', pod: 'Pod Alisa', done: 3, overdue: 1, today: 2, later: 4, replies: 1, meetings: 1, booked: 2, calls: 5, formsWaiting: 0, oldestFormAt: null };
     const html = renderToStaticMarkup(createElement(TeamBoard, { rows: [row], week: { from: '2026-11-02', to: '2026-11-08' }, title: 'The team this week', now: NOW }));
     expect(html).not.toContain('min-w-[180px]');
     expect(html).toContain('3</span> of 10 done');
+    // The week's parts are words beside the bar (owner, 2 Dec 2026), and they add up to its total.
+    expect(html).toContain('1 overdue');
+    expect(html).toContain('2 due today');
+    expect(html).toContain('4 later');
+    expect(html).not.toContain('Later this week');
     // Meetings held and booked are two figures, never added together.
     expect(html).toContain('2 booked');
     // Reports' donut legend clips a long label before its figures.

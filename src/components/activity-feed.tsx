@@ -10,11 +10,11 @@ import { IconCalendar, IconCampaigns, IconLinkedin, IconMail, IconNote, IconPhon
 
 /** Each kind of event looks the same wherever it is shown: its icon, its colour, its word. */
 const KIND: Record<FeedKind, { label: string; plural: string; chip: string; Icon: typeof IconMail }> = {
-  call: { label: 'Call', plural: 'Calls', chip: 'bg-sky-50 text-sky-700 ring-sky-200/70', Icon: IconPhone },
+  call: { label: 'Call', plural: 'Calls', chip: 'bg-white text-sky-700 ring-line', Icon: IconPhone },
   email: { label: 'Email', plural: 'Emails', chip: 'bg-brand-50 text-brand-700 ring-brand-200/70', Icon: IconMail },
   linkedin: { label: 'LinkedIn', plural: 'LinkedIn', chip: 'bg-blue-50 text-blue-700 ring-blue-200/70', Icon: IconLinkedin },
-  meeting: { label: 'Meeting', plural: 'Meetings', chip: 'bg-violet-50 text-violet-700 ring-violet-200/70', Icon: IconCalendar },
-  note: { label: 'Note', plural: 'Notes', chip: 'bg-amber-50 text-amber-700 ring-amber-200/70', Icon: IconNote },
+  meeting: { label: 'Meeting', plural: 'Meetings', chip: 'bg-white text-violet-700 ring-line', Icon: IconCalendar },
+  note: { label: 'Note', plural: 'Notes', chip: 'bg-white text-ink-900 ring-line', Icon: IconNote },
   campaign: { label: 'Campaign', plural: 'Campaign', chip: 'bg-canvas text-ink-600 ring-line', Icon: IconCampaigns },
 };
 const ORDER: FeedKind[] = ['call', 'email', 'linkedin', 'meeting', 'note', 'campaign'];
@@ -37,7 +37,7 @@ function Item({ item, timezone, showPerson }: { item: FeedItem; timezone: string
   const long = Boolean(item.body && (item.body.length > LONG || item.body.split('\n').length > 4));
   const meta = [item.who ? `by ${item.who}` : null, item.source].filter((m): m is string => Boolean(m));
   return <li className="flex gap-3 px-4 py-3">
-    <span aria-hidden className={clsx('mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full ring-1', k.chip)}><k.Icon size={15} /></span>
+    <span aria-hidden className={clsx('mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-line bg-white text-ink-600')}><k.Icon size={15} /></span>
     <div className="min-w-0 flex-1">
       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
         <span className={clsx('text-[11.5px] font-semibold uppercase tracking-wide', item.direction === 'in' ? 'text-emerald-700' : 'text-ink-500')}>{kindWords(item)}</span>
@@ -85,7 +85,7 @@ export function ActivityFeed({ items, timezone, today, limit, showPerson = false
   return <div>
     {limit ? null : <div role="group" aria-label="Show" className="flex flex-wrap gap-1.5 border-b border-line px-4 py-3">
       {[{ k: 'all' as const, n: items.length }, ...counts].map(({ k, n }) => <button key={k} type="button" aria-pressed={kind === k} onClick={() => setKind(k)}
-        className={clsx('inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[12.5px] font-medium transition', kind === k ? 'border-brand-300 bg-brand-50 text-brand-800' : 'border-line bg-white text-ink-600 hover:bg-canvas')}>
+        className={clsx('inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[12.5px] font-medium transition', kind === k ? 'border-ink-900 bg-white text-ink-900' : 'border-line bg-white text-ink-600 hover:bg-canvas')}>
         {k === 'all' ? 'All' : KIND[k].plural}<span className="tabular-nums text-ink-500">{n}</span>
       </button>)}
     </div>}

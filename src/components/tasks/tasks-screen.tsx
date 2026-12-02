@@ -68,10 +68,10 @@ function CampaignBand({ task, stepIndex, stepCount, sequenceName, cold }: { task
     <div className="min-w-0 flex-1">
       <div className="flex items-center gap-3">
         <span className="flex-1 text-[12px] text-brand-200">{campaign ? 'Campaign' : 'Outreach'}</span>
-        <span className="flex shrink-0 items-center gap-1.5 text-[11px] leading-none">
-          <span className="rounded-full bg-white/10 px-2 py-1 tabular-nums text-white">Step {stepIndex + 1} of {stepCount}</span>
-          {ends ? <span className="rounded-full bg-white/10 px-2 py-1 text-brand-100">Ends {ends}</span> : null}
-          {campaign?.status === 'PAUSED' ? <span className="rounded-full bg-amber-300/20 px-2 py-1 text-amber-100">Paused</span> : null}
+        <span className="flex shrink-0 items-center gap-3 text-[11.5px] leading-none">
+          <span className="tabular-nums text-white">Step {stepIndex + 1} of {stepCount}</span>
+          {ends ? <span className="text-white/70">Ends {ends}</span> : null}
+          {campaign?.status === 'PAUSED' ? <span className="font-semibold text-white">Paused</span> : null}
         </span>
       </div>
       {href ? <Link href={href} className="mt-1 block break-words text-[19px] font-semibold leading-snug tracking-[-0.01em] text-white hover:text-[#dfefc1]">{name}</Link> : <span className="mt-1 block break-words text-[19px] font-semibold leading-snug tracking-[-0.01em] text-white">{name}</span>}
