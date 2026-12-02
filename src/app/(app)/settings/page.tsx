@@ -53,6 +53,7 @@ import { LinkedInTab } from '@/components/settings/linkedin-tab';
 import { SettingsNav } from '@/components/settings/settings-nav';
 import { OnThisPage } from '@/components/settings/on-this-page';
 import { SalesPortalTab } from '@/components/settings/sales-portal-tab';
+import { BaserowMeetingsCard } from '@/components/settings/baserow-meetings-card';
 import { DEFAULT_EXPIRY_DAYS, MAX_EXPIRY_DAYS, SCOPES } from '@/lib/public-api/keys';
 
 /**
@@ -625,6 +626,7 @@ async function MeetingsEmailTab({ timezone }: { timezone: string }) {
         </> : <p className="text-ink-500">Not checked yet.</p>}
       </div>
     </Card>
+    <BaserowMeetingsCard timezone={timezone} />
     <Card title="Email from Cadence" actions={settings.email.senderMailbox ? <SendTestEmailButton /> : null}>
       <EmailSettingsForm s={settings.email} />
       <div className="border-t border-line p-4"><KeyValue items={[

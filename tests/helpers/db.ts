@@ -34,6 +34,7 @@ const TABLES = [
   'AuditLog',
   'TwentyWrite',
   'ActivityEvent',
+  'BaserowMeetingRow',
   'MeetingAttendee',
   'Meeting',
   'Touch',
