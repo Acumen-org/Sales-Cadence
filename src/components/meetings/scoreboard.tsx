@@ -48,7 +48,7 @@ function CardHead({ title, aside }: { title: string; aside?: ReactNode }) {
 }
 
 const Aside = ({ children }: { children: ReactNode }) => <span className="text-right text-[11.5px] text-ink-500">{children}</span>;
-const daysLeft = (n: number) => <span className="shrink-0 rounded-full bg-canvas px-2 py-0.5 text-[11.5px] tabular-nums text-ink-600">{n <= 1 ? 'Last day' : `${n} days left`}</span>;
+const daysLeft = (n: number) => <span className="shrink-0 text-[12px] tabular-nums text-ink-500">{n <= 1 ? 'Last day' : `${n} days left`}</span>;
 
 /**
  * Last month's best (owner, 23 Nov 2026: "give regards to top pod and performer from last month,
@@ -164,7 +164,7 @@ function MonthPart({ label, title, s, booked, target, unit, aside, p, waiting, s
 function Waiting({ n, mine }: { n: number; mine: boolean }) {
   if (!n) return null;
   return (
-    <Link href="/meetings/approval" className="-mt-1 self-start text-[12.5px] text-amber-800 hover:underline">
+    <Link href="/meetings/approval" className="-mt-1 self-start text-[12.5px] text-ink-900 hover:underline">
       {mine ? `${n} waiting for approval: add the recording link${n === 1 ? '' : 's'}` : `${n} ${n === 1 ? 'meeting' : 'meetings'} waiting for approval`}
     </Link>
   );
@@ -213,7 +213,7 @@ const SHOWN = 5;
 
 const podMeta = (p: Pod) => `${p.perFo} per FO · ${p.fos} FO${p.fos === 1 ? '' : 's'}`;
 const podLabel = (p: Pod) => `${p.name}: ${p.meetings} of ${p.target} booked`;
-const YourPod = ({ tint }: { tint?: boolean }) => <span className={clsx('shrink-0 rounded-full px-1.5 text-[11px] font-medium text-brand-800', tint ? 'bg-brand-100' : 'bg-brand-50')}>Your pod</span>;
+const YourPod = ({ tint }: { tint?: boolean }) => <span className={clsx('shrink-0 text-[11.5px] font-medium', tint ? 'text-brand-800' : 'text-ink-500')}>Your pod</span>;
 const OfTarget = ({ p }: { p: Pod }) => <span className="shrink-0 text-right tabular-nums text-ink-600"><span className="font-semibold text-ink-900">{p.meetings}</span> of {p.target}</span>;
 
 /** A few pods: the bar under each name, and what the pod is made of under the bar. */

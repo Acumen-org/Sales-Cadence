@@ -20,7 +20,7 @@ export function SubjectBadges({ badge, chips = [], className, links = true, limi
 
 function CueBadge({ cue, links, strong }: { cue: Cue; links: boolean; strong?: boolean }) {
   // Do not contact is red with an outline and an icon, so it reads the same without colour (PLAN 4.0).
-  const node = <Badge tone={cue.tone} className={clsx(strong && cue.tone === 'red' && 'ring-1 ring-red-300')}>{strong && cue.tone === 'red' ? <span aria-hidden className="mr-1">⊘</span> : null}{cue.label}</Badge>;
+  const node = <Badge tone={cue.tone} className={clsx(strong && cue.tone === 'red' && 'font-semibold')}>{strong && cue.tone === 'red' ? <span aria-hidden className="mr-1">⊘</span> : null}{cue.label}</Badge>;
   const titled = cue.title ? <span title={cue.title} className="inline-flex">{node}</span> : node;
   return links && cue.href ? <Link href={cue.href} className="inline-flex hover:opacity-80" title={cue.title}>{node}</Link> : titled;
 }

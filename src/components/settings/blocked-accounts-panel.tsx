@@ -81,7 +81,7 @@ export function BlockedAccountsPanel({ rows }: { rows: BlockedRow[] }) {
                   <button
                     type="button"
                     disabled={pending}
-                    className="btn-secondary btn-sm !border-red-200 !text-red-700 hover:!bg-red-50"
+                    className="btn-secondary btn-sm !border-line !text-red-700 hover:!bg-white"
                     onClick={async () => {
                       if (!(await ask(blockAccountConfirm(match.name)))) return;
                       run(blockAccountAction, { companyId: match.id, reason });

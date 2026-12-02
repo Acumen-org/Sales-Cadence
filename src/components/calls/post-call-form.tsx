@@ -210,9 +210,9 @@ export function PostCallForm({ callId, onClose, initial }: { callId: string; onC
       {GROUPS.map((g) => {
         const list = ctx.outcomes.filter((o) => o.group === g.key);
         if (!list.length) return null;
-        return <fieldset key={g.key} className={clsx(g.key === 'stop' && 'rounded-xl border border-red-200 bg-red-50/40 p-2.5')}>
+        return <fieldset key={g.key} className={clsx(g.key === 'stop' && 'rounded-xl border border-line bg-white p-2.5')}>
           <legend className={clsx('mb-1.5 text-xs', g.key === 'stop' ? 'px-1 font-medium text-red-700' : 'text-ink-500')}>{g.label}</legend>
-          <div className="flex flex-wrap gap-1.5">{list.map((o) => <label key={o.key} title={o.disabled ?? undefined} className={clsx('rounded-lg border px-2.5 py-1.5 text-[13px] has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-500', o.disabled ? 'cursor-not-allowed border-line text-ink-400' : 'cursor-pointer', outcome === o.key ? (g.key === 'stop' ? 'border-red-600 bg-red-50 text-red-800' : 'border-brand-600 bg-brand-50 text-brand-800') : !o.disabled && 'border-line text-ink-700 hover:bg-canvas')}>
+          <div className="flex flex-wrap gap-1.5">{list.map((o) => <label key={o.key} title={o.disabled ?? undefined} className={clsx('rounded-lg border px-2.5 py-1.5 text-[13px] has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-500', o.disabled ? 'cursor-not-allowed border-line text-ink-400' : 'cursor-pointer', outcome === o.key ? (g.key === 'stop' ? 'border-red-600 bg-white text-red-800' : 'border-brand-600 bg-brand-50 text-brand-800') : !o.disabled && 'border-line text-ink-700 hover:bg-canvas')}>
             <input type="radio" name="outcome" value={o.key} checked={outcome === o.key} disabled={Boolean(o.disabled)} className="sr-only" onChange={() => { void pick(o); }} />{o.label}
           </label>)}</div>
         </fieldset>;
@@ -247,7 +247,7 @@ export function PostCallForm({ callId, onClose, initial }: { callId: string; onC
       {whyNeeded ? <label className="block text-xs text-ink-500">Why no next step <span className="text-red-700">*</span><textarea name="noNextStepReason" rows={2} maxLength={500} value={why} placeholder="A one-off call: she only needed the event tickets" onChange={(e) => setWhy(e.target.value)} className="mt-1 w-full" /></label> : null}
       {step === 'none' && ctx.open ? <p className="text-[12.5px] text-ink-600">No further action cancels the open next step ({ctx.open.words}).</p> : null}
       {step === 'keep' && ctx.open?.repeats ? <p className="text-[12.5px] text-ink-600">This call counts as done for the repeating step; it rolls on to its next date.</p> : null}
-      {DATED.has(step) && ctx.open?.repeats ? <p className="text-[12.5px] text-amber-800">{ctx.open.words} repeats. This one-off step replaces it, and it stops repeating. Pick Keep to keep it.</p> : null}
+      {DATED.has(step) && ctx.open?.repeats ? <p className="text-[12.5px] text-ink-900">{ctx.open.words} repeats. This one-off step replaces it, and it stops repeating. Pick Keep to keep it.</p> : null}
       {ctx.owner ? <label className="block text-xs text-ink-500">Owner after this call<select name="newOwnerChoice" value={newOwner || ctx.owner.currentId} onChange={(e) => setNewOwner(e.target.value === ctx.owner!.currentId ? '' : e.target.value)} className="mt-1 max-w-full">{ctx.owner.choices.map((c) => <option key={c.id} value={c.id}>{c.id === ctx.owner!.currentId ? `${c.name} (keeps it)` : c.name}</option>)}</select></label> : null}
       {ctx.owner && newOwner && newOwner !== ctx.owner.currentId ? <p className="text-[12.5px] text-ink-600">{first} goes to {ctx.owner.choices.find((c) => c.id === newOwner)?.name ?? 'them'} with their open work, and the next step is theirs.</p> : null}
       {ctx.claim && DATED.has(step) ? <label className="flex items-center gap-2 text-[13px] text-ink-800"><input type="checkbox" checked={claim} onChange={(e) => setClaim(e.target.checked)} />{ctx.claim}</label> : null}

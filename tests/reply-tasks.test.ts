@@ -98,6 +98,9 @@ describe('Reply to their email', () => {
     expect(await prisma.linkedInFollowUp.count()).toBe(0);
     for (const from of ['no-reply@intuit.example', 'notifications@confluence.example', 'news@mail.memberclicks-mail.com', 'hello@e.wealthmanagement.example']) expect(isAutomatedMail({ from }), from).toBe(true);
     for (const from of ['pat@prospect.example', 'jessica.wu@harbor.example', 'info@smallria.example']) expect(isAutomatedMail({ from }), from).toBe(false);
+    // A help desk's acknowledgement is a machine's, whoever it names as sender (owner's list, 2 Dec 2026).
+    for (const subject of ['Case # CAS-3032133-B0R0F7 Has Been Created CRM:0439000413178', 'Reply: Case # CAS-3032133-B0R0F7 Has Been Created', 'Your request has been received', 'We have received your inquiry', 'Thanks for writing [Ticket #48213]']) expect(isAutomatedMail({ from: 'entsupport@regulator.example', subject }), subject).toBe(true);
+    for (const subject of ['RE: Cost Optimization and AI Model access', 'Re: Your request has been received by my assistant', 'Reply: RE: Startup Participation, RIA Edge Nashville 2027', 'Quick question about the case study']) expect(isAutomatedMail({ from: 'pat@prospect.example', subject }), subject).toBe(false);
   });
 
   it('tasks opened before the rule, for mail that was not a reply, are cancelled with the reason', async () => {

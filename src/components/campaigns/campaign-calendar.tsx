@@ -109,7 +109,7 @@ export function CampaignCalendarView({ draft, calendar, actions }: { draft: Camp
                   <span className="mt-1 block truncate text-ink-600">{people(b.personIds.length)}{b.priority < PRIORITY_LABELS.length - 1 ? ` · ${PRIORITY_LABELS[b.priority]}` : ''}</span>
                   {mixed && <span className="mt-0.5 block truncate text-ink-500">{f.name}</span>}
                 </button>;
-              })}{!events.length && <span className="rounded bg-white px-1 text-xs font-medium text-amber-800">Nothing to send</span>}</div>)}
+              })}{!events.length && <span className="rounded bg-white px-1 text-xs font-medium text-ink-900">Nothing to send</span>}</div>)}
           </div>;
         })}
       </div>
