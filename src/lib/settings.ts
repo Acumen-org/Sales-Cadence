@@ -273,6 +273,11 @@ export const BaserowSettingsSchema = z.object({
    * at or below it are never imported. Null until then, and nothing is imported while it is null.
    */
   watermark: z.number().int().min(0).nullable().default(null),
+  /**
+   * When the import was first switched on for this table; null until then. The first switch-on always
+   * reads the table again, so "Start from now" pressed days earlier never lets older rows in.
+   */
+  turnedOnAt: z.string().nullable().default(null),
 });
 
 // .prefault, not .default: Zod 4 returns a default as given, so only a parsed {} fills in each

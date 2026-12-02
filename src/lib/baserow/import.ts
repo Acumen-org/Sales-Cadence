@@ -137,14 +137,15 @@ export async function passContext(): Promise<PassContext> {
 async function matchProspects(listed: ListedPerson[], ctx: PassContext): Promise<{ ids: string[]; problems: string[] }> {
   if (!listed.length) return { ids: [], problems: [REASONS.noProspects] };
   const emails = listed.flatMap((p) => (p.email ? [p.email] : []));
-  const people = emails.length ? await prisma.personCache.findMany({ where: { deletedAt: null, email: { in: emails, mode: 'insensitive' } }, select: { id: true, email: true } }) : [];
+  // By any address the CRM holds for them, as mail is matched: the main one or an additional one.
+  const people = emails.length ? await prisma.personCache.findMany({ where: { deletedAt: null, OR: [{ email: { in: emails, mode: 'insensitive' } }, { emailNorm: { in: emails } }, { additionalEmailsNorm: { hasSome: emails } }] }, select: { id: true, email: true, emailNorm: true, additionalEmailsNorm: true } }) : [];
   const outside = new Set(people.length ? (await prisma.personCache.findMany({ where: { AND: [{ id: { in: people.map((p) => p.id) } }, ctx.notTeam] }, select: { id: true } })).map((p) => p.id) : []);
   const ids: string[] = [];
   const problems: string[] = [];
   for (const p of listed) {
     const who = personWords(p);
     if (!p.email) { problems.push(REASONS.prospectNoEmail(who)); continue; }
-    const hits = people.filter((x) => x.email?.toLowerCase() === p.email);
+    const hits = people.filter((x) => x.email?.trim().toLowerCase() === p.email || x.emailNorm === p.email || x.additionalEmailsNorm.includes(p.email!));
     if (!hits.length) { problems.push(REASONS.prospectNotInCrm(who)); continue; }
     const prospects = hits.filter((h) => outside.has(h.id));
     if (!prospects.length) problems.push(REASONS.prospectInternal(who));

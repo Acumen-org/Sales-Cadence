@@ -50,12 +50,13 @@ export async function BaserowMeetingsCard({ timezone }: { timezone: string }) {
   const checked = status.fields;
   return <Card title="Meetings from Baserow">
     <div id="baserow" className="space-y-4 p-4 text-[13px]">
-      <p className="text-[12.5px] text-ink-600">Cadence reads the Baserow table that the booking workflow fills, every 5 minutes, and adds a meeting once its row has everything the meeting form asks for. A row is made when the meeting is booked and filled in after the post-meeting form, so a row waits until then. A meeting added this way is the same as one added by hand: one with no recording waits for approval, and one Cadence already has is not added twice. Rows that were in the table when this was first turned on are never added.</p>
+      <p className="text-[12.5px] text-ink-600">Cadence reads the Baserow table that the booking workflow fills, every 5 minutes, and adds a meeting once its row has everything the meeting form asks for. A row is made when the meeting is booked and filled in after the post-meeting form, so a row waits until then. A meeting added this way is the same as one added by hand: one with no recording waits for approval, and one Cadence already has is not added twice. Rows that were in the table when this was first turned on are never added. Turned off and on again later, it carries on from the same starting point, so rows that arrived meanwhile are added; press Start from now to leave those out too.</p>
       <BaserowMeetingsForm enabled={s.enabled} baseUrl={s.baseUrl} tableId={s.tableId} tokenSaved={Boolean(s.token)} />
       <div className="border-t border-line pt-4"><KeyValue items={[
         { k: 'Status', v: s.enabled ? 'On' : 'Off' },
         { k: 'Token', v: s.token ? 'Saved' : 'Not saved' },
-        { k: 'Starting point', v: s.watermark === null ? 'Not set yet. It is set when this is first turned on.' : s.watermark === 0 ? 'The table was empty: every row is read.' : `Rows up to ${s.watermark} are never added. Only rows after it are read.` },
+        { k: 'Starting point', v: s.watermark === null ? 'Not set yet. It is set when this is first turned on.' : `${s.watermark === 0 ? 'The table was empty: every row is read.' : `Rows up to ${s.watermark} are never added. Only rows after it are read.`}${s.turnedOnAt ? '' : ' It is read again when this is first turned on.'}` },
+        { k: 'First turned on', v: s.turnedOnAt ? formatInstant(new Date(s.turnedOnAt), timezone) : 'Never' },
         { k: 'Last read', v: status.at ? formatInstant(new Date(status.at), timezone) : 'Not read yet' },
         { k: 'Last error', v: status.error ? <span className="text-ink-900">{status.error}</span> : 'None' },
         { k: 'Rows', v: `${plural(counts.imported, 'meeting')} added, ${counts.duplicates} already in Cadence, ${counts.held} held, ${counts.waitingForForm} waiting, ${counts.skipped} skipped` },

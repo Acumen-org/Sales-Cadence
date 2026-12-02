@@ -242,7 +242,7 @@ describe('switched off', () => {
   });
 
   it('imports nothing without a starting point, even when switched on by other means', async () => {
-    await saveSettingsSection('baserow', { enabled: true, baseUrl: BASE, tableId: TABLE, token: 'database-token', watermark: null });
+    await saveSettingsSection('baserow', { enabled: true, baseUrl: BASE, tableId: TABLE, token: 'database-token', watermark: null, turnedOnAt: null });
     const bs = baserow({ rows: [row(1)] });
     expect(await pass(bs)).toMatchObject({ ran: true, imported: 0, error: expect.stringContaining('Start from now') });
     expect(bs.state.calls).toHaveLength(0);
@@ -301,6 +301,27 @@ describe('the starting point', () => {
     microsoft(); await signedIn();
     expect(await pass(bs)).toMatchObject({ imported: 0 });
     expect(await prisma.meeting.count()).toBe(0);
+  });
+
+  it('first turned on after "Start from now" was pressed while off, it still leaves out every row there at that moment', async () => {
+    microsoft(); await signedIn();
+    const bs = baserow({ rows: [row(1), row(2)] });
+    expect(await saveBaserowConnection({ enabled: false, baseUrl: BASE, tableId: TABLE, token: 'database-token' }, bs.impl)).toMatchObject({ ok: true });
+    expect(await startBaserowFromNow(bs.impl)).toMatchObject({ ok: true, settings: { watermark: 2, enabled: false, turnedOnAt: null } });
+    // A week of rows arrives while it is still off.
+    bs.state.rows.push(row(3), row(4));
+    expect(await saveBaserowConnection({ enabled: true, baseUrl: BASE, tableId: TABLE, token: '' }, bs.impl)).toMatchObject({ ok: true, settings: { watermark: 4, enabled: true } });
+    expect((await getSettings()).baserow.turnedOnAt).not.toBeNull();
+    expect(await pass(bs)).toMatchObject({ read: 0, imported: 0 });
+    expect(await prisma.meeting.count()).toBe(0);
+
+    // Off and on again later is not the first time: it carries on, and what arrived meanwhile comes in.
+    expect(await saveBaserowConnection({ enabled: false, baseUrl: BASE, tableId: TABLE, token: '' }, bs.impl)).toMatchObject({ ok: true });
+    bs.state.rows.push(row(5));
+    expect(await pass(bs)).toMatchObject({ ran: false });
+    expect(await saveBaserowConnection({ enabled: true, baseUrl: BASE, tableId: TABLE, token: '' }, bs.impl)).toMatchObject({ ok: true, settings: { watermark: 4 } });
+    expect(await pass(bs)).toMatchObject({ read: 1, imported: 1 });
+    expect(await stateOf(5)).toMatchObject({ status: 'IMPORTED' });
   });
 
   it('a different table starts over, with its own starting point', async () => {
@@ -407,6 +428,15 @@ describe('when a row is ready', () => {
     // Everything wrong at once is listed at once.
     expect(await held(33, { 'Meeting Subject': null, 'Booked By': '', Product: '', 'External Attendee': '', 'Our Team in a Call': '' })).toBe('Meeting Subject is empty; Booked By is empty; Our Team in a Call is empty; External Attendee is empty; Product is empty');
     expect(await prisma.meeting.count()).toBe(0);
+  });
+
+  it('finds a prospect listed under an additional address the CRM holds for them', async () => {
+    microsoft();
+    await prisma.personCache.update({ where: { id: nina.id }, data: { additionalEmailsNorm: ['nina.h@personal.example'] } });
+    const bs = await switchOn();
+    bs.state.rows.push(row(35, { 'External Attendee': 'Nina Halvorsen (Nina.H@personal.example)' }));
+    expect(await pass(bs)).toMatchObject({ imported: 1 });
+    expect((await prisma.meetingAttendee.findMany({ where: { prospect: true } })).map((a) => a.personId)).toEqual([nina.id]);
   });
 
   it('holds a prospect who is on our own team, by the form\'s rule', async () => {
