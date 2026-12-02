@@ -413,7 +413,7 @@ describe('Cold contact page: tombstones (S10)', () => {
     expect(r.ok && r.message).not.toContain('Cadence will not contact');
     const html = await draw(c.id, alisa);
     const words = text(html);
-    expect(html).toMatch(/bg-red-50/);
+    expect(html).toMatch(/border-l-red-600/);
     expect(words).toMatch(new RegExp(`Do not contact since ${TODAY}, set by ${K} on the contact page\\. Why: Asked by email`));
     expect(words).toContain('Do not email, call or message this person. Cadence blocks calls and campaigns.');
     // Nothing to do here but Erase, for an admin.

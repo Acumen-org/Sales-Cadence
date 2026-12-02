@@ -32,7 +32,7 @@ export function FavouriteButton({ meetingId, favourite, compact = false }: { mee
       aria-pressed={on}
       aria-label={compact ? (on ? 'Remove from favourites' : 'Add to favourites') : undefined}
       title={on ? 'Remove from favourites' : 'Add to favourites'}
-      className={compact ? `btn-icon-ghost ${on ? 'text-amber-500' : 'text-ink-300 hover:text-amber-500'}` : `btn-secondary btn-sm ${on ? 'text-amber-600' : ''}`}
+      className={compact ? `btn-icon-ghost ${on ? 'text-amber-500' : 'text-ink-300 hover:text-amber-500'}` : `btn-secondary btn-sm ${on ? 'text-ink-900' : ''}`}
     >
       <IconStar size={compact ? 16 : 14} filled={on} />
       {compact ? null : on ? 'Favourite' : 'Add to favourites'}

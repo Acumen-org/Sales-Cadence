@@ -52,7 +52,7 @@ export function MeetingsToolbar({ who, product, from, to, favourites, products, 
       </button>
       <button type="button" onClick={() => setShowMore(!showMore)} aria-expanded={showMore} aria-controls={panelId} className={`btn-secondary !text-[12.5px] ${showMore || chips.length ? '!border-brand-300 !bg-brand-50 !text-brand-800' : ''}`}>
         <IconFilter size={14} /> Filters
-        {chips.length ? <span className="rounded-full bg-brand-600 px-1.5 text-[11px] font-semibold leading-[17px] text-white">{chips.length}</span> : null}
+        {chips.length ? <span className="tabular-nums text-ink-500">{chips.length}</span> : null}
       </button>
       {active ? <button type="button" onClick={() => { reset(); navigate((next) => { for (const key of [...next.keys()]) next.delete(key); }); }} className="btn-ghost btn-sm">Reset</button> : null}
 

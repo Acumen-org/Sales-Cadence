@@ -56,16 +56,13 @@ test('the team board reports this week, with a total row', async ({ page }) => {
   const headers = page.locator('table thead th');
   await expect(headers.nth(0)).toHaveText('FO');
   await expect(headers.nth(1)).toHaveText('This week');
-  // The week's total is its four parts, each a column beside the bar.
-  await expect(headers.nth(2)).toHaveText('Done');
-  await expect(headers.nth(3)).toHaveText('Overdue');
-  await expect(headers.nth(4)).toHaveText('Due today');
-  await expect(headers.nth(5)).toHaveText('Later this week');
-  await expect(headers.nth(6)).toHaveText('Replies');
-  await expect(headers.nth(7)).toHaveText('Meetings');
+  // The week's parts are words beside its bar (owner, 2 Dec 2026); then what came of it.
+  await expect(headers.nth(2)).toHaveText('Replies');
+  await expect(headers.nth(3)).toHaveText('Meetings');
   // Calls made and post-call forms still waiting (N046).
-  await expect(headers.nth(8)).toHaveText('Calls');
-  await expect(headers.nth(9)).toHaveText('Forms waiting');
+  await expect(headers.nth(4)).toHaveText('Calls');
+  await expect(headers.nth(5)).toHaveText('Forms waiting');
+  await expect(headers).toHaveCount(6);
   // Each FO's own week: done out of what the week holds, never a bar scaled to somebody else.
   await expect(page.locator('table tbody').getByText(/\d+ of \d+ done|Nothing planned/).first()).toBeVisible();
   await expect(page.getByText('In sequence')).toHaveCount(0);

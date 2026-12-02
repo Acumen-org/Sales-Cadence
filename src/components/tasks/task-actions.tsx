@@ -351,7 +351,7 @@ export function TaskActions(p: Props) {
       {panel !== 'none' || error ? (
         <div className="mt-3">
           {error ? (
-            <p className="mb-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[12.5px] text-red-700" role="alert">
+            <p className="mb-2 rounded-lg border border-line bg-white px-3 py-2 text-[12.5px] text-red-700" role="alert">
               {error}
             </p>
           ) : null}
@@ -376,7 +376,7 @@ export function TaskActions(p: Props) {
                   >
                     <input type="radio" name="disposition" value={d.key} checked={disposition === d.key} onChange={() => setDisposition(d.key)} className="h-3.5 w-3.5" />
                     <span className="flex-1 font-normal text-ink-800">{d.label}</span>
-                    {d.answered ? <span className="rounded bg-emerald-50 px-1 text-[10px] text-emerald-700">answered</span> : null}
+                    {d.answered ? <span className="rounded bg-white px-1 text-[10px] text-emerald-700">answered</span> : null}
                     <span className="text-[10px] text-ink-300">{i + 1}</span>
                   </label>
                 ))}
@@ -398,13 +398,13 @@ export function TaskActions(p: Props) {
 
           {panel === 'skip' ? (
             <form
-              className="rounded-xl border border-amber-200 bg-amber-50/70 p-3.5"
+              className="rounded-xl border border-line bg-white p-3.5"
               onSubmit={(e) => {
                 e.preventDefault();
                 void submitSkip();
               }}
             >
-              <p className="mb-2 text-[12.5px] font-medium text-amber-800">Skip this one step</p>
+              <p className="mb-2 text-[12.5px] font-medium text-ink-900">Skip this one step</p>
               <div className="flex flex-wrap items-end gap-2">
                 <div className="min-w-[220px] space-y-1">
                   <label htmlFor={`reason-${p.taskId}`}>Why?</label>
@@ -430,7 +430,7 @@ export function TaskActions(p: Props) {
 
           {panel === 'snooze' ? (
             <form
-              className="rounded-xl border border-sky-200 bg-sky-50/70 p-3.5"
+              className="rounded-xl border border-line bg-white p-3.5"
               onSubmit={(e) => {
                 e.preventDefault();
                 submitSnooze();

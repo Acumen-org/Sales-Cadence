@@ -103,8 +103,8 @@ export function ApiKeysPanel({ rows, scopes, defaultDays, maxDays, appUrl }: { r
           <button type="submit" className="btn-primary btn-sm" disabled={pending}>Create key</button>
           {message ? <p role="status" className={`text-xs ${message.ok ? 'text-emerald-700' : 'text-red-700'}`}>{message.text}</p> : null}
           {newKey ? (
-            <div className="rounded-lg border border-amber-200 bg-amber-50 p-3">
-              <div className="text-xs font-medium text-amber-900">Copy this key now. It will not be shown again.</div>
+            <div className="rounded-lg border border-line bg-white p-3">
+              <div className="text-xs font-medium text-ink-900">Copy this key now. It will not be shown again.</div>
               <div className="mt-2 flex items-center gap-2">
                 <code className="block min-w-0 flex-1 break-all rounded bg-white px-2 py-1 text-[12px]" data-testid="new-api-key">{newKey}</code>
                 <button type="button" className="btn-secondary btn-sm" onClick={() => navigator.clipboard?.writeText(newKey)}>Copy</button>
@@ -136,7 +136,7 @@ export function ApiKeysPanel({ rows, scopes, defaultDays, maxDays, appUrl }: { r
                       <td className="text-xs">{row.created}<div className="text-ink-500">{row.createdBy}</div></td>
                       <td className="whitespace-nowrap text-right">
                         <button type="button" className="btn-secondary btn-sm" onClick={() => setOpen(open === row.id ? null : row.id)} aria-expanded={open === row.id}>Requests</button>
-                        {row.state === 'live' ? <button type="button" disabled={pending} className="btn-secondary btn-sm ml-1 !border-red-200 !text-red-700 hover:!bg-red-50" onClick={() => revoke(row)}>Revoke</button> : null}
+                        {row.state === 'live' ? <button type="button" disabled={pending} className="btn-secondary btn-sm ml-1 !border-line !text-red-700 hover:!bg-white" onClick={() => revoke(row)}>Revoke</button> : null}
                       </td>
                     </tr>
                     {open === row.id ? (

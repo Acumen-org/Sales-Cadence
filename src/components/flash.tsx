@@ -62,8 +62,8 @@ export function Flash({ message, tone = 'ok' }: { message: string; tone?: FlashT
   const error = tone === 'error';
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-6 z-40 flex justify-center px-4">
-      <div role={error ? 'alert' : 'status'} aria-live={error ? 'assertive' : 'polite'} className={clsx('pointer-events-auto flex max-w-[min(92vw,40rem)] items-start gap-2.5 rounded-2xl border bg-white/95 py-2 pl-3 pr-2 shadow-pop backdrop-blur', error ? 'border-red-200' : 'border-emerald-200')}>
-        <span className={clsx('mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-white', error ? 'bg-red-600' : 'bg-emerald-500')}>
+      <div role={error ? 'alert' : 'status'} aria-live={error ? 'assertive' : 'polite'} className={clsx('pointer-events-auto flex max-w-[min(92vw,40rem)] items-start gap-2.5 rounded-lg border border-line bg-white py-2 pl-3 pr-2 shadow-pop')}>
+        <span className={clsx('mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center', error ? 'text-red-600' : 'text-brand-700')}>
           {error ? <IconAlert size={14} /> : <IconCheck size={14} />}
         </span>
         <span className="min-w-0 flex-1 py-0.5 text-[13px] font-medium leading-5 text-ink-800">{message}</span>

@@ -28,7 +28,7 @@ export function OrgTree({ everyone }: { everyone: TreePerson[] }) {
 
   return <div className="space-y-5">
     {grouped.map((band) => <section key={band.label} className="space-y-2.5">
-      <div className="flex items-center gap-3"><h4 className="text-[13px] font-medium text-ink-600">{band.label}</h4><strong className="rounded-full bg-brand-50 px-2 py-0.5 text-xs text-brand-800">{band.people.length}</strong><div className="h-px flex-1 bg-line" /></div>
+      <div className="flex items-center gap-3"><h4 className="text-[13px] font-medium text-ink-600">{band.label}</h4><span className="text-[13px] tabular-nums text-ink-500">{band.people.length}</span><div className="h-px flex-1 bg-line" /></div>
       <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-3">{band.people.map((p) => <article key={p.id} className="rounded-xl border border-line bg-white px-3.5 py-3">
         <div className="flex items-start gap-2.5">
           <Avatar name={p.name} shape="circle" size={30} />

@@ -14,7 +14,7 @@ import { lastMeetingsCrmAudit } from '@/lib/meetings/crm-audit';
 import { getSettings, getTwentySchema } from '@/lib/settings';
 import { getTwentyClient } from '@/lib/twenty';
 import { recentEvents } from '@/lib/engine/ingest';
-import { Badge, Card, KeyValue, Surface, Tabs, ViewHeader, Empty, Count } from '@/components/ui';
+import { Badge, Card, KeyValue, Surface, ViewHeader, Empty, Count } from '@/components/ui';
 import { UsersPanel } from '@/components/settings/users-panel';
 import { h00ksConfigured, h00ksStatus } from '@/lib/calls/h00ks';
 import { leaverHasWork, leaverWork } from '@/lib/outreach/ownership';
@@ -50,32 +50,48 @@ import { loadColdOutreachSettings } from '@/lib/sandbox/cold-settings';
 import { COLD_OUTREACH_SETTINGS_TAB, settingsRoute } from '@/lib/settings-tabs';
 import { ApiKeysPanel } from '@/components/settings/api-keys-panel';
 import { LinkedInTab } from '@/components/settings/linkedin-tab';
+import { SettingsNav } from '@/components/settings/settings-nav';
+import { OnThisPage } from '@/components/settings/on-this-page';
 import { SalesPortalTab } from '@/components/settings/sales-portal-tab';
 import { DEFAULT_EXPIRY_DAYS, MAX_EXPIRY_DAYS, SCOPES } from '@/lib/public-api/keys';
 
-const TABS = [
-  // Keys stay as they were (links and bookmarks hold them); the labels say what a user calls each one.
-  { key: 'twenty', label: 'CRM' },
-  { key: 'rules', label: 'Rules and matching' },
-  { key: 'sync', label: 'Sync out' },
-  { key: 'users', label: 'Team & pods' },
-  { key: 'signin', label: 'Sign-in' },
-  { key: 'calling', label: 'Calling' },
-  { key: 'meetings', label: 'Meetings and email' },
-  { key: COLD_OUTREACH_SETTINGS_TAB, label: 'Cold outreach' },
-  { key: 'linkedin', label: 'LinkedIn' },
-  { key: 'sales-portal', label: 'Sales Portal' },
-  { key: 'blocked', label: 'Blocked accounts' },
-  { key: ASSISTANT_SETTINGS_TAB, label: ASSISTANT_NAME },
-  { key: 'api', label: 'API keys' },
-  { key: 'activity', label: 'Activity log' },
+/**
+ * Settings pages, grouped by what an admin is looking for (owner, 2 Dec 2026). Keys stay as they were
+ * (links and bookmarks hold them); the labels say what a user calls each one, and `about` is the one
+ * line under the page's title.
+ */
+const GROUPS = [
+  { label: 'Team', items: [
+    { key: 'users', label: 'Team & pods', about: 'Who uses Cadence, what each person may do, and the pods they work in.' },
+    { key: 'signin', label: 'Sign-in', about: 'Microsoft sign-in, and what Cadence may read in Microsoft 365.' },
+  ] },
+  { label: 'CRM', items: [
+    { key: 'twenty', label: 'CRM', about: 'The connection to the CRM, and how current Cadence\'s copy of it is.' },
+    { key: 'sync', label: 'Sync out', about: 'What Cadence writes back to the CRM.' },
+    { key: 'rules', label: 'Rules and matching', about: 'Daily caps, working days, call outcomes, skip reasons, and how CRM notes are read.' },
+    { key: 'blocked', label: 'Blocked accounts', about: 'Companies nobody may be enrolled from.' },
+    { key: 'activity', label: 'Activity log', about: 'What has come in from the CRM, what has gone out, and what is still waiting.' },
+  ] },
+  { label: 'Outreach', items: [
+    { key: 'calling', label: 'Calling', about: 'Twilio, each rep\'s number, and what counts as a connect.' },
+    { key: 'meetings', label: 'Meetings and email', about: 'The meetings target, the recordings library, and the emails Cadence sends.' },
+    { key: COLD_OUTREACH_SETTINGS_TAB, label: 'Cold outreach', about: 'Bellwether, moves to the CRM, retention and the suppression list.' },
+    { key: 'linkedin', label: 'LinkedIn', about: 'The LinkedIn Console, the firm\'s accounts and their limits.' },
+    { key: 'sales-portal', label: 'Sales Portal', about: 'Events and results sent to the Sales Portal.' },
+  ] },
+  { label: 'Integrations', items: [
+    { key: 'api', label: 'API keys', about: 'Keys other systems use to read Cadence.' },
+    { key: ASSISTANT_SETTINGS_TAB, label: ASSISTANT_NAME, about: 'The assistant that analyses meetings and drafts.' },
+  ] },
 ];
+const TABS = GROUPS.flatMap((g) => g.items);
 
 export default async function SettingsPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   const user = await requireUser();
   const admin = isAdmin(user);
   // B215: anyone else reads Settings > Cold outreach, told who can change it; the old `sandbox` key redirects.
-  const route = settingsRoute((await searchParams).tab, admin, TABS.map((t) => t.key));
+  // An address with no tab opens the CRM page, as it always has.
+  const route = settingsRoute((await searchParams).tab, admin, ['twenty', ...TABS.map((t) => t.key).filter((k) => k !== 'twenty')]);
   if ('redirect' in route) redirect(route.redirect);
   const { tab } = route;
   const loading = <Surface><p className="text-[13px] text-ink-500">Loading…</p></Surface>;
@@ -91,12 +107,18 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   const e = env();
   const reviewCount = await prisma.activityEvent.count({ where: { needsReview: true } });
 
+  const page = TABS.find((x) => x.key === tab) ?? TABS[0];
+
   return (
-    <PageFrame className="space-y-3 px-6 pb-8 pt-2">
-      <Surface flush>
-        <ViewHeader title="Workspace settings" />
-        <Tabs inset={false} current={tab} tabs={TABS.map((t) => ({ ...t, href: `/settings?tab=${t.key}`, count: t.key === 'activity' && reviewCount ? reviewCount : undefined }))} />
-      </Surface>
+    <PageFrame className="grid items-start gap-5 px-6 pb-8 pt-2 lg:grid-cols-[212px_minmax(0,1fr)]">
+      <SettingsNav current={tab} groups={GROUPS.map((g) => ({ label: g.label, items: g.items.map((x) => ({ key: x.key, label: x.label, count: x.key === 'activity' && reviewCount ? reviewCount : undefined })) }))} />
+      <div className="min-w-0 space-y-3">
+      <header className="space-y-2 px-1 pb-1 pt-1">
+        <h2 className="text-[20px] font-semibold tracking-[-0.02em] text-ink-900">{page.label}</h2>
+        <p className="text-[13.5px] text-ink-600">{page.about}</p>
+        <OnThisPage containerId="settings-sections" />
+      </header>
+      <div id="settings-sections" className="space-y-3">
 
       {/* The CRM tab asks the CRM itself how it is; the page opens first and the answer follows. */}
       {tab === 'twenty' ? <Suspense fallback={loading}><TwentyTab mode={e.TWENTY_MODE} dryRun={e.CADENCE_DRY_RUN} hasEnvKey={Boolean(e.TWENTY_API_KEY)} /></Suspense> : null}
@@ -119,6 +141,8 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       {tab === ASSISTANT_SETTINGS_TAB ? <AssistantTab /> : null}
       {tab === 'api' ? <ApiKeysTab timezone={user.timezone} /> : null}
       {tab === 'activity' ? <ActivityTab /> : null}
+      </div>
+      </div>
     </PageFrame>
   );
 }
@@ -261,7 +285,6 @@ async function SignInTab() {
         </div>
         {fromServer ? null : <SignInForm clientId={signIn.microsoftClientId} tenantId={signIn.microsoftTenantId} hasSecret={Boolean(signIn.microsoftClientSecret)} />}
       </Card>
-      {methods.microsoft ? <MeetingLibraryCard tz={tz} /> : null}
       {mail.enabled ? <MailTrackingCard mail={mail} tz={tz} /> : null}
     </div>
   );
@@ -305,7 +328,7 @@ function MailTrackingCard({ mail, tz }: { mail: Awaited<ReturnType<typeof graphM
   const folderWords = (f: Awaited<ReturnType<typeof graphMailState>>['mailboxes'][number]['folders'][number], signedIn: boolean) => {
     if (f.state === 'not_started') return <span className="text-ink-500">{signedIn ? 'Not read yet' : 'Not signed in with Microsoft yet: not read'}</span>;
     const good = f.lastSuccessAt ? `last read ${formatInstant(f.lastSuccessAt, tz)}` : 'never read';
-    if (f.state === 'failing') return <span className="flex flex-wrap items-center gap-1.5"><Badge tone="amber">Failing</Badge><span className="text-ink-600">since {formatInstant(f.errorAt, tz)} · {good}</span><span className="block w-full break-words text-[12px] text-amber-800">{f.error}</span></span>;
+    if (f.state === 'failing') return <span className="flex flex-wrap items-center gap-1.5"><Badge tone="amber">Failing</Badge><span className="text-ink-600">since {formatInstant(f.errorAt, tz)} · {good}</span><span className="block w-full break-words text-[12px] text-ink-900">{f.error}</span></span>;
     return <span className="flex flex-wrap items-center gap-1.5">{f.state === 'in_step' ? <Badge tone="green">Up to date</Badge> : <Badge tone="blue">Catching up</Badge>}<span className="text-ink-600">{good}</span>{f.resetAt ? <span className="block w-full text-[12px] text-ink-500">The sync link expired on {formatInstant(f.resetAt, tz)}; it was read again from the last good read.</span> : null}</span>;
   };
   return <Card title="Mail tracking" flush>
@@ -315,7 +338,7 @@ function MailTrackingCard({ mail, tz }: { mail: Awaited<ReturnType<typeof graphM
     </p>
     {mail.mailboxes.length ? <table className="w-full text-[13px]">
       <thead><tr className="border-b border-line text-left text-ink-500"><th className="px-4 py-2 font-normal">Mailbox</th><th className="px-4 py-2 font-normal">{FOLDER_WORDS.sentitems}</th><th className="px-4 py-2 font-normal">{FOLDER_WORDS.inbox}</th></tr></thead>
-      <tbody className="divide-y divide-line">{mail.mailboxes.map((m) => <tr key={m.userId} className={m.failing ? 'bg-amber-50/50' : undefined}>
+      <tbody className="divide-y divide-line">{mail.mailboxes.map((m) => <tr key={m.userId} className={m.failing ? 'bg-white' : undefined}>
         <td className="px-4 py-2 align-top"><span className="text-ink-900">{m.name}</span><span className="block text-[12px] text-ink-500">{m.email}</span></td>
         {m.folders.map((f) => <td key={f.folder} className="px-4 py-2 align-top">{folderWords(f, m.signedIn)}</td>)}
       </tr>)}</tbody>
@@ -500,14 +523,14 @@ async function ActivityTab() {
               </thead>
               <tbody>
                 {events.map((ev) => (
-                  <tr key={ev.id} className={ev.needsReview ? 'bg-amber-50/60' : undefined}>
+                  <tr key={ev.id} className={ev.needsReview ? 'bg-white' : undefined}>
                     <td className="whitespace-nowrap text-[12px]">{formatInstant(ev.receivedAt, workspaceTimezone())}</td>
                     <td className="text-[12px]">{ev.source.toLowerCase()}</td>
                     <td className="text-[12px]">{ev.eventName}</td>
                     <td className="max-w-[28rem] text-[12px]">{recordLabel(ev.payload) ?? <span className="font-mono text-[11px]">{ev.externalId}</span>}</td>
                     <td className="text-[12px]">
                       {ev.result ? <span title={ev.result}>{describeEventResult(ev.result) ?? ev.result}</span> : <span className="text-ink-300">pending</span>}
-                      {ev.reviewNote ? <div className="text-amber-700">{ev.reviewNote}</div> : null}
+                      {ev.reviewNote ? <div className="text-ink-900">{ev.reviewNote}</div> : null}
                     </td>
                     <td className="text-right">{ev.needsReview ? <ReviewButton eventId={ev.id} /> : null}</td>
                   </tr>
@@ -538,7 +561,7 @@ async function ActivityTab() {
                     <td className="whitespace-nowrap text-[12px]">{formatInstant(w.createdAt, workspaceTimezone())}</td>
                     <td className="text-[12px]">
                       {w.operation}
-                      {w.dryRun ? <span className="ml-1 rounded bg-sky-50 px-1 text-[10px] text-sky-700">dry run</span> : null}
+                      {w.dryRun ? <span className="ml-1 rounded bg-white px-1 text-[10px] text-sky-700">dry run</span> : null}
                     </td>
                     <td className="text-[12px]">{w.objectType}</td>
                     <td className="font-mono text-[11px]">{w.twentyId}</td>
@@ -572,9 +595,12 @@ async function MeetingsEmailTab({ timezone }: { timezone: string }) {
   ] });
   const count = (mode: string) => modes.find((m) => m.emailNotifications === mode)?._count._all ?? 0;
   const audit = await lastMeetingsCrmAudit();
+  // The recordings library copies through the Microsoft app saved under Sign-in, so it shows once that is on.
+  const { microsoft } = await signInMethods();
   const AUDIT_WORDS: Record<string, string> = { number_differs: 'Number differs', first_differs: 'First Meeting box differs', day_differs: 'Date differs', missing: 'Missing from the CRM', waiting_in_crm: 'Waiting for approval, but in the CRM', declined_in_crm: 'Declined or removed, but in the CRM', deleted_in_crm: 'Deleted in Cadence, but in the CRM', duplicate: 'Duplicate record' };
   return <div className="space-y-3">
     <Card title="Meeting target"><MeetingsSettingsForm m={settings.meetings} /></Card>
+    {microsoft ? <MeetingLibraryCard tz={workspaceTimezone()} /> : null}
     <Card title="Meeting numbers in the CRM" actions={<AuditCrmButton />}>
       <div className="space-y-3 p-4 text-[13px]">
         <p className="text-[12.5px] text-ink-600">Reads every record in the CRM&apos;s Meetings object and compares it with Cadence: that each meeting that counts is there once, with the same number, First Meeting box and date, and that no meeting waiting for approval, declined or deleted is there. It only reads; the meetings check puts a difference right within ten minutes.</p>
@@ -682,7 +708,7 @@ async function H00ksNumbers({ users, timezone }: { users: { id: string; name: st
         ...(status.lastError ? [{ k: 'h00ks said', v: <span className="text-red-700">{status.lastError}</span> }] : []),
       ]} />
       {holders.length ? <table className="w-full"><tbody className="divide-y divide-line">{holders.map((u) => <tr key={u.id}><td className="py-1.5 pr-4 tabular-nums">{u.callerNumber}</td><td className="py-1.5 text-ink-700">{u.name}</td></tr>)}</tbody></table> : <p className="text-ink-500">Nobody has a number yet.</p>}
-      {status.unmatched.length ? <p className="border-t border-line pt-2 text-[12.5px] text-amber-800">h00ks gives a number to people with no Cadence user under that email: {status.unmatched.map((m) => `${m.name ?? m.email ?? 'someone'} (${m.email ?? 'no email'}, ${m.number})`).join('; ')}. Make the email the same in both to match them.</p> : null}
+      {status.unmatched.length ? <p className="border-t border-line pt-2 text-[12.5px] text-ink-900">h00ks gives a number to people with no Cadence user under that email: {status.unmatched.map((m) => `${m.name ?? m.email ?? 'someone'} (${m.email ?? 'no email'}, ${m.number})`).join('; ')}. Make the email the same in both to match them.</p> : null}
       {without.length ? <p className="border-t border-line pt-2 text-[12.5px] text-ink-600">Reps without a calling line: {without.map((u) => u.name).join(', ')}.</p> : null}
     </div>
   </Card>;

@@ -10,7 +10,7 @@ import { shortDay, workingDayHint } from '@/lib/task-cues';
 export function WorkingDayHint({ date, workingDays, onMove }: { date: string | null | undefined; workingDays: number[]; onMove: (date: string) => void }) {
   const hint = workingDayHint(date, workingDays);
   if (!hint) return null;
-  return <p className="flex w-full flex-wrap items-center gap-2 text-[12px] text-amber-800" role="status">
+  return <p className="flex w-full flex-wrap items-center gap-2 text-[12px] text-ink-900" role="status">
     {hint.words}
     <button type="button" className="font-medium underline" onClick={() => onMove(hint.moveTo)}>Move to {shortDay(hint.moveTo)}</button>
   </p>;
