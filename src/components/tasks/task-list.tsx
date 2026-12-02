@@ -13,6 +13,9 @@ import { SubjectBadges } from '@/components/subject-badges';
 import type { Cue } from '@/lib/sandbox/cues';
 import type { DispositionOption, SkipReasonOption } from './task-actions';
 import { flushTaskDrafts } from './draft-registry';
+import { useConfirm } from '@/components/confirm-dialog';
+import { bulkTasksConfirm } from '@/lib/confirms';
+import { OPT_OUT_OUTCOME } from '@/lib/call-outcomes';
 
 const STATE_LABELS: Record<string, string> = { DONE: 'Done', SKIPPED: 'Skipped', CANCELLED: 'Cancelled' };
 
@@ -72,6 +75,7 @@ export function TaskList({ rows, selectedId, today, showFo, hrefTemplate, dispos
   const [foUserId, setFoUserId] = useState(fos[0]?.id ?? '');
   const [pending, start] = useTransition();
   const [result, setResult] = useState<ActionResult | null>(null);
+  const [ask, confirmDialog] = useConfirm();
 
   const pendingRows = rows.filter((r) => r.state === 'PENDING');
   // R01: only ticked rows still listed and still open count, so the bar, the boxes and Apply always agree
@@ -88,7 +92,17 @@ export function TaskList({ rows, selectedId, today, showFo, hrefTemplate, dispos
     });
   const selectedHasCalls = rows.some(r => selected.has(r.id) && (r.childActions?.some(a => a.action === 'CALL' && a.state === 'PENDING') ?? r.action === 'CALL'));
 
-  const runBulk = () =>
+  const runBulk = async () => {
+    // Mark done and Skip cannot be taken back, for up to 200 steps at once, so they ask first (owner,
+    // 2 Dec 2026); Snooze and Reassign are put right the same way, and do not.
+    if (op === 'complete' || op === 'skip') {
+      const reason = skipReasons.find((r) => r.key === reasonKey);
+      const outcome = op === 'complete' && selectedHasCalls ? dispositions.find((d) => d.key === disposition) : null;
+      const words = op === 'skip'
+        ? bulkTasksConfirm({ op, steps: selected.size, reasonLabel: reason?.label, ends: reason?.ends, exit: reason?.exit })
+        : bulkTasksConfirm({ op, steps: selected.size, callOutcome: outcome ? { label: outcome.label, optsOut: outcome.key === OPT_OUT_OUTCOME, replied: outcome.endsAsReplied } : null });
+      if (!(await ask(words))) return;
+    }
     start(async () => {
       if (!(await flushTaskDrafts())) { setResult({ ok: false, error: 'Save or copy your draft before continuing.' }); return; }
       const fd = new FormData();
@@ -104,9 +118,11 @@ export function TaskList({ rows, selectedId, today, showFo, hrefTemplate, dispos
         if (r.ok) { setSelected(new Set()); router.refresh(); }
       } catch { setResult({ ok: false, error: 'Unable to update these tasks. Please try again.' }); }
     });
+  };
 
   return (
     <div>
+      {confirmDialog}
       {bulkEnabled ? (
         <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 border-b border-line bg-white/95 px-3 py-2 text-[12px] backdrop-blur">
           <label className="inline-flex items-center gap-2 font-normal text-ink-500">
@@ -135,7 +151,7 @@ export function TaskList({ rows, selectedId, today, showFo, hrefTemplate, dispos
                   {skipReasons.map((r) => (
                     <option key={r.key} value={r.key}>
                       {r.label}
-                      {r.exit !== 'none' ? ' - ends the sequence' : ''}
+                      {r.ends ? ' - ends the sequence' : ''}
                     </option>
                   ))}
                 </select>
@@ -150,7 +166,7 @@ export function TaskList({ rows, selectedId, today, showFo, hrefTemplate, dispos
                   ))}
                 </select>
               ) : null}
-              <button type="button" className="btn-primary btn-sm" disabled={pending} onClick={runBulk}>
+              <button type="button" className="btn-primary btn-sm" disabled={pending} onClick={() => { void runBulk(); }}>
                 Apply
               </button>
             </>
