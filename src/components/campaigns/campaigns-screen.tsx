@@ -14,6 +14,7 @@ import { CampaignsToolbar } from '@/components/campaigns/campaigns-toolbar';
 import { IconCampaigns, IconPlus } from '@/components/icons';
 import { Badge, Count, Empty, EmptyState, Surface, Tabs, Toolbar, ViewHeader } from '@/components/ui';
 import { campaignStatusLabel } from '@/lib/campaign-status';
+import { declineCampaignConfirm } from '@/lib/confirms';
 
 /**
  * Three lists, because they are three different things. Upcoming is a plan with an audience and
@@ -98,7 +99,7 @@ export async function CampaignsScreen({ user, sp, audience, title, base, fixed =
               <td className="text-[12.5px]"><div className="text-ink-900">{formatLocalDate(c.startDate)}</div><div className="text-[12px] text-ink-500">{daysUntil === 0 ? 'today' : daysUntil < 0 ? (cold && c.status === 'SCHEDULED' ? 'date passed: starts today' : 'date passed') : daysUntil === 1 ? 'tomorrow' : `in ${daysUntil} days`}</div></td>
               <td className="text-[12.5px]">{c.endDate ? formatLocalDate(c.endDate) : <Empty />}</td>
               <td className="num"><Count value={c.audience} /></td>
-              <td>{c.status === 'PENDING_APPROVAL' ? (canApproveCampaign(user, c.podId) ? c.calendarPlan ? <Link className="btn-primary btn-sm" href={`/campaigns/${c.id}/edit`}>Review</Link> : <span className="flex flex-wrap gap-1.5"><ActionButton action={approveCampaignAction} payload={{ campaignId: c.id }} className="btn-primary btn-sm">Approve</ActionButton><ActionButton action={rejectCampaignAction} payload={{ campaignId: c.id }} className="btn-ghost btn-sm">Decline</ActionButton></span> : <Badge tone="amber">Awaiting approval</Badge>) : <Badge tone={c.status === 'DRAFT' ? 'gray' : 'purple'}>{campaignStatusLabel(c.status)}</Badge>}</td>
+              <td>{c.status === 'PENDING_APPROVAL' ? (canApproveCampaign(user, c.podId) ? c.calendarPlan ? <Link className="btn-primary btn-sm" href={`/campaigns/${c.id}/edit`}>Review</Link> : <span className="flex flex-wrap gap-1.5"><ActionButton action={approveCampaignAction} payload={{ campaignId: c.id }} className="btn-primary btn-sm">Approve</ActionButton><ActionButton action={rejectCampaignAction} payload={{ campaignId: c.id }} className="btn-ghost btn-sm" confirm={declineCampaignConfirm(c.name)}>Decline</ActionButton></span> : <Badge tone="amber">Awaiting approval</Badge>) : <Badge tone={c.status === 'DRAFT' ? 'gray' : 'purple'}>{campaignStatusLabel(c.status)}</Badge>}</td>
             </tr>;
           })}</tbody>
         </table></div>

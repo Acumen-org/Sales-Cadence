@@ -70,3 +70,19 @@ export function eraseConfirm(c: ContactEffects): ConfirmOptions {
     reason: { label: 'Why (optional)', placeholder: 'Erasure request of 3 Nov' },
   };
 }
+
+/** Settings > Cold outreach > Suppression list > Add: everyone the value matches is opted out, cold or in the CRM. */
+export function addSuppressionConfirm(kind: string, value: string): ConfirmOptions {
+  const what = kind === 'phone' ? 'phone number' : kind === 'linkedin' ? 'LinkedIn profile' : kind === 'individual_crd' ? 'CRD' : 'email address';
+  return {
+    title: `Add ${value.trim() || `this ${what}`} to the suppression list?`,
+    effects: [
+      `Every cold contact and CRM person with this ${what} is opted out: do not email, call or message them again.`,
+      'Their campaigns end and their open next steps are cancelled.',
+      'The CRM marks its people Do not contact and clears their Next Action.',
+      'An entry cannot be taken off the list from this page.',
+    ],
+    confirmLabel: 'Add to the list',
+    tone: 'danger',
+  };
+}

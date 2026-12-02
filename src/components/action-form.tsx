@@ -13,8 +13,11 @@ type Props = {
   className?: string;
   /** Reset the form fields after a successful submit. */
   resetOnSuccess?: boolean;
-  /** Asked first, in the one ConfirmDialog, with a title and what happens (PLAN 4.0); a reason it asks for is sent as `reason`. */
-  confirm?: ConfirmOptions;
+  /**
+   * Asked first, in the one ConfirmDialog, with a title and what happens (PLAN 4.0); a reason it asks for is sent as `reason`.
+   * A function words it from what was typed (the value being added, say); null from it asks nothing.
+   */
+  confirm?: ConfirmOptions | ((fd: FormData) => ConfirmOptions | null);
   onSuccess?: (r: Extract<ActionResult, { ok: true }>) => void;
 };
 
@@ -22,7 +25,7 @@ type Props = {
  * Form wrapper for server actions that return ActionResult. Shows the outcome inline,
  * disables the submit while pending, and optionally asks for confirmation first.
  */
-export function ActionForm({ action, children, className, resetOnSuccess, confirm, onSuccess }: Props) {
+export function ActionForm({ action, children, className, resetOnSuccess, confirm: question, onSuccess }: Props) {
   const [pending, start] = useTransition();
   const [result, setResult] = useState<ActionResult | null>(null);
   const [ask, dialog] = useConfirm();
@@ -35,8 +38,9 @@ export function ActionForm({ action, children, className, resetOnSuccess, confir
         e.preventDefault();
         const form = e.currentTarget;
         const fd = new FormData(form);
-        if (confirm) {
-          const answer = await ask(confirm);
+        const words = typeof question === 'function' ? question(fd) : question;
+        if (words) {
+          const answer = await ask(words);
           if (!answer) return;
           if (answer.reason) fd.set('reason', answer.reason);
         }
