@@ -321,20 +321,22 @@ export async function libraryDownloadUrl(itemId: string, fetchImpl: typeof fetch
   const key = `${config.driveId}/${itemId}`;
   const kept = addresses.get(key);
   if (kept && kept.until > now) return { url: kept.url };
+  // Why not goes to the server's log alone, and never with the address or anything Microsoft wrote.
+  const not = (why: string) => { console.warn(`[meetings] no download address for a library recording: ${why}`); return null; };
   const token = await libraryToken();
-  if ('error' in token) return null;
+  if ('error' in token) return not('the app has no token, or not the permissions the library needs');
   const path = `/v1.0/drives/${config.driveId}/items/${encodeURIComponent(itemId)}`;
   const item = await graph(`${path}?select=id,@microsoft.graph.downloadUrl`, token.value, {}, fetchImpl);
-  if (!item) return null;
+  if (!item) return not('Microsoft could not be reached, or asked Cadence to slow down');
   if (item.status === 404) return { gone: true };
-  if (item.status >= 400) return null;
+  if (item.status >= 400) return not(`Graph answered ${item.status}`);
   let url = downloadAddress(item.body['@microsoft.graph.downloadUrl'], token.value);
   if (!url) {
     // The same address, as Graph's own redirect from the file's content: read, never followed.
     const content = await graph(`${path}/content`, token.value, { redirect: 'manual' }, fetchImpl);
     if (content && content.status >= 300 && content.status < 400) url = downloadAddress(content.headers.get('location'), token.value);
   }
-  if (!url) return null;
+  if (!url) return not('Graph gave no address on sharepoint.com');
   if (addresses.size >= 500) addresses.clear();
   addresses.set(key, { url, until: now + ADDRESS_MS });
   return { url };
