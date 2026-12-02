@@ -877,6 +877,8 @@ model Touch {
   createdAt   DateTime       @default(now())
 
   @@index([audience, occurredAt])
+  /// The bell's unread count: inbound emails by when they arrived.
+  @@index([channel, direction, createdAt])
   @@index([copyOfTouchId])
   @@index([personId, occurredAt])
   @@index([sandboxContactId, occurredAt])
@@ -1471,6 +1473,8 @@ model CallLog {
   @@index([fromNumber])
   @@index([parentCallSid])
   @@index([status, startedAt])
+  // Forms still waiting have a partial index, CallLog_form_waiting_idx, written by hand in migration
+  // 20261203120000_speed_indexes: Prisma's schema cannot describe a partial index.
 }
 
 /// A press of Cadence's Call button: who, which number, for which task or contact. The dialpad

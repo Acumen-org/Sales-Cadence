@@ -183,9 +183,12 @@ export function validateCallForm(input: CallFormInput, ctx: FormRulesContext): {
 
 const pendingInclude = { person: { select: { firstName: true, lastName: true } }, sandboxContact: { select: { firstName: true, lastName: true } } } as const;
 
+/** How many waiting forms the notice lists; a list shorter than this is every one of them. */
+export const PENDING_FORMS_SHOWN = 50;
+
 /** Calls whose form this rep must fill (their own, or handed to them: N010), oldest first. */
 export async function pendingForms(userId: string) {
-  return prisma.callLog.findMany({ where: formsHeldBy(userId), orderBy: { formDueAt: 'asc' }, include: pendingInclude, take: 50 });
+  return prisma.callLog.findMany({ where: formsHeldBy(userId), orderBy: { formDueAt: 'asc' }, include: pendingInclude, take: PENDING_FORMS_SHOWN });
 }
 
 /** The real number of forms this rep owes, for the notice (B088): never capped. */

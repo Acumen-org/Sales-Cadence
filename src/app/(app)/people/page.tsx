@@ -1,7 +1,9 @@
 import { sortDirection } from '@/lib/sorting';
 import { personTagOptions } from '@/lib/people-options';
 import { peopleWithoutAccountWhere } from '@/lib/accounts-query';
+import { Suspense } from 'react';
 import { PageFrame } from '@/components/page-frame';
+import { ListSkeleton, PageSkeleton } from '@/components/skeletons';
 import { canChangeCampaignPeople, mayChangeCampaignPeople, needsPod } from '@/lib/auth/rbac';
 import Link from 'next/link';
 import { personSearchWhere } from '@/lib/search-terms';
@@ -33,7 +35,23 @@ type Search = { tag?: string; listCategory?: string; dir?: string; q?: string; p
 const SORTS = ['name', 'company', 'tier', 'recent'] as const;
 type Sort = (typeof SORTS)[number];
 
-export default async function PeoplePage({ searchParams }: { searchParams: Promise<Search> }) {
+const FRAME = 'space-y-3 px-6 pb-8 pt-2';
+
+/**
+ * The list sits inside its own Suspense boundary so a click on People answers at once: the address
+ * changes and the list's shape shows while its reads run. In the page, never a loading file (see the
+ * note on the Activity page). Filters, sorting and paging keep the rows on screen until the new ones
+ * are ready.
+ */
+export default function PeoplePage(props: { searchParams: Promise<Search> }) {
+  return (
+    <Suspense fallback={<PageSkeleton className={FRAME}><ListSkeleton /></PageSkeleton>}>
+      <PeopleContent {...props} />
+    </Suspense>
+  );
+}
+
+async function PeopleContent({ searchParams }: { searchParams: Promise<Search> }) {
   const user = await requireUser();
   const sp = await searchParams;
   const q = (sp.q ?? '').trim();
@@ -190,7 +208,7 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
   });
 
   return (
-    <PageFrame className="space-y-3 px-6 pb-8 pt-2">
+    <PageFrame className={FRAME} placeholder={<ListSkeleton />}>
       <Surface flush>
         <ViewHeader
           title={q || pod || status || fo || product || tag || listCategory || tier || contactType || account || campaign || mip ? 'Filtered people' : 'All people'}

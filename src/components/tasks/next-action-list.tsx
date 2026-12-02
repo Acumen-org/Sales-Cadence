@@ -43,7 +43,7 @@ export function NextActionList({ items, selectedId, today, showFo, href, setBy =
     <ul className="divide-y divide-line">{items.map((n) => {
       const name = nextSubject(n).name;
       return <li key={n.id}>
-        <Link href={href(n.id)} aria-current={n.id === selectedId ? 'true' : undefined} className={`flex items-start gap-3 px-3 py-2.5 transition hover:bg-brand-50/50 ${n.id === selectedId ? 'bg-brand-50' : ''}`}>
+        <Link href={href(n.id)} prefetch={false} aria-current={n.id === selectedId ? 'true' : undefined} className={`flex items-start gap-3 px-3 py-2.5 transition hover:bg-brand-50/50 ${n.id === selectedId ? 'bg-brand-50' : ''}`}>
           <Avatar name={name} shape="circle" size={30} />
           <span className="min-w-0 flex-1">
             <span className="flex items-center gap-2"><span className="min-w-0 flex-1 truncate text-[13px] font-medium text-ink-900">{name}</span><span className={`shrink-0 text-[12px] ${n.state === 'OPEN' && n.dueDate < today ? 'text-red-700' : 'text-ink-500'}`}>{n.state === 'OPEN' ? dueLabel(n.dueDate, today) : 'Done'}</span></span>

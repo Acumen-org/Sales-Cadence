@@ -170,7 +170,7 @@ export function TaskList({ rows, selectedId, today, showFo, hrefTemplate, dispos
                   <input type="checkbox" checked={selected.has(t.id)} onChange={() => toggleOne(t.id)} disabled={t.state !== 'PENDING'} aria-label={`Select ${t.personName}`} />
                 </label>
               ) : null}
-              <Link href={hrefFor(t.id)} className="flex min-w-0 flex-1 items-start gap-2.5 px-3 py-2.5">
+              <Link href={hrefFor(t.id)} prefetch={false} className="flex min-w-0 flex-1 items-start gap-2.5 px-3 py-2.5">
                 <Avatar name={t.personName} shape="circle" size={30} />
                 <span className="min-w-0 flex-1">
                   <span className="flex items-baseline justify-between gap-2">

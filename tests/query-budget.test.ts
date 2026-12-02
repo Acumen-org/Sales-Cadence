@@ -167,5 +167,11 @@ describe('query budget per page', () => {
     for (const label of Object.keys(after)) {
       expect(bigger[label], `${label}: ${after[label]} queries, then ${bigger[label]} with three times the rows`).toBe(after[label]);
     }
+
+    // 3 December 2026: the directory's rules (the team's own people, our own companies, blocked
+    // accounts) are read once and passed along, not once per query that needs them. A page that
+    // starts reading them again, or grows a read per figure, fails here by name.
+    const ceiling: Record<string, number> = { 'home (senior)': 28, 'home (admin)': 29, 'accounts list': 16, 'ownership tiles': 10 };
+    for (const [label, most] of Object.entries(ceiling)) expect(bigger[label], `${label} issued ${bigger[label]} queries; it had come down to ${most}`).toBeLessThanOrEqual(most);
   });
 });

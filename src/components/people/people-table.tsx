@@ -173,7 +173,7 @@ function CrmPeopleTable({ rows, canMove = true, nextActions }: Props) {
                   <IdentityCell name={p.name} href={`/people/${p.id}`} shape="circle" sub={p.jobTitle || null} />
                 </td>
                 <td data-label="Account" className="break-words text-[12.5px]">
-                  {p.companyId && p.companyName ? <Link href={`/accounts/${p.companyId}`} className="text-brand-700 hover:underline">{p.companyName}</Link> : p.companyName ? <span className="text-ink-700">{p.companyName}</span> : <span className="text-ink-300">-</span>}
+                  {p.companyId && p.companyName ? <Link href={`/accounts/${p.companyId}`} prefetch={false} className="text-brand-700 hover:underline">{p.companyName}</Link> : p.companyName ? <span className="text-ink-700">{p.companyName}</span> : <span className="text-ink-300">-</span>}
                 </td>
                 <td title={p.leadSource.length ? `Lead source: ${optionLabels(p.leadSource)}` : undefined}>
                   <PillList
@@ -203,7 +203,7 @@ function CrmPeopleTable({ rows, canMove = true, nextActions }: Props) {
                 <td>
                   {p.campaign ? (
                     <>
-                      <div title={p.campaign.name} className="line-clamp-2 break-words text-[13px] font-medium leading-5 text-ink-900"><Link href={`/campaigns/${p.campaign.id}`} className="hover:text-brand-700 hover:underline">{p.campaign.name}</Link></div>
+                      <div title={p.campaign.name} className="line-clamp-2 break-words text-[13px] font-medium leading-5 text-ink-900"><Link prefetch={false} href={`/campaigns/${p.campaign.id}`} className="hover:text-brand-700 hover:underline">{p.campaign.name}</Link></div>
                       <div className="mt-1 flex items-center gap-2"><Badge tone={p.campaign.tone}>{p.campaign.label}</Badge></div>
                     </>
                   ) : (
