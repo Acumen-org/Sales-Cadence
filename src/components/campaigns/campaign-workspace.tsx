@@ -324,7 +324,7 @@ function weekendOnly(start: string, end: string) {
 type EventChoices = { key: string; events: PortalEvent[] } | { key: string; error: string };
 
 /**
- * "Is this an event campaign?" (owner, 1 Dec 2026), then before or after the event, then which of the pod's
+ * "Is this an event campaign?" (owner, 1 Dec 2026), then pre-event or post-event, then which of the pod's
  * registered events in the Sales Portal. Never holds the campaign up: when the list cannot be loaded the line says
  * so and the person carries on, and an event chosen before stays chosen.
  */
@@ -352,7 +352,7 @@ function EventQuestion({ value, podId, connected, onChange }: { value: CampaignE
   return <section className="surface space-y-4 p-5" aria-label="Event">
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2"><span className="w-56 text-sm font-medium">Is this an event campaign?</span><div className="flex flex-wrap gap-2">{choice(!value, 'No', () => onChange(null))}{choice(!!value, 'Yes', () => { if (!value) onChange({ phase: 'PRE' }); })}</div></div>
     {value && <>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2"><span className="w-56 text-sm font-medium">Before or after the event?</span><div className="flex flex-wrap gap-2">{choice(value.phase === 'PRE', 'Before the event', () => { if (value.phase !== 'PRE') onChange({ phase: 'PRE' }); })}{choice(value.phase === 'POST', 'After the event', () => { if (value.phase !== 'POST') onChange({ phase: 'POST' }); })}</div></div>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2"><span className="w-56 text-sm font-medium">Pre-event or post-event?</span><div className="flex flex-wrap gap-2">{choice(value.phase === 'PRE', 'Pre-event', () => { if (value.phase !== 'PRE') onChange({ phase: 'PRE' }); })}{choice(value.phase === 'POST', 'Post-event', () => { if (value.phase !== 'POST') onChange({ phase: 'POST' }); })}</div></div>
       <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
         <label htmlFor="campaign-event" className="w-56 pt-2 text-sm font-medium">Which event?</label>
         <div className="min-w-0 flex-1 space-y-1.5">

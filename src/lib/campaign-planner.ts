@@ -8,8 +8,8 @@ const PACE_RANGE = 'New people a day must be a whole number from 1 to 500.';
 export const CAMPAIGN_NAME_MAX = 120;
 const NAME_TOO_LONG = `Campaign names can be up to ${CAMPAIGN_NAME_MAX} characters. Shorten this one.`;
 /**
- * The studio's answer to "Is this an event campaign?" (owner, 1 Dec 2026): absent or null for no; otherwise before
- * or after the event and, once chosen, the Sales Portal's track id and the event's name. Only a chosen event is
+ * The studio's answer to "Is this an event campaign?" (owner, 1 Dec 2026): absent or null for no; otherwise pre-event
+ * or post-event and, once chosen, the Sales Portal's track id and the event's name. Only a chosen event is
  * written to the campaign (campaignEventColumns).
  */
 export const CampaignEventSchema = z.object({
