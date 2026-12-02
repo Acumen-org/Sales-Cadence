@@ -24,13 +24,14 @@ import { COLD_CONTACT_BASE, coldRef, personRef, subjectHref } from './subject';
  *   meeting_declined      a meeting was declined: Biz Ops, the booked-by FO and whoever added it are told why
  *   meeting_added_back    a declined meeting was added back, for the booked-by FO and whoever added it
  *   meeting_kudos         a colleague's cheer on a meeting you booked (Meetings > Top bookers > Latest wins)
+ *   baserow_row_held      a row of the Baserow meetings table cannot become a meeting until something is put right; admins and Biz Ops, once per row
  *
  * Read and unread work as they always have: "Mark read" marks everything up to the moment the list
  * was opened (`User.notificationsReadAt`); a Notification row also keeps its own `readAt`, set then
  * or when it is answered (a suggestion accepted or dismissed).
  */
 
-export type NotificationKind = 'reply' | 'bounce' | 'possible_bounce' | 'compliance_alert' | 'next_step_suggestion' | 'call_flag' | 'move_finished' | 'retention_warning' | 'campaign_published' | 'campaign_back_to_draft' | 'health_alert' | 'campaign_launch_failed' | 'meeting_approval' | 'meeting_declined' | 'meeting_added_back' | 'meeting_kudos';
+export type NotificationKind = 'reply' | 'bounce' | 'possible_bounce' | 'compliance_alert' | 'next_step_suggestion' | 'call_flag' | 'move_finished' | 'retention_warning' | 'campaign_published' | 'campaign_back_to_draft' | 'health_alert' | 'campaign_launch_failed' | 'meeting_approval' | 'meeting_declined' | 'meeting_added_back' | 'meeting_kudos' | 'baserow_row_held';
 
 type Tx = Prisma.TransactionClient | typeof prisma;
 
@@ -221,6 +222,16 @@ export function bellWords(n: Pick<Row, 'id' | 'kind' | 'personId' | 'sandboxCont
       // Owner, 21 Nov 2026: a colleague's cheer on a meeting you booked (no emoji since 23 Nov).
       const meetingId = str(p.meetingId);
       return { kind, name: str(p.title) ?? 'A meeting', company: null, title: `${from} cheered the meeting you booked`, detail: null, href: meetingId ? `/meetings/${meetingId}` : null, linkLabel: 'Open the meeting' };
+    }
+    case 'baserow_row_held': {
+      // Owner, 2 Dec 2026: a meeting from Baserow that cannot be added yet, and why. Only admins open Settings.
+      const row = num(p.rowId);
+      return {
+        kind, name: str(p.title) ?? 'A meeting from Baserow', company: null,
+        title: `Baserow row ${row} cannot be added as a meeting yet`,
+        detail: `${str(p.reason) ?? 'Something on the row needs putting right'}. Cadence reads the row again every 5 minutes.`,
+        href: viewer?.role === 'ADMIN' ? '/settings?tab=meetings#baserow' : null, linkLabel: viewer?.role === 'ADMIN' ? 'Open Settings' : '',
+      };
     }
     case 'retention_warning': {
       const count = num(p.count);

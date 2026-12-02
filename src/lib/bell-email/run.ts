@@ -24,8 +24,11 @@ import { sendMail } from './send';
 
 /** Needs someone soon: emailed within minutes, in work hours. */
 export const URGENT_KINDS: ReadonlySet<string> = new Set<NotificationKind>(['meeting_approval', 'meeting_declined', 'reply', 'bounce', 'possible_bounce', 'compliance_alert', 'call_flag', 'health_alert', 'campaign_launch_failed']);
-/** In the bell only, never emailed (owner, 24 Nov 2026: "Move to CRM finished" stays out of email). A week on, the stale pass marks them. */
-export const NOT_EMAILED_KINDS: readonly NotificationKind[] = ['move_finished'];
+/**
+ * In the bell only, never emailed (owner, 24 Nov 2026: "Move to CRM finished" stays out of email; 2 Dec 2026: a held
+ * Baserow row too). A week on, the stale pass marks them.
+ */
+export const NOT_EMAILED_KINDS: readonly NotificationKind[] = ['move_finished', 'baserow_row_held'];
 export const EMAIL_MODES = ['smart', 'digest', 'off'] as const;
 export type EmailMode = (typeof EMAIL_MODES)[number];
 
