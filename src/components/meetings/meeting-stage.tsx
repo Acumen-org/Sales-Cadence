@@ -19,10 +19,19 @@ type Props = {
   transcriptFormat: string | null;
 };
 
+/** A source that fails is loaded again once; one that fails again this soon after is given up on. */
+const RELOAD_AGAIN_MS = 5 * 60_000;
+
+/** The source for its nth load. Cadence's own route is asked afresh; another site's address is left as it is (it may be signed). */
+const sourceFor = (mediaUrl: string, reloads: number) => (reloads && mediaUrl.startsWith('/') ? `${mediaUrl}${mediaUrl.includes('?') ? '&' : '?'}again=${reloads}` : mediaUrl);
+
 /**
  * The recording surface: a native player for media files, an iframe for providers that allow
  * framing (SharePoint/OneDrive for Teams, Google Drive for Meet), and a link-out card otherwise.
  * The transcript sits underneath and, when we own the player, clicking a line seeks to it.
+ *
+ * A recording in the company library comes with both: the file through Cadence's own route, so the
+ * transcript follows it, and SharePoint's frame for when the file will not play (2 December 2026).
  */
 export function MeetingStage(p: Props) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -37,9 +46,38 @@ export function MeetingStage(p: Props) {
     listRef.current?.querySelector<HTMLElement>(`[data-cue="${active}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }, [active, follow]);
   // A recording link that no longer resolves left a black rectangle and a spinner that never
-  // finished, with nothing to click. Losing the media falls back to the same panel an
-  // un-framable provider gets, which at least offers the source.
+  // finished, with nothing to click. Losing the media falls back to the provider's frame where
+  // there is one, and otherwise to a panel that at least offers the source.
   const [mediaFailed, setMediaFailed] = useState(false);
+  // The library's download address lapses after about an hour, and a first load can fail: the
+  // source is loaded again, once, and picks up where it stood. Where it stood is read from the
+  // player when it fails, never kept in state while it plays.
+  const [reloads, setReloads] = useState(0);
+  const reloadedAt = useRef(0);
+  const resume = useRef<{ time: number; playing: boolean } | null>(null);
+  const heard = useRef(-1);
+  const mediaError = () => {
+    // Once for each load, however its failure is noticed.
+    if (heard.current === reloads) return;
+    heard.current = reloads;
+    const v = videoRef.current;
+    const now = Date.now();
+    if (now - reloadedAt.current < RELOAD_AGAIN_MS) {
+      resume.current = null;
+      setActive(null);
+      setMediaFailed(true);
+      return;
+    }
+    reloadedAt.current = now;
+    resume.current = v ? { time: v.currentTime, playing: !v.paused && !v.ended } : null;
+    setReloads((n) => n + 1);
+  };
+  // A source that failed before this page woke up in the browser fired its error unheard; the
+  // player still holds it.
+  useEffect(() => {
+    if (videoRef.current?.error) mediaError();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const { cues, format } = useMemo(() => {
     if (!p.transcript) return { cues: [] as TranscriptCue[], format: null as string | null };
@@ -47,10 +85,12 @@ export function MeetingStage(p: Props) {
     return { cues: parsed.cues, format: parsed.format };
   }, [p.transcript, p.transcriptFormat]);
 
+  // Each line with its place in the whole transcript, worked out once and not per line on every render.
   const filtered = useMemo(() => {
     const needle = q.trim().toLowerCase();
-    if (!needle) return cues;
-    return cues.filter((c) => c.text.toLowerCase().includes(needle) || (c.speaker ?? '').toLowerCase().includes(needle));
+    const rows = cues.map((c, cueIndex) => ({ c, cueIndex }));
+    if (!needle) return rows;
+    return rows.filter(({ c }) => c.text.toLowerCase().includes(needle) || (c.speaker ?? '').toLowerCase().includes(needle));
   }, [cues, q]);
 
   const canSeek = Boolean(p.mediaUrl) && !mediaFailed;
@@ -64,20 +104,28 @@ export function MeetingStage(p: Props) {
 
   return (
     <div className="space-y-3">
-      {!p.sourceUrl && !p.mediaUrl ? null : mediaFailed ? (
+      {!p.sourceUrl && !p.mediaUrl ? null : mediaFailed && !p.embedUrl ? (
         <div className="flex flex-wrap items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
           <span className="text-[13px] font-medium text-amber-900">Recording unavailable</span>
           <a href={p.sourceUrl} target="_blank" rel="noreferrer" className="btn-secondary btn-sm ml-auto"><IconExternal size={13} />Open the source</a>
         </div>
       ) : (
       <div className="overflow-hidden rounded-xl border border-line bg-ink-900">
-        {p.mediaUrl ? (
+        {p.mediaUrl && !mediaFailed ? (
           <video
+            key={reloads}
             ref={videoRef}
-            src={p.mediaUrl}
+            src={sourceFor(p.mediaUrl, reloads)}
             controls
             preload="metadata"
-            onError={() => setMediaFailed(true)}
+            onError={mediaError}
+            onLoadedMetadata={(e) => {
+              const was = resume.current;
+              resume.current = null;
+              if (!was) return;
+              if (was.time > 0) e.currentTarget.currentTime = was.time;
+              if (was.playing) void e.currentTarget.play().catch(() => {});
+            }}
             className="aspect-video w-full bg-black"
             onTimeUpdate={(e) => {
               const t = e.currentTarget.currentTime;
@@ -105,7 +153,7 @@ export function MeetingStage(p: Props) {
         )}
       </div>
       )}
-      {p.embedUrl && !mediaFailed ? (
+      {p.embedUrl ? (
         <div className="flex items-center justify-between gap-3 px-1">
           <span className="text-[12px] text-ink-500">{p.providerLabel}</span>
           <a href={p.sourceUrl} target="_blank" rel="noreferrer" className="btn-secondary btn-sm" title={p.providerNote ?? undefined}><IconExternal size={13} /> Open in {p.providerLabel}</a>
@@ -131,8 +179,7 @@ export function MeetingStage(p: Props) {
                 <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search the transcript" aria-label="Search the transcript" className="!pl-8 !py-1.5 !text-[12.5px]" />
               </div>
               <ol ref={listRef} className="max-h-[420px] divide-y divide-line overflow-y-auto scroll-thin">
-                {filtered.map((c, i) => {
-                  const cueIndex = cues.indexOf(c);
+                {filtered.map(({ c, cueIndex }, i) => {
                   const isActive = active !== null && cueIndex === active;
                   return (
                     <li key={`${c.start}-${i}`} data-cue={cueIndex} className={clsx('flex gap-3 px-4 py-2.5 text-[13px]', isActive && 'bg-brand-50/70')}>

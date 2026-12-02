@@ -15,6 +15,11 @@ import { currentToken, encodeSharingUrl, graphThrottled, mayReadFiles, noteThrot
  * plays the copy from then on. The pasted link stays on the meeting: its Teams transcript is found
  * from the original file.
  *
+ * The copy plays in Cadence's own player (2 December 2026), so the transcript follows it: the
+ * browser is sent to Microsoft's short-lived download address for the file (`libraryDownloadUrl`),
+ * and who may watch is whoever Cadence lets open the meeting. SharePoint's framed player stays as
+ * the fallback, and that one asks for the viewer's own Microsoft 365 access to the library.
+ *
  * Microsoft asks two things of the app the sign-in uses: Files.Read.All to read the original, and
  * Sites.Selected with write access granted on the library site alone. A Microsoft 365 admin gives
  * both; Settings > Sign-in says which is missing.
@@ -281,6 +286,58 @@ export async function finishCopy(itemId: string, lib: { siteUrl: string; driveId
     if (still === null || still.length) return { error: `The copy still has an expiry date (${set.join(', ')}) that Cadence could not clear${patched && patched.status >= 400 ? `: ${graphError(patched)}` : ''}.` };
   }
   return { webUrl, embedUrl: embed.toString(), cleared: set };
+}
+
+/** A minute: a browser asks again for each part of a recording it plays; Graph is asked once (S16). */
+const ADDRESS_MS = 60_000;
+const addresses = new Map<string, { url: string; until: number }>();
+/** For tests. */
+export function resetLibraryAddresses() { addresses.clear(); }
+
+/** Only SharePoint's own download address is handed on, whatever the answer says, and never Cadence's token. */
+function downloadAddress(raw: unknown, token: string): string | null {
+  if (typeof raw !== 'string' || raw.includes(token)) return null;
+  try {
+    const u = new URL(raw);
+    // As Microsoft wrote it: the address is signed.
+    return u.protocol === 'https:' && u.hostname.toLowerCase().endsWith('.sharepoint.com') ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Where a browser fetches a library copy from, so the meeting's own player plays it and its
+ * transcript can follow (2 December 2026): Graph's pre-authenticated download address for the file
+ * (`@microsoft.graph.downloadUrl`). Microsoft signs it for that one file and lets it lapse after
+ * about an hour; meanwhile it works for whoever holds it, so it goes only to someone Cadence lets
+ * open the meeting (src/app/api/meetings/[id]/recording), is never stored, and the file itself
+ * never passes through Cadence. `gone`: there is no library, or no such file in it. Null: Microsoft
+ * could not be asked (S16 included), refused, or gave an address Cadence does not hand on.
+ */
+export async function libraryDownloadUrl(itemId: string, fetchImpl: typeof fetch = fetch, now = Date.now()): Promise<{ url: string } | { gone: true } | null> {
+  const config = await libraryConfig();
+  if (!config?.driveId) return { gone: true };
+  const key = `${config.driveId}/${itemId}`;
+  const kept = addresses.get(key);
+  if (kept && kept.until > now) return { url: kept.url };
+  const token = await libraryToken();
+  if ('error' in token) return null;
+  const path = `/v1.0/drives/${config.driveId}/items/${encodeURIComponent(itemId)}`;
+  const item = await graph(`${path}?select=id,@microsoft.graph.downloadUrl`, token.value, {}, fetchImpl);
+  if (!item) return null;
+  if (item.status === 404) return { gone: true };
+  if (item.status >= 400) return null;
+  let url = downloadAddress(item.body['@microsoft.graph.downloadUrl'], token.value);
+  if (!url) {
+    // The same address, as Graph's own redirect from the file's content: read, never followed.
+    const content = await graph(`${path}/content`, token.value, { redirect: 'manual' }, fetchImpl);
+    if (content && content.status >= 300 && content.status < 400) url = downloadAddress(content.headers.get('location'), token.value);
+  }
+  if (!url) return null;
+  if (addresses.size >= 500) addresses.clear();
+  addresses.set(key, { url, until: now + ADDRESS_MS });
+  return { url };
 }
 
 const backoff = (tries: number, now: number) => new Date(now + Math.min(24 * 3_600_000, 15 * 60_000 * 2 ** Math.max(0, tries - 1)));

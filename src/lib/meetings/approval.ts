@@ -171,6 +171,13 @@ export async function approvalPanel(a: Actor, m: { id: string; approval: Meeting
 }
 
 /**
+ * The meetings anyone signed in may ask for by id: never one removed; a declined one is found, and
+ * `mayOpenDeclined` then decides. One rule for the meeting's page and its recording
+ * (src/app/api/meetings/[id]/recording).
+ */
+export const OPENABLE_MEETING = { OR: [{ review: 'APPROVED' }, { review: 'DISMISSED', approval: 'DECLINED' }] } satisfies Prisma.MeetingWhereInput;
+
+/**
  * Whether this reader may open a declined meeting: whoever may add it back, its booker, whoever added
  * it, and everyone in the booker's pods (they read it, as on Meetings > Declined).
  */

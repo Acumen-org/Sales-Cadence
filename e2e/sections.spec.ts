@@ -148,10 +148,14 @@ test('a meeting plays in the app with its transcript and no analysis until a mod
   await expect(page.getByText('Still needed: products')).toBeVisible();
   await page.getByRole('group', { name: 'Products' }).getByText('PHH', { exact: true }).click();
 
-  await page.getByRole('button', { name: 'Add a transcript' }).click();
-  await page.getByLabel('Transcript', { exact: true }).fill('WEBVTT\n\n00:00:01.000 --> 00:00:06.000\n<v Alisa Senior>Thanks for making the time today.\n\n00:00:07.000 --> 00:00:12.000\n<v Dummy One>Happy to. Tell me about the reporting pack.\n');
-  await page.getByRole('button', { name: /Add meeting|Save/ }).click();
+  // The form has no transcript box (2 Dec 2026): the meeting is saved, and a transcript nobody's
+  // link brought is pasted on the meeting's own page.
+  await expect(page.getByRole('heading', { name: 'Transcript' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Add a transcript' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Add meeting', exact: true }).click();
   await expect(page).toHaveURL(/\/meetings\/[0-9a-f-]+$/);
+  await page.getByLabel('Transcript', { exact: true }).fill('WEBVTT\n\n00:00:01.000 --> 00:00:06.000\n<v Alisa Senior>Thanks for making the time today.\n\n00:00:07.000 --> 00:00:12.000\n<v Dummy One>Happy to. Tell me about the reporting pack.\n');
+  await page.getByRole('button', { name: 'Save transcript' }).click();
 
   // Plays inline: a real <video> element, not a link-out. If the file itself cannot be fetched -
   // the demo recording is a public URL, and the browser running this may have no route to it -

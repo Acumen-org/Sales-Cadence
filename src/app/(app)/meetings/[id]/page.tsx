@@ -3,7 +3,7 @@ import { TranscriptInput } from '@/components/meetings/transcript-input';
 import { ProductTags } from '@/components/meetings/product-tags';
 import { notFound } from 'next/navigation';
 import { requireUser, toActor } from '@/lib/auth/current-user';
-import { approvalPanel, mayOpenDeclined } from '@/lib/meetings/approval';
+import { approvalPanel, mayOpenDeclined, OPENABLE_MEETING } from '@/lib/meetings/approval';
 import { celebrationFor } from '@/lib/meetings/scoreboard';
 import { Celebration } from '@/components/meetings/celebration';
 import { addMeetingBackAction, approveMeetingAction, declineMeetingAction } from '@/lib/actions/meeting-approval';
@@ -37,8 +37,8 @@ export default async function MeetingPage({ params, searchParams }: { params: Pr
   const meeting = await prisma.meeting.findFirst({
     // Scoped, not merely fetched: a transcript is a prospect conversation. Never one removed; a declined
     // one only for those who may add it back, its booker, whoever added it and the booker's pods
-    // (owner, 20 and 21 Nov 2026).
-    where: { id, OR: [{ review: 'APPROVED' }, { review: 'DISMISSED', approval: 'DECLINED' }] },
+    // (owner, 20 and 21 Nov 2026). The recording's own route asks the same way.
+    where: { id, ...OPENABLE_MEETING },
     include: { attendees: { orderBy: [{ host: 'desc' }, { external: 'asc' }, { name: 'asc' }], include: { person: { select: { companyName: true } } } }, createdBy: { select: { name: true } }, bookedBy: { select: { name: true } }, favourites: { where: { userId: user.id }, select: { userId: true } } },
   });
   if (!meeting) notFound();
@@ -56,7 +56,11 @@ export default async function MeetingPage({ params, searchParams }: { params: Pr
   // The company's copy, once made, is what plays and what opens: everyone can see it and it does not
   // expire (src/lib/meetings/library.ts). A direct SharePoint file of the original gives way to it.
   const copied = meeting.libraryStatus === 'DONE' && meeting.libraryEmbedUrl ? { url: meeting.libraryUrl ?? meeting.sourceUrl, embedUrl: meeting.libraryEmbedUrl } : null;
-  const mediaUrl = copied && meeting.mediaUrl && /\.sharepoint\.com/i.test(new URL(meeting.mediaUrl, 'https://x').hostname) ? null : meeting.mediaUrl;
+  // The copy plays in Cadence's own player, through a route that sends the browser to Microsoft's
+  // short-lived address for the file, so the transcript follows it (2 Dec 2026). SharePoint's framed
+  // player is still handed to the stage: it takes over when the file will not play.
+  const mediaUrl = copied && meeting.libraryItemId ? `/api/meetings/${meeting.id}/recording`
+    : copied && meeting.mediaUrl && /\.sharepoint\.com/i.test(new URL(meeting.mediaUrl, 'https://x').hostname) ? null : meeting.mediaUrl;
   const openUrl = copied?.url ?? meeting.sourceUrl;
   const libraryWords: Record<string, string> = { DONE: 'Saved to the company library', PENDING: 'Waiting to be copied to the company library', COPYING: 'Being copied to the company library', FAILED: 'Not copied to the company library' };
   const analysis = parseAnalysis(meeting.analysis);

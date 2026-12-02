@@ -4,14 +4,11 @@ import Link from 'next/link';
 import { useEffect, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import clsx from 'clsx';
-import { TranscriptInput } from './transcript-input';
 import { optionLabel } from '@/lib/twenty/labels';
 import { PRODUCTS } from '@/lib/workspace';
 import { createMeetingAction, inspectMeetingLinkAction, linkTranscriptAction, peopleFromTranscriptAction, updateMeetingAction, type LinkSuggestion, type ProspectOption, type TeamOption } from '@/lib/actions/meetings';
 import { extractRecordingUrl, parseMeetingLink } from '@/lib/meetings/providers';
-import { parseTranscript } from '@/lib/meetings/transcript';
 import { ActionForm } from '@/components/action-form';
-import { Badge } from '@/components/ui';
 import { IconCheck, IconClose, IconExternal } from '@/components/icons';
 import { EmbedGuide } from './embed-guide';
 import { MeetingPeople, type PeopleValue } from './meeting-people';
@@ -38,7 +35,6 @@ export type MeetingFormValues = {
 };
 
 type Filled = { title?: string; occurredAt?: string; transcript?: string };
-type TranscriptFrom = 'teams' | 'recording' | null;
 
 /** Where a link that cannot play here opens. */
 const OPENS_IN: Record<string, string> = { TEAMS: 'Teams', ZOOM: 'Zoom', GOOGLE_MEET: 'Google Meet', SHAREPOINT: 'SharePoint', DRIVE: 'Google Drive' };
@@ -63,6 +59,10 @@ function Preview({ embedUrl, mediaUrl, title }: { embedUrl: string | null; media
  * Microsoft, whose speakers fill in who was there where they are known. Then three things only a
  * person knows: who booked it, who was on the call from our side, and which prospects, each with
  * which meeting with us this is. Products last. Everything filled in stays editable.
+ *
+ * The form has no transcript box (owner, 2 December 2026). A transcript the link brings is carried
+ * in a hidden field and saved with the meeting; an edit sends the stored one back untouched. Pasting
+ * one by hand is the "Add a transcript" card on the meeting's own page.
  */
 export function MeetingForm({ fos, initial, mode }: { fos: { id: string; name: string }[]; initial: MeetingFormValues; mode: 'create' | 'edit' }) {
   const router = useRouter();
@@ -73,8 +73,6 @@ export function MeetingForm({ fos, initial, mode }: { fos: { id: string; name: s
   const [people, setPeople] = useState<PeopleValue>({ bookedById: initial.bookedById, team: initial.team, prospects: initial.prospects });
   const [products, setProducts] = useState<string[]>(initial.products ?? []);
   const [transcript, setTranscript] = useState(initial.transcript);
-  const [transcriptFrom, setTranscriptFrom] = useState<TranscriptFrom>(null);
-  const [transcriptOpen, setTranscriptOpen] = useState(false);
   const [suggestion, setSuggestion] = useState<LinkSuggestion | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [existing, setExisting] = useState<string | null>(null);
@@ -126,7 +124,7 @@ export function MeetingForm({ fos, initial, mode }: { fos: { id: string; name: s
       const was = filled.current;
       if (was.title !== undefined && now.title === was.title) setTitle(initial.title);
       if (was.occurredAt !== undefined && now.occurredAt === was.occurredAt) setOccurredAt(initial.occurredAt);
-      if (was.transcript !== undefined && now.transcript === was.transcript) { setTranscript(initial.transcript); setTranscriptFrom(null); }
+      if (was.transcript !== undefined && now.transcript === was.transcript) setTranscript(initial.transcript);
       filled.current = {};
       if (r.data.existingMeetingId) { setExisting(r.data.existingMeetingId); setSuggestion(null); setFilledNote([]); return; }
       setSuggestion(r.data);
@@ -136,7 +134,7 @@ export function MeetingForm({ fos, initial, mode }: { fos: { id: string; name: s
       if (r.data.title && !titleNow.trim()) { setTitle(put.title = r.data.title); note.push('title'); }
       if (r.data.date) { setOccurredAt(put.occurredAt = r.data.date); note.push('date'); }
       const transcriptNow = was.transcript !== undefined && now.transcript === was.transcript ? initial.transcript : now.transcript;
-      if (r.data.transcript && !transcriptNow.trim()) { setTranscript(put.transcript = r.data.transcript); setTranscriptFrom('recording'); note.push('transcript'); }
+      if (r.data.transcript && !transcriptNow.trim()) { setTranscript(put.transcript = r.data.transcript); note.push('transcript'); }
       filled.current = put;
       setFilledNote(note);
       if (put.transcript) { const names = await addSpeakers(put.transcript); if (names.length && ticket === latest.current) setFilledNote((n) => [...n, ...names]); }
@@ -147,7 +145,6 @@ export function MeetingForm({ fos, initial, mode }: { fos: { id: string; name: s
         setFetchingTranscript(false);
         if (t?.ok && t.transcript && !state.current.transcript.trim()) {
           setTranscript(t.transcript);
-          setTranscriptFrom('teams');
           filled.current = { ...filled.current, transcript: t.transcript };
           setFilledNote((n) => [...n, 'transcript']);
           const names = await addSpeakers(t.transcript);
@@ -173,7 +170,6 @@ export function MeetingForm({ fos, initial, mode }: { fos: { id: string; name: s
   };
   const clearLink = () => { setUrl(''); setSuggestion(null); setError(null); setExisting(null); setFilledNote([]); lastRead.current = ''; latest.current++; };
 
-  const lines = transcript.trim() ? parseTranscript(transcript).cues.length : 0;
   const missing = [
     !notRecorded && !url.trim() && 'recording link',
     !title.trim() && 'title',
@@ -288,25 +284,10 @@ export function MeetingForm({ fos, initial, mode }: { fos: { id: string; name: s
         </div>
       </section>
 
-      <section className="space-y-3 py-6">
-        <div className="flex flex-wrap items-center gap-2">
-          <h2 id="transcript-heading" className="text-[14px] font-medium text-ink-900">Transcript</h2>
-          {lines ? <Badge tone="blue">{transcriptFrom === 'teams' ? 'From Teams' : transcriptFrom === 'recording' ? 'From the recording' : 'Added'}</Badge> : null}
-          {lines ? <span className="text-[13px] text-ink-500">{lines} {lines === 1 ? 'line' : 'lines'}</span> : null}
-          {fetchingTranscript ? <span className="text-[13px] text-ink-500">Finding it in Teams…</span> : null}
-          <span className="ml-auto flex gap-2">
-            {lines && !transcriptOpen ? <button type="button" className="btn-ghost btn-sm" onClick={() => setTranscriptOpen(true)}>Show</button> : null}
-            {!lines && !transcriptOpen ? <button type="button" className="btn-secondary btn-sm" onClick={() => setTranscriptOpen(true)}>Add a transcript</button> : null}
-            {lines ? <button type="button" className="btn-ghost btn-sm" onClick={() => void addSpeakers(transcript).then((names) => { if (names.length) setFilledNote((n) => [...n, ...names]); })}>Add the speakers</button> : null}
-          </span>
-        </div>
-        {transcriptOpen
-          ? <TranscriptInput name="transcript" label="Transcript" value={transcript} onChange={(v) => { setTranscript(v); setTranscriptFrom(null); }} rows={8} />
-          : <input type="hidden" name="transcript" value={transcript} />}
-        {initial.transcriptKey ? <input type="hidden" name="transcriptKey" value={initial.transcriptKey} /> : null}
-      </section>
-
       <div className="flex flex-wrap items-center gap-3 pt-6">
+        {/* No transcript box here: what the link brought, or the stored one as it was, goes with the save. */}
+        <input type="hidden" name="transcript" value={transcript} />
+        {initial.transcriptKey ? <input type="hidden" name="transcriptKey" value={initial.transcriptKey} /> : null}
         <button type="submit" className="btn-primary" disabled={(mode === 'create' && Boolean(existing)) || missing.length > 0 || invalid || joinLink}>
           {mode === 'create' ? 'Add meeting' : 'Save changes'}
         </button>
