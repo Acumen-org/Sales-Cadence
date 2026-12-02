@@ -93,7 +93,7 @@ export function TeamBoard({ rows, week, title, now = new Date() }: { rows: TeamR
                 <div className="flex items-center gap-3">
                   <Avatar name={t.name} shape="circle" size={32} />
                   <span className="min-w-0">
-                    <Link href={`/tasks?tab=${t.overdue ? 'overdue' : t.today ? 'today' : 'upcoming'}&pod=&fo=${t.id}`} title={`${t.name}'s tasks`} className="block truncate text-[14.5px] font-medium text-ink-900 hover:text-brand-700 hover:underline">{t.name}</Link>
+                    <Link href={`/tasks?tab=${t.overdue ? 'overdue' : t.today ? 'today' : 'upcoming'}&pod=&fo=${t.id}`} aria-label={`${t.name}'s tasks`} title={`${t.name}'s tasks`} className="block truncate text-[14.5px] font-medium text-ink-900 hover:text-brand-700 hover:underline">{t.name}</Link>
                     {t.pod ? <span className="block truncate text-[12.5px] text-ink-500">{t.pod}</span> : null}
                   </span>
                 </div>

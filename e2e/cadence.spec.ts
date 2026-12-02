@@ -141,6 +141,10 @@ test('task flow: complete an email, log a call with an outcome, skip with a boun
   await page.getByRole('button', { name: /^Skip(: .+)?$/ }).first().click();
   await page.getByLabel('Why?', { exact: true }).selectOption('bounced');
   await page.getByRole('button', { name: 'Skip step' }).first().click();
+  // A reason that ends the sequence asks first (2 Dec 2026), in Cadence's own dialog.
+  const skipConfirm = page.getByRole('dialog').last();
+  await expect(skipConfirm.getByRole('heading')).toHaveText(/^Skip this step and end .+ for .+\?$/);
+  await skipConfirm.getByRole('button', { name: 'Skip and end', exact: true }).click();
   await expect(page.getByText(/Skipped and removed from the sequence \(bounced\)/)).toBeVisible();
 
   // Person page reflects it

@@ -186,6 +186,11 @@ test('jumping to a step confirms with a toast that says only what happened', asy
   await page.getByRole('button', { name: 'More', exact: true }).first().click();
   await page.getByLabel('Step to jump to').selectOption({ index: 1 });
   await page.getByRole('button', { name: 'Jump' }).click();
+  // The steps jumped over are never worked, so it asks first (2 Dec 2026), in Cadence's own dialog.
+  const confirm = page.getByRole('dialog').last();
+  await expect(confirm.getByRole('heading')).toHaveText(/^Jump .+ to step \d+\?$/);
+  await expect(confirm).toContainText('A sequence only moves forward: there is no jumping back.');
+  await confirm.getByRole('button', { name: 'Jump', exact: true }).click();
 
   const toast = page.getByRole('status');
   await expect(toast).toContainText(/Moved to step \d+\./);
@@ -194,13 +199,22 @@ test('jumping to a step confirms with a toast that says only what happened', asy
   await logout(page);
 });
 
-test('ending a sequence asks one question and then stops the person', async ({ page }) => {
+test('ending a sequence asks why, warns what it does, and then stops the person', async ({ page }) => {
   await loginAs(page, 'Admin');
   await page.goto('/tasks?tab=upcoming');
   const person = await page.locator('#main-content a[href^="/people/"]').first().textContent();
   await page.getByRole('button', { name: 'More', exact: true }).first().click();
   await page.getByLabel('Why are you ending the sequence?').selectOption('not_interested');
   await page.getByRole('button', { name: 'End sequence' }).click();
+  // Owner, 2 Dec 2026: ending a sequence warns first, naming the person and what happens. Cancel changes nothing.
+  const confirm = page.getByRole('dialog').last();
+  await expect(confirm.getByRole('heading')).toHaveText(/^End .+ for .+\?$/);
+  await expect(confirm).toContainText('It shows as "Not interested" and cannot be started again from where it stopped.');
+  await confirm.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByLabel('Why are you ending the sequence?')).toHaveValue('not_interested');
+  await page.getByRole('button', { name: 'End sequence' }).click();
+  await page.getByRole('dialog').last().getByRole('button', { name: 'End sequence', exact: true }).click();
   await expect(page.getByRole('status')).toContainText(/Sequence ended/);
 
   // That person no longer has work due. Scoped to the list: their name still appears in the
