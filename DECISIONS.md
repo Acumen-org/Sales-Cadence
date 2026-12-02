@@ -1475,3 +1475,16 @@ The Sales Portal tracks each pod's registered events and the Cadence campaigns m
 - **No server step (as the LinkedIn key, 17 Nov).** An admin enters the portal's address and a key made there with "Read registered events" in Settings > Sales Portal. Both are tried against the portal before they are kept; the key is never shown again or audited. `SALES_PORTAL_URL` and `SALES_PORTAL_EVENTS_KEY`, when set, win. Until both are set the studio does not ask about events at all. The same page lists each pod's Cadence pod id, which the portal's Settings > Pods needs.
 - **The read API** sends the three fields on `campaigns`. The portal reads them with a Cadence key that has the `campaigns` scope (Settings > API keys).
 - A campaign's page says which event it is for: "Pre-event campaign: <name>" or "Post-event campaign: <name>".
+
+## A warning before ending outreach (2 December 2026)
+
+The owner asked for a warning when someone ends a sequence for a contact "or stuff similar to that", so a critical thing is not clicked by accident. Most such controls already asked in the one ConfirmDialog; these did not, and now do. The words are built in `src/lib/confirms.ts` (and `outreach/confirm-words.ts` for the suppression list): who and what, each thing that happens, a verb on the button.
+
+- **Tasks > More > End sequence** asks for every reason, not only "Asked not to be contacted": "End Q4 Harbor for Jane Doe?", with the open steps cancelled, how it will show ("Not interested", "Finished (Replied)") and that it cannot be started again from where it stopped. A reply also says it counts in Reports, and that colleagues pause where Settings > Rules say so.
+- **Tasks > Skip** asks only when the reason ends the sequence ("Skip this step and end ... for ...?"), and says how to skip just the step. "Ends the sequence" is now what the engine does: "Email bounced" ends it only while "exit on bounce" is on, and the reason list says the same.
+- **Tasks > More > Jump** asks: the steps jumped over are never worked and there is no jumping back.
+- **The Tasks bulk bar** asks for Mark done and Skip, with the count; neither can be taken back and a ticked list can hold 200 steps. It says when the reason, or the call outcome, ends the sequences or opts people out. Snooze and Reassign do not ask.
+- **Declining a campaign** waiting for approval, **discarding a failed CRM write**, and **adding to the suppression list** (which opts out everyone the value matches) ask too.
+- **Not asked, on purpose:** Done, Log call, Snooze, Delegate, Claim, Approve, Pause (Resume is one click), a skip of one step, Reassign, the end-date switch, and the admin "Apply now" and "Clean up now" buttons, which only run early what the worker runs by itself. A warning on everything is a warning nobody reads.
+- **Only the confirm button confirms.** It was the dialog form's submit, so Enter on a tick box or a choice inside a dialog (Remove access, Undo move) could fire the act. It is a plain button now; Enter on Cancel, where focus starts, cancels. A submit inside the dialog also no longer reaches the form that asked.
+- Each ask sits inside the function the button, the form and the Enter shortcut all call, so no path skips it; the Tasks shortcuts already stand down while a dialog is open.
