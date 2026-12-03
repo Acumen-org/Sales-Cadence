@@ -58,7 +58,8 @@ export function InfoTip({ title, children, action }: { /** What is being explain
   }, [open, close, put]);
 
   return <>
-    <button ref={button} type="button" className="info-tip" aria-label={`What is ${title}?`} aria-expanded={open} aria-controls={open ? id : undefined} onClick={(e) => { e.preventDefault(); e.stopPropagation(); if (open) close(); else { setHome(e.currentTarget.closest('dialog') ?? document.body); setOpen(true); } }}>i</button>
+    {/* The letter is drawn by the stylesheet, so a heading's own text stays what it was for a copy or a test. */}
+    <button ref={button} type="button" className="info-tip" aria-label={`What is ${title}?`} aria-expanded={open} aria-controls={open ? id : undefined} onClick={(e) => { e.preventDefault(); e.stopPropagation(); if (open) close(); else { setHome(e.currentTarget.closest('dialog') ?? document.body); setOpen(true); } }} />
     {open && home ? createPortal(
       <div ref={card} id={id} role="dialog" aria-label={title} className="info-tip-card" style={place ? { top: place.top, left: place.left } : { top: 0, left: 0, visibility: 'hidden' }}>
         <p className="text-[13px] font-semibold text-ink-900">{title}</p>

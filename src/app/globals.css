@@ -520,6 +520,7 @@ html[data-up] .logo-then-full-load > .logo-then-shape { opacity: 1; animation: n
 
 /* ---------- the small teachers: an "i" that explains, and keys printed on buttons (info-tip.tsx) ---------- */
 .info-tip { margin-left: 6px; display: inline-flex; height: 18px; width: 18px; flex-shrink: 0; align-items: center; justify-content: center; border-radius: 9999px; border: 1px solid #c3ccc7; background: #fff; vertical-align: middle; font-family: Georgia, 'Times New Roman', serif; font-size: 12px; font-style: italic; font-weight: 600; line-height: 1; color: #65736e; text-transform: none; letter-spacing: 0; transition: border-color 0.15s, color 0.15s, background-color 0.15s; }
+.info-tip::before { content: 'i'; }
 .info-tip:hover { border-color: #24735e; color: #205c4d; }
 .info-tip[aria-expanded='true'] { border-color: #24735e; background: #24735e; color: #fff; }
 .info-tip-card { position: fixed; z-index: 60; width: 17rem; max-width: calc(100vw - 24px); border-radius: 16px; border: 1px solid #e3e8e2; background: #fff; padding: 14px 16px; text-align: left; white-space: normal; text-transform: none; letter-spacing: normal; box-shadow: 0 20px 60px -12px rgba(25, 43, 41, 0.22); }
