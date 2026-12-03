@@ -260,18 +260,18 @@ export async function listAccounts(user: SessionUser, opts: AccountFilters = {})
  * What this user owns, plus how much of it is live. The live counts exist so the Home tiles can
  * say something that changes rather than carry a fixed sentence describing what the tile means.
  */
-export async function myOwnershipCounts(user: SessionUser): Promise<{ accounts: number; relationships: number; inSequence: number; activeAccounts: number }> {
+export async function myOwnershipCounts(user: SessionUser, probe: <T>(name: string, run: () => Promise<T>) => Promise<T> = (_name, run) => run()): Promise<{ accounts: number; relationships: number; inSequence: number; activeAccounts: number }> {
   // The same rule the People and Accounts FO filters apply, so the tile and the list it opens agree.
-  const rules = await directoryRules();
+  const rules = await probe('ownership: directory rules', () => directoryRules());
   const { kinds } = rules;
-  const mineWhere = await myPeopleWhere(user, rules);
+  const mineWhere = await probe('ownership: my people rule', () => myPeopleWhere(user, rules));
   const liveWhere: Prisma.PersonCacheWhereInput = { AND: [mineWhere, { enrollments: { some: { foUserId: user.id, status: { in: ['ACTIVE', 'PAUSED'] } } } }] };
   const [owned, viaPeople, relationships, inSequence, liveCompanies] = await Promise.all([
-    prisma.companyCache.findMany({ where: { deletedAt: null, ownerMemberId: user.twentyMemberId ?? '__none__' }, select: { id: true } }),
-    prisma.personCache.findMany({ where: { AND: [mineWhere, { companyId: { not: null } }] }, select: { companyId: true }, distinct: ['companyId'] }),
-    prisma.personCache.count({ where: mineWhere }),
-    prisma.personCache.count({ where: liveWhere }),
-    prisma.personCache.findMany({ where: { AND: [liveWhere, { companyId: { not: null } }] }, select: { companyId: true }, distinct: ['companyId'] }),
+    probe('ownership: companies I own', () => prisma.companyCache.findMany({ where: { deletedAt: null, ownerMemberId: user.twentyMemberId ?? '__none__' }, select: { id: true } })),
+    probe('ownership: companies of my people', () => prisma.personCache.findMany({ where: { AND: [mineWhere, { companyId: { not: null } }] }, select: { companyId: true }, distinct: ['companyId'] })),
+    probe('ownership: my people', () => prisma.personCache.count({ where: mineWhere })),
+    probe('ownership: my people in a campaign', () => prisma.personCache.count({ where: liveWhere })),
+    probe('ownership: companies with live work', () => prisma.personCache.findMany({ where: { AND: [liveWhere, { companyId: { not: null } }] }, select: { companyId: true }, distinct: ['companyId'] })),
   ]);
   // Only accounts the Accounts list itself would show: cached, not deleted, not one of ours, not
   // blocked. A person can point at a company the cache has never seen; that is not an account here.
@@ -280,7 +280,7 @@ export async function myOwnershipCounts(user: SessionUser): Promise<{ accounts: 
   const mineIds = [...new Set([...owned.map((o) => o.id), ...viaPeople.map((p) => p.companyId!)])];
   const liveIds = [...new Set(liveCompanies.map((p) => p.companyId!))];
   const wanted = [...new Set([...mineIds, ...liveIds])];
-  const cached = wanted.length ? await prisma.companyCache.findMany({ where: { id: { in: wanted }, deletedAt: null }, select: { id: true } }) : [];
+  const cached = wanted.length ? await probe('ownership: which are accounts', () => prisma.companyCache.findMany({ where: { id: { in: wanted }, deletedAt: null }, select: { id: true } })) : [];
   const shown = new Set(cached.flatMap((c) => (!kinds.internal.has(c.id) && !excluded.has(c.id) && !kinds.notAccount.has(c.id) ? [c.id] : [])));
   const listable = (ids: string[]) => ids.filter((id) => shown.has(id)).length;
   const accounts = listable(mineIds);

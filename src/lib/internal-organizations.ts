@@ -18,14 +18,28 @@ const nameKey = (name: string) => name.normalize('NFC').toLowerCase()
   .replace(/(?<![\p{L}\p{N}])(llc|l\.l\.c\.?|inc|incorporated|ltd|limited|group|corp|corporation|co|company|lp|llp|plc|pllc|the)\.?(?![\p{L}\p{N}])/gu, ' ')
   .replace(/[^\p{L}\p{N}]/gu, '');
 
+/**
+ * The rules' own names and domains in the form they are compared in, worked out once per list rather
+ * than once per company: sorting 4,700 companies ran the name expression and a URL parse for every
+ * rule on every company (3 Dec 2026: most of Home's time on production). Keyed by the lists
+ * themselves, which settings hands out unchanged until they are saved.
+ */
+const preparedRules = new WeakMap<object, { names: Set<string>; hosts: string[] }>();
+function prepared(rules: { internalDomains: string[]; internalCompanyNames: string[] }) {
+  let p = preparedRules.get(rules.internalCompanyNames);
+  if (!p || p.hosts.length !== rules.internalDomains.length) {
+    p = { names: new Set(rules.internalCompanyNames.map(nameKey).filter(Boolean)), hosts: rules.internalDomains.map(hostname).filter((h): h is string => Boolean(h)) };
+    preparedRules.set(rules.internalCompanyNames, p);
+  }
+  return p;
+}
+
 export function isInternalCompany(company: { name: string; domain: string | null }, rules: { internalDomains: string[]; internalCompanyNames: string[] }): boolean {
+  const { names, hosts } = prepared(rules);
   const firm = nameKey(company.name);
-  if (firm && rules.internalCompanyNames.some((name) => nameKey(name) === firm)) return true;
+  if (firm && names.has(firm)) return true;
   const host = company.domain ? hostname(company.domain) : null;
-  return Boolean(host && rules.internalDomains.some((domain) => {
-    const own = hostname(domain);
-    return own && (host === own || host.endsWith(`.${own}`));
-  }));
+  return Boolean(host && hosts.some((own) => host === own || host.endsWith(`.${own}`)));
 }
 
 /** Which cached companies are our own, and which are not accounts (free-mail hosts): by id, deleted ones too. */
