@@ -5,6 +5,7 @@ import { prisma } from '@/lib/db';
 import { buildHome, type HomeProbe } from '@/lib/home-query';
 import { blockedCompanyIds } from '@/lib/blocked-accounts';
 import { companyKinds } from '@/lib/internal-organizations';
+import { recentPageTimes } from '@/lib/page-times';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,6 +25,9 @@ export async function GET(req: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: 'Sign in first.' }, { status: 401 });
   if (!isAdmin(user)) return NextResponse.json({ error: 'Admins only.' }, { status: 403 });
+
+  // What the last real page renders took, before this check adds its own load.
+  const recent = recentPageTimes();
 
   const ping: number[] = [];
   for (let i = 0; i < 5; i++) { const t = performance.now(); await prisma.$queryRaw`SELECT 1`; ping.push(ms(t)); }
@@ -60,5 +64,5 @@ export async function GET(req: Request) {
     oneByOneTotal = ms(startSerial);
   }
 
-  return NextResponse.json({ ping, rules, together, togetherTotal, oneByOne, oneByOneTotal }, { headers: { 'cache-control': 'private, no-store' } });
+  return NextResponse.json({ recent, ping, rules, together, togetherTotal, oneByOne, oneByOneTotal }, { headers: { 'cache-control': 'private, no-store' } });
 }
