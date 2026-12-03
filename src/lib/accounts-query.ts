@@ -2,7 +2,7 @@ import { sortDirection, type SortDirection } from './sorting';
 import type { Prisma } from '@prisma/client';
 import { companySearchWhere } from './search-terms';
 import { directoryRules, externalWhereFrom } from './internal-organizations';
-import { foPeopleWhere, myPeopleWhere } from './people-scope';
+import { foPeopleWhere, peopleScopeWhere } from './people-scope';
 import { meetingReadWhere } from './meetings-query';
 import { prisma } from './db';
 import { REPLY_TOUCH_WHERE } from './reply-credit';
@@ -264,21 +264,31 @@ export async function myOwnershipCounts(user: SessionUser, probe: <T>(name: stri
   // The same rule the People and Accounts FO filters apply, so the tile and the list it opens agree.
   const rules = await probe('ownership: directory rules', () => directoryRules());
   const { kinds } = rules;
-  const mineWhere = await probe('ownership: my people rule', () => myPeopleWhere(user, rules));
-  const liveWhere: Prisma.PersonCacheWhereInput = { AND: [mineWhere, { enrollments: { some: { foUserId: user.id, status: { in: ['ACTIVE', 'PAUSED'] } } } }] };
-  const [owned, viaPeople, relationships, inSequence, liveCompanies] = await Promise.all([
+  // "My people" is who I own in the CRM or work in a live campaign (foPeopleWhere). Asked as one
+  // condition, the count tested every person for an enrollment (130 to 400 ms on production,
+  // 3 Dec 2026); the two sets are found by their own indexes first and the rest is asked by id.
+  const [scope, ownedPeople, enrolledPeople] = await probe('ownership: my people rule', () => Promise.all([
+    peopleScopeWhere(user, rules),
+    user.twentyMemberId ? prisma.personCache.findMany({ where: { ownerMemberId: user.twentyMemberId }, select: { id: true } }) : [],
+    prisma.enrollment.findMany({ where: { foUserId: user.id, status: { in: ['ACTIVE', 'PAUSED'] }, personId: { not: null } }, select: { personId: true }, distinct: ['personId'] }),
+  ]));
+  const enrolledIds = new Set(enrolledPeople.map((e) => e.personId!));
+  const candidateIds = [...new Set([...ownedPeople.map((p) => p.id), ...enrolledIds])];
+  // One read gives all four people figures: who is mine inside the directory, and their companies.
+  const [owned, mine] = await Promise.all([
     probe('ownership: companies I own', () => prisma.companyCache.findMany({ where: { deletedAt: null, ownerMemberId: user.twentyMemberId ?? '__none__' }, select: { id: true } })),
-    probe('ownership: companies of my people', () => prisma.personCache.findMany({ where: { AND: [mineWhere, { companyId: { not: null } }] }, select: { companyId: true }, distinct: ['companyId'] })),
-    probe('ownership: my people', () => prisma.personCache.count({ where: mineWhere })),
-    probe('ownership: my people in a campaign', () => prisma.personCache.count({ where: liveWhere })),
-    probe('ownership: companies with live work', () => prisma.personCache.findMany({ where: { AND: [liveWhere, { companyId: { not: null } }] }, select: { companyId: true }, distinct: ['companyId'] })),
+    candidateIds.length ? probe('ownership: my people', () => prisma.personCache.findMany({ where: { AND: [scope, { id: { in: candidateIds } }] }, select: { id: true, companyId: true } })) : [],
   ]);
+  const live = mine.filter((p) => enrolledIds.has(p.id));
+  const relationships = mine.length;
+  const inSequence = live.length;
+  const companiesOf = (people: { companyId: string | null }[]) => people.flatMap((p) => (p.companyId ? [p.companyId] : []));
   // Only accounts the Accounts list itself would show: cached, not deleted, not one of ours, not
   // blocked. A person can point at a company the cache has never seen; that is not an account here.
   const excluded = new Set(rules.blocked);
   // Both figures from one read: which of these companies the cache holds, live.
-  const mineIds = [...new Set([...owned.map((o) => o.id), ...viaPeople.map((p) => p.companyId!)])];
-  const liveIds = [...new Set(liveCompanies.map((p) => p.companyId!))];
+  const mineIds = [...new Set([...owned.map((o) => o.id), ...companiesOf(mine)])];
+  const liveIds = [...new Set(companiesOf(live))];
   const wanted = [...new Set([...mineIds, ...liveIds])];
   const cached = wanted.length ? await probe('ownership: which are accounts', () => prisma.companyCache.findMany({ where: { id: { in: wanted }, deletedAt: null }, select: { id: true } })) : [];
   const shown = new Set(cached.flatMap((c) => (!kinds.internal.has(c.id) && !excluded.has(c.id) && !kinds.notAccount.has(c.id) ? [c.id] : [])));

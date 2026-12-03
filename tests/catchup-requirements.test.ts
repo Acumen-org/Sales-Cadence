@@ -60,7 +60,7 @@ describe('current requirements regression audit', () => {
       { id: 'similar-domain', name: 'Another prospect', domain: 'notglynac.ai' },
     ] });
     await prisma.personCache.update({ where: { id: 'person-01' }, data: { companyId: 'internal-name', email: null } });
-    await prisma.personCache.update({ where: { id: 'person-02' }, data: { email: b.users.karson.email } });
+    await prisma.personCache.update({ where: { id: 'person-02' }, data: { email: b.users.karson.email, emailNorm: b.users.karson.email.trim().toLowerCase() } });
     const user = actor(b.users.ria);
     const accounts = await listAccounts(user);
     const ids = accounts.rows.map((r) => r.id);
