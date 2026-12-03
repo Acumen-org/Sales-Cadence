@@ -44,9 +44,6 @@ import { TaskList } from '@/components/tasks/task-list';
 import { CrmHistory } from '@/components/people/crm-history';
 import { Avatar, Badge, EmptyState, Notice, RecordFields, Surface, Tabs, Toolbar, type BadgeTone } from '@/components/ui';
 
-/** The screen's outer spacing, shared with the placeholder its page shows while it loads. */
-export const TASKS_FRAME = 'space-y-4 px-6 pb-8 pt-2';
-
 export type TasksSearch = { tab?: string; mode?: string; task?: string; next?: string; li?: string; pod?: string; fo?: string; type?: string; flash?: string; crmNotes?: string; crmEmails?: string; limit?: string; audience?: string; replied?: string };
 const TAB_LABELS: Record<TaskTab, string> = { today: 'Today', overdue: 'Overdue', upcoming: 'Upcoming', done: 'Done' };
 const CHANNEL_LABELS: Record<TaskChannel, string> = { CALL: 'Calls', EMAIL: 'Emails', LINKEDIN: 'LinkedIn' };
@@ -245,7 +242,7 @@ export async function TasksScreen({ sp, audience, basePath, header }: { sp: Task
   const listRows = rows.map(t => { const who = rowSubject(t.enrollment); return { id: t.id, childActions: t.childActions, personName: who.name, companyName: who.companyName, label: [...new Set(t.childActions.map(c => ACTION_LABELS[c.action]))].join(' + '), parts: [...new Set(t.childActions.map(c => c.action))].map(a => ({ label: ACTION_LABELS[a], done: t.childActions.filter(c => c.action === a).every(c => c.state !== 'PENDING') })), action: t.action, stepIndex: t.stepIndex, stepDay: t.stepDay, due: t.snoozedTo ?? t.dueDate, snoozed: Boolean(t.snoozedTo), state: t.state, foName: t.fo.name, campaignName: t.enrollment.campaign?.name ?? null, warning: t.enrollment.sandboxContact && !t.enrollment.person ? bounceWords(t.enrollment.sandboxContact) : null, chips: t.enrollment.sandboxContact && !t.enrollment.person ? cues.get(t.enrollment.sandboxContact.id)?.chips : undefined }; });
   const shownCount = rows.length + nextInTab.length + liInTab.length;
   const tabTotal = counts[tab];
-  return <PageFrame className={TASKS_FRAME} placeholder={<TasksSkeleton />}>
+  return <PageFrame className="space-y-4 px-6 pb-8 pt-2" placeholder={<TasksSkeleton />}>
     {header}
     <Surface flush><Tabs inset={false} current={tab} tabs={TASK_TABS.map(t => ({ key: t, label: TAB_LABELS[t], href: href({ tab: t, task: null }), count: counts[t] }))} />
       <Toolbar><Link href={href({ type: null, task: null })} className={channel ? 'chip-muted' : 'chip'}>All types</Link>{TASK_CHANNELS.map(c => <Link key={c} href={href({ type: c, task: null })} className={channel === c ? 'chip' : 'chip-muted'}><ActionIcon action={c} size={13} />{CHANNEL_LABELS[c]}<span className="ml-1 tabular-nums">{channelCounts[c]}</span></Link>)}<span className="flex w-full flex-wrap items-center gap-2 sm:ml-auto sm:w-auto"><TaskFilters pods={options.pods} fos={options.fos} podId={podId} foUserId={foUserId} mode={mode} />{taskAccess.canSet && audience === 'all' ? <CreateTaskButton today={today} fos={taskAccess.fos} canAssign={taskAccess.canAssign} query={base.toString()} selfId={user.id} workingDays={settings.rules.workingDays} /> : null}</span></Toolbar>

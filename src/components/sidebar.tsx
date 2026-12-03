@@ -12,10 +12,13 @@ import { Avatar } from './ui';
 import { BrandMark } from './brand';
 import { useActiveSection } from './active-section';
 import { COLD_OUTREACH_BASE } from '@/lib/cold-outreach-paths';
+import { useOpeningMark } from './opening-page';
 
 /** A section shows it is opening the moment it is clicked, while its page is read. */
-function Opening() {
+function Opening({ href }: { href: string }) {
   const { pending } = useLinkStatus();
+  // The page area shows the section's shape while it opens (opening-page.tsx).
+  useOpeningMark(href, pending);
   return pending ? <span aria-hidden className="pointer-events-none absolute inset-0 animate-pulse rounded-lg bg-white/[0.08]" /> : null;
 }
 import { Modal } from './modal';
@@ -70,7 +73,7 @@ function SidebarContent({ user, mode, dryRun, todayCount, overdueCount, ticketsC
             const active = section ? item.href === section : pathname === item.href || pathname.startsWith(item.href + '/');
             const Icon = item.icon;
             return <Link key={item.href} href={item.href} onClick={close} aria-current={active ? 'page' : undefined} className={clsx('nav-item', active && 'nav-item-active')}>
-              <Opening />
+              <Opening href={item.href} />
               <Icon size={18} /> <span>{item.label}</span>
               {item.href === '/tasks' && todayCount + overdueCount > 0 ? <span className="ml-auto text-[12px] font-medium tabular-nums text-[#dfefc1]" title={overdueCount ? `${overdueCount} overdue` : undefined}>{todayCount + overdueCount}</span> : null}
               {item.href === '/meetings' && approvalsCount > 0 ? <span className="ml-auto text-[12px] font-medium tabular-nums text-[#dfefc1]" title={`${approvalsCount} ${approvalsCount === 1 ? 'meeting waits' : 'meetings wait'} for your approval`}>{approvalsCount}</span> : null}

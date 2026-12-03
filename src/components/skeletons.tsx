@@ -3,10 +3,9 @@ import type { ReactNode } from 'react';
 
 /*
  * What a page shows the moment its link is clicked, while its reads run: the page's own shape in
- * quiet grey, so the address changes at once and nothing jumps when the content lands. Each one is
- * the fallback of the Suspense boundary inside its page (never a loading file or a boundary in the
- * layout: see the note on the Activity page) and, where the page mounts through PageFrame, that
- * frame's placeholder too, so the two are the same picture.
+ * quiet grey, so nothing jumps when the content lands. The page area shows it over the page being
+ * left as soon as a sidebar link starts opening (opening-page.tsx), PageFrame shows the same picture
+ * as its placeholder while the page mounts, and Home's own Suspense boundary uses its as its fallback.
  *
  * Shapes only: no words, no figures and no column that claims to be a real one, so a redesign of a
  * page's table does not have to be copied here.
@@ -17,9 +16,14 @@ function Bone({ className }: { className?: string }) {
   return <span aria-hidden className={clsx('block rounded-md bg-line', className)} />;
 }
 
-/** The whole placeholder: announced once to a screen reader, pulsing gently as one piece. */
+/**
+ * The whole placeholder, pulsing gently as one piece. It carries the words the plain placeholder
+ * shows ("Loading workspace…"), unseen: a screen reader reads them, and the browser tests that wait
+ * for a page by waiting for those words to go keep waiting for the content, not the skeleton. No
+ * `status` role: the flash messages are the page's status, and a test or a reader asks for one.
+ */
 function Waiting({ children, className }: { children: ReactNode; className?: string }) {
-  return <div role="status" aria-busy="true" aria-label="Loading" className={clsx('animate-pulse', className)}>{children}</div>;
+  return <div aria-busy="true" className={clsx('animate-pulse', className)}><span className="sr-only">Loading workspace…</span>{children}</div>;
 }
 
 /** A surface holding a header line and some rows: any list or table. */
@@ -81,7 +85,7 @@ export function TasksSkeleton() {
   return (
     <Waiting className="space-y-4">
       <div className="surface overflow-hidden">
-        <div className="flex items-center gap-6 px-5 py-4">{['w-16', 'w-20', 'w-24', 'w-14'].map((w, i) => <Bone key={i} className={clsx('h-5', w)} />)}</div>
+        <div className="flex flex-wrap items-center gap-6 px-5 py-4">{['w-16', 'w-20', 'w-24', 'w-14'].map((w, i) => <Bone key={i} className={clsx('h-5', w)} />)}</div>
         <div className="flex flex-wrap items-center gap-2 px-4 pb-3">{['w-20', 'w-16', 'w-20', 'w-20', 'w-28', 'w-28'].map((w, i) => <Bone key={i} className={clsx('h-8', w)} />)}</div>
       </div>
       <div className="grid items-start gap-4 xl:grid-cols-[360px_minmax(0,1fr)]">
@@ -90,9 +94,4 @@ export function TasksSkeleton() {
       </div>
     </Waiting>
   );
-}
-
-/** A page's placeholder with the page's own outer spacing, for the Suspense boundary around it. */
-export function PageSkeleton({ className, children }: { className: string; children: ReactNode }) {
-  return <div className={className}>{children}</div>;
 }

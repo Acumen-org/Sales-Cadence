@@ -1,9 +1,8 @@
 import { barColour } from '@/lib/bar-colour';
 import { sortDirection } from '@/lib/sorting';
 import { optionLabel } from '@/lib/twenty/labels';
-import { Suspense } from 'react';
 import { PageFrame } from '@/components/page-frame';
-import { ListSkeleton, PageSkeleton } from '@/components/skeletons';
+import { ListSkeleton } from '@/components/skeletons';
 import { needsPod } from '@/lib/auth/rbac';
 import { requireUser } from '@/lib/auth/current-user';
 import { filterParam, sectionDefaults } from '@/lib/default-filters';
@@ -22,24 +21,7 @@ import { PillList } from '@/components/pill-list';
 import { SortableHeader } from '@/components/sort-control';
 import { Badge, Count, Empty, EmptyState, IdentityCell, Stat, Surface, Toolbar, ViewHeader } from '@/components/ui';
 
-type Search = { q?: string; scope?: string; pod?: string; fo?: string; product?: string; campaign?: string; sort?: string; dir?: string; page?: string };
-const FRAME = 'space-y-5 px-6 pb-8 pt-2';
-
-/**
- * The list sits inside its own Suspense boundary so a click on Accounts answers at once: the address
- * changes and the page's shape (five figures, the table) shows while its reads run. In the page,
- * never a loading file (see the note on the Activity page). Filters, sorting and paging keep the
- * rows on screen until the new ones are ready.
- */
-export default function AccountsPage(props: { searchParams: Promise<Search> }) {
-  return (
-    <Suspense fallback={<PageSkeleton className={FRAME}><ListSkeleton tiles={5} gap="space-y-5" /></PageSkeleton>}>
-      <AccountsContent {...props} />
-    </Suspense>
-  );
-}
-
-async function AccountsContent({ searchParams }: { searchParams: Promise<Search> }) {
+export default async function AccountsPage({ searchParams }: { searchParams: Promise<{ q?: string; scope?: string; pod?: string; fo?: string; product?: string; campaign?: string; sort?: string; dir?: string; page?: string }> }) {
   const user = await requireUser();
   const sp = await searchParams;
   const q = (sp.q ?? '').trim();
@@ -81,7 +63,7 @@ async function AccountsContent({ searchParams }: { searchParams: Promise<Search>
   };
 
   return (
-    <PageFrame className={FRAME} placeholder={<ListSkeleton tiles={5} gap="space-y-5" />}>
+    <PageFrame className="space-y-5 px-6 pb-8 pt-2" placeholder={<ListSkeleton tiles={5} gap="space-y-5" />}>
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-5">
         <Stat label="Accounts in view" value={list.total} />
         <Stat label={list.peopleInFilter === undefined ? 'People with an account' : pod ? 'Pod people with an account' : 'FO people with an account'} value={list.peopleInFilter ?? list.people} />

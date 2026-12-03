@@ -16,6 +16,7 @@ import { PENDING_FORMS_SHOWN, pendingFormCount, pendingForms } from '@/lib/calls
 import { callTimeWords } from '@/lib/calls/words';
 import { PendingCalls } from '@/components/calls/post-call-form';
 import { EmailTimezone } from '@/components/email-timezone';
+import { OpeningPage } from '@/components/opening-page';
 
 /** Who a pressed Call is ringing, for the notice that says the form will open here. */
 async function callingNameOf(intent: { toNumber: string; personId: string | null; sandboxContactId: string | null }): Promise<string> {
@@ -58,7 +59,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <EmailTimezone saved={user.emailTimezone ?? null} />
         <TopBar role={user.role} unread={unread} needsReview={needsReview} timezone={workspaceTimezone()} />
         <PendingCalls calls={pendingCalls} total={pendingTotal} calling={callingName} />
-        <div className="page-content min-w-0 flex-1">{children}</div>
+        <div className="page-content relative min-w-0 flex-1"><OpeningPage />{children}</div>
       </main>
     </div></FilterNavigationProvider>
   );
