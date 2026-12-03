@@ -53,7 +53,7 @@ export async function buildHome(user: SessionUser, now = new Date(), probe: Home
 
   const [mine, ownership, owned, team, needsReview] = await Promise.all([
     probe('my open tasks', () => myOpenTasks(mineTasks, today, user, day)),
-    probe('my ownership counts', () => myOwnershipCounts(user)),
+    probe('my ownership counts', () => myOwnershipCounts(user, probe)),
     // D2: "My people" also counts the live cold contacts this user owns, so a rep who only does cold
     // outreach does not read 0; "My accounts" stays CRM-only (a cold contact has no account).
     probe('my cold contacts', () => coldOwned(user.id)),

@@ -3,6 +3,8 @@ import { getCurrentUser } from '@/lib/auth/current-user';
 import { isAdmin } from '@/lib/auth/rbac';
 import { prisma } from '@/lib/db';
 import { buildHome, type HomeProbe } from '@/lib/home-query';
+import { blockedCompanyIds } from '@/lib/blocked-accounts';
+import { companyKinds } from '@/lib/internal-organizations';
 
 export const dynamic = 'force-dynamic';
 
@@ -26,6 +28,14 @@ export async function GET(req: Request) {
   const ping: number[] = [];
   for (let i = 0; i < 5; i++) { const t = performance.now(); await prisma.$queryRaw`SELECT 1`; ping.push(ms(t)); }
 
+  // The directory rules' parts on their own: twice, so the second shows what a kept answer costs.
+  const rules: Record<string, number> = {};
+  for (const round of ['first', 'second']) {
+    let t = performance.now(); const kinds = await companyKinds(); rules[`company kinds, ${round}`] = ms(t);
+    t = performance.now(); const blocked = await blockedCompanyIds(); rules[`blocked accounts, ${round}`] = ms(t);
+    if (round === 'first') { rules['our own companies'] = kinds.internal.size; rules['not accounts'] = kinds.notAccount.size; rules['blocked'] = blocked.length; }
+  }
+
   const together: Record<string, number> = {};
   const timed: HomeProbe = async (name, run) => { const t = performance.now(); try { return await run(); } finally { together[name] = ms(t); } };
   const startTogether = performance.now();
@@ -39,7 +49,7 @@ export async function GET(req: Request) {
     let chain: Promise<unknown> = Promise.resolve();
     // A read that holds others (the team's week) runs straight away, or it would wait for itself.
     const serial: HomeProbe = (name, run) => {
-      if (name === 'the team this week') return run();
+      if (name === 'the team this week' || name === 'my ownership counts') return run();
       const next = chain.then(async () => { const t = performance.now(); try { return await run(); } finally { times[name] = ms(t); } });
       chain = next.catch(() => undefined);
       return next;
@@ -50,5 +60,5 @@ export async function GET(req: Request) {
     oneByOneTotal = ms(startSerial);
   }
 
-  return NextResponse.json({ ping, together, togetherTotal, oneByOne, oneByOneTotal }, { headers: { 'cache-control': 'private, no-store' } });
+  return NextResponse.json({ ping, rules, together, togetherTotal, oneByOne, oneByOneTotal }, { headers: { 'cache-control': 'private, no-store' } });
 }
