@@ -27,7 +27,7 @@ type Owner = { id: string; name: string; podIds: string[] };
 
 const SHOWN = 5;
 /** Who, what they sent, when, and the three things to do with it: the same columns in the head and every row. */
-const COLUMNS = 'md:grid md:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_72px_auto] md:items-center md:gap-x-5';
+const COLUMNS = 'md:grid md:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_72px_264px] md:items-center md:gap-x-5';
 
 function assign(id: string, foUserId: string | null) {
   const fd = new FormData();
