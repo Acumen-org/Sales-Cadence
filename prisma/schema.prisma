@@ -424,6 +424,7 @@ model Enrollment {
   /// T32: a sequence's and a pod's enrollments.
   @@index([sequenceId])
   @@index([podId])
+  @@index([updatedAt])
 }
 
 model Task {
@@ -487,6 +488,8 @@ model Task {
   @@index([state, completedAt])
   /// Task-list ordering inside a scope.
   @@index([foUserId, snoozedTo])
+  /// The newest change, for the live refresh's "did anything move" check (/api/version).
+  @@index([updatedAt])
 }
 
 // ---------------------------------------------------------------------------
@@ -1180,6 +1183,7 @@ model NextAction {
   @@index([personId, state])
   @@index([sandboxContactId, state])
   @@index([state, crmPending])
+  @@index([updatedAt])
 }
 
 // ---------------------------------------------------------------------------
@@ -1353,6 +1357,7 @@ model SandboxContact {
   @@index([sortName])
   /// An email to a removed contact is recognised by the hashes it keeps (N016, N027).
   @@index([keptKeys(ops: JsonbPathOps)], type: Gin)
+  @@index([updatedAt])
 }
 
 model SandboxNote {
@@ -1511,6 +1516,7 @@ model CallLog {
   @@index([fromNumber])
   @@index([parentCallSid])
   @@index([status, startedAt])
+  @@index([updatedAt])
 }
 
 /// A press of Cadence's Call button: who, which number, for which task or contact. The dialpad
