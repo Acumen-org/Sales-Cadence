@@ -102,21 +102,11 @@ export function StatusDot({ tone = 'green', children }: { tone?: BadgeTone; chil
   return <span className={clsx('text-[13.5px]', BADGE_TONES[tone])}>{children}</span>;
 }
 
-const AVATAR_TONES = [
-  'bg-brand-100 text-brand-800',
-  'bg-emerald-100 text-emerald-800',
-  'bg-amber-100 text-amber-800',
-  'bg-sky-100 text-sky-800',
-  'bg-violet-100 text-violet-800',
-  'bg-rose-100 text-rose-800',
-  'bg-teal-100 text-teal-800',
-];
-
-function toneFor(seed: string) {
-  let h = 0;
-  for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) % 1000;
-  return AVATAR_TONES[h % AVATAR_TONES.length];
-}
+/**
+ * One quiet tile for every avatar (owner, 3 Dec 2026): the initials say who it is. A different pastel
+ * per name was the last of the tinted labels, and one of the seven was yellow.
+ */
+const AVATAR_TONE = 'bg-line text-ink-800';
 
 export function initialsOf(name: string): string {
   // Only word characters count, so "Company B - discovery (scheduled)" reads CD, not "C(".
@@ -135,7 +125,7 @@ export function Avatar({ name, size = 32, shape = 'square', className, style }: 
   return (
     <span
       aria-hidden
-      className={clsx('inline-flex shrink-0 items-center justify-center font-medium', shape === 'circle' ? 'rounded-full' : 'rounded-[8px]', toneFor(name), className)}
+      className={clsx('inline-flex shrink-0 items-center justify-center font-medium', shape === 'circle' ? 'rounded-full' : 'rounded-[8px]', AVATAR_TONE, className)}
       style={{ width: size, height: size, fontSize: Math.max(10, Math.round(size * 0.36)), ...style }}
     >
       {initialsOf(name)}

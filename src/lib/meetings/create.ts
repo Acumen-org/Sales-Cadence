@@ -87,7 +87,7 @@ export async function meetingPeople(chosen: { teamIds: string[]; prospectIds: st
  * After a meeting's prospects, date or existence change: number again everyone it touched, and
  * write to Twenty this meeting and every other one whose numbers moved. A SharePoint recording
  * without a transcript gets its Teams transcript first, so Twenty hears about that too. `by` is the
- * user saving it; with nobody (an import) the transcript is for whoever booked the meeting (S01).
+ * user saving it; with nobody (the Baserow import) it is for the booker and the team on the call (S01).
  */
 export async function afterMeetingChange(meetingId: string | null, personIds: Iterable<string>, fetchTranscript = false, by: { id: string; name?: string | null } | null = null) {
   const changed = await renumberProspects(personIds);
@@ -107,8 +107,8 @@ export type CreateMeetingResult = { ok: true; meeting: Meeting; /** What to tell
 /**
  * Save a new meeting. `d` has been through MeetingSchema. A user's meeting is theirs (`createdById`);
  * a system's has no creator, is never approved by being added, and its transcript is asked for its
- * booker. `withMeeting` runs in the same transaction as the save, so what it writes is saved with the
- * meeting or not at all.
+ * booker and, once the import's row is linked to it, its team on the call. `withMeeting` runs in the
+ * same transaction as the save, so what it writes is saved with the meeting or not at all.
  */
 export async function createMeeting(
   d: MeetingFields,

@@ -14,7 +14,7 @@ export function StartingSoonStrip({ items, className }: { items: StartingSoon[];
     <div className={`surface divide-y divide-line ${className ?? ''}`} role="list" aria-label="Campaigns starting soon">
       {items.map((c) => (
         <Link key={c.id} href={`/campaigns/${c.id}`} role="listitem" className="flex flex-wrap items-center gap-3 px-5 py-3 text-[13px] transition hover:bg-brand-50/50">
-          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-purple-50 text-purple-700"><IconCampaigns size={15} /></span>
+          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-canvas text-ink-700"><IconCampaigns size={15} /></span>
           <span className="font-medium text-ink-900">{c.name}</span>
           <span className="text-ink-500">
             {c.daysUntil === 0 ? 'Starts today' : c.daysUntil === 1 ? 'Starts tomorrow' : `Starts ${formatLocalDate(c.startDate, 'long')}`}

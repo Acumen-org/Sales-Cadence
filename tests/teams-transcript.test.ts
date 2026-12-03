@@ -154,6 +154,38 @@ describe('a saved meeting gets its Teams transcript once Microsoft allows it', (
     expect(await prisma.auditLog.findFirst({ where: { entityId: m.id, action: 'teams_transcript_fetch' } })).toEqual(expect.objectContaining({ details: expect.objectContaining({ outcome: 'denied' }) }));
   });
 
+  it('S01: a meeting the Baserow import made is asked for its team on the call, and no other meeting is', async () => {
+    // Nobody seeded is named as a speaker, so only Microsoft's own list of who was there counts.
+    const quiet = 'WEBVTT\n\n00:00:01.000 --> 00:00:04.000\n<v Someone Else>Thanks for joining.\n';
+    vi.stubGlobal('fetch', graph(['Files.Read.All', 'OnlineMeetingTranscript.Read.All'], { '/this-call/content': { body: null, text: quiet } }).impl);
+    // Alisa booked it and was not there; Karson held it, and the recording is in his OneDrive.
+    await prisma.user.update({ where: { id: b.users.alisa.id }, data: { microsoftId: 'booker-9' } });
+    await prisma.user.update({ where: { id: b.users.karson.id }, data: { microsoftId: 'owner-1' } });
+    const withKarson = (n: number, createdById: string | null) => prisma.meeting.create({ data: { title: `Call ${n}`, provider: 'SHAREPOINT', sourceUrl: `${SHARING}&x=${n}`, occurredAt: new Date('2026-08-11T17:00:00Z'), bookedById: b.users.alisa.id, createdById, attendees: { create: [{ userId: b.users.karson.id, name: 'Karson' }] } } });
+    const outcome = async (id: string) => (await prisma.auditLog.findFirst({ where: { entityId: id, action: 'teams_transcript_fetch' } }))?.details;
+
+    const imported = await withKarson(1, null);
+    await prisma.baserowMeetingRow.create({ data: { tableId: 2847, rowId: 1, status: 'IMPORTED', meetingId: imported.id } });
+    expect(await fetchMeetingTranscript(imported.id)).toBe(true);
+    expect(await outcome(imported.id)).toEqual(expect.objectContaining({ outcome: 'given', viewers: expect.arrayContaining([b.users.alisa.id, b.users.karson.id]) }));
+
+    // The same meeting added by a user: naming Karson on it does not reach his meeting.
+    const byHand = await withKarson(2, b.users.alisa.id);
+    expect(await fetchMeetingTranscript(byHand.id)).toBe(false);
+    expect(await outcome(byHand.id)).toEqual(expect.objectContaining({ outcome: 'denied', viewers: [b.users.alisa.id] }));
+
+    // No creator and no Baserow row (a user's meeting whose creator was deleted): its booker only.
+    const orphan = await withKarson(3, null);
+    expect(await fetchMeetingTranscript(orphan.id)).toBe(false);
+    expect(await outcome(orphan.id)).toEqual(expect.objectContaining({ outcome: 'denied', viewers: [b.users.alisa.id] }));
+
+    // Someone editing the imported meeting is asked as themselves, like on any other meeting.
+    await prisma.meeting.update({ where: { id: imported.id }, data: { transcript: null } });
+    await prisma.auditLog.deleteMany({ where: { entityId: imported.id, action: 'teams_transcript_fetch' } });
+    expect(await fetchMeetingTranscript(imported.id, { id: b.users.alisa.id, name: 'Alisa' })).toBe(false);
+    expect(await outcome(imported.id)).toEqual(expect.objectContaining({ outcome: 'denied', viewers: [b.users.alisa.id] }));
+  });
+
   it('S04: Microsoft refusing one organizer does not stop transcripts for the other meetings', async () => {
     await prisma.user.update({ where: { id: b.users.alisa.id }, data: { microsoftId: 'owner-1' } });
     vi.stubGlobal('fetch', graph(['Files.Read.All', 'OnlineMeetingTranscript.Read.All'], { getAllTranscripts: { status: 403, body: { error: { message: 'No application access policy found for this app.' } } } }).impl);

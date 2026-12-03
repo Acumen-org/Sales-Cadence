@@ -246,9 +246,13 @@ export async function teamsTranscriptStatus(): Promise<TranscriptStatus | null> 
  * Fetch one saved meeting's transcript, when it has none yet. True when one arrived. It is for the
  * user saving the meeting (`by`), or else whoever created it (or booked it): never for an attendee
  * someone else listed, so naming a colleague does not reach their meeting (S01).
+ *
+ * A meeting the Baserow import made is the one exception (owner, 3 Dec 2026): nobody in Cadence
+ * listed its team, the row did, and its booker was often not on the call. It is asked for its booker
+ * and its team on the call; Microsoft still has to say one of them was on that meeting.
  */
 export async function fetchMeetingTranscript(meetingId: string, by: { id: string; name?: string | null } | null = null): Promise<boolean> {
-  const meeting = await prisma.meeting.findUnique({ where: { id: meetingId }, select: { id: true, sourceUrl: true, transcript: true, transcriptFormat: true, bookedById: true, createdById: true, attendees: { where: { userId: { not: null } }, select: { userId: true } } } });
+  const meeting = await prisma.meeting.findUnique({ where: { id: meetingId }, select: { id: true, sourceUrl: true, transcript: true, transcriptFormat: true, bookedById: true, createdById: true, attendees: { where: { userId: { not: null } }, select: { userId: true } }, baserowRows: { select: { rowId: true }, take: 1 } } });
   if (!meeting || !needsPlayer(meeting.sourceUrl)) return false;
   // A transcript with times stays. One pasted as plain text cannot follow the recording, so Teams'
   // own (which can) may take its place (3 Dec 2026); the pass is told it was looked at either way.
@@ -258,7 +262,11 @@ export async function fetchMeetingTranscript(meetingId: string, by: { id: string
   }
   const team = [...new Set([meeting.bookedById, ...meeting.attendees.map((a) => a.userId)].filter((id): id is string => Boolean(id)))];
   const viewer = by?.id ?? meeting.createdById ?? meeting.bookedById;
-  const text = await teamsTranscript(meeting.sourceUrl, team, { actor: by ? { type: 'USER', id: by.id, label: by.name ?? by.id } : { type: 'SYSTEM', label: 'Cadence' }, viewerIds: viewer ? [viewer] : [], meetingId });
+  // Keyed on the import's own row, not on a missing creator: a user's meeting whose creator was
+  // deleted has none either, and stays with its booker.
+  const imported = !by && !meeting.createdById && meeting.baserowRows.length > 0;
+  const viewerIds = imported ? team : viewer ? [viewer] : [];
+  const text = await teamsTranscript(meeting.sourceUrl, team, { actor: by ? { type: 'USER', id: by.id, label: by.name ?? by.id } : { type: 'SYSTEM', label: 'Cadence' }, viewerIds, meetingId });
   // S16: a throttled ask was not an answer: the meeting is asked again at the next pass.
   if (!text && graphThrottled()) return false;
   await prisma.meeting.update({ where: { id: meetingId }, data: { transcriptTriedAt: new Date() } });
