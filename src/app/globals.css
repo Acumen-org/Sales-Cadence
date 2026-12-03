@@ -474,4 +474,17 @@
   :root { --frame-gap: 10px; }
   /* Behind the frame, so a bounce at either end of the page and the scrollbar's track match it. */
   html:has(.app-frame) { background: #172822; scrollbar-color: #4a635c #172822; }
+  /* The window's bar only: the colour is inherited, and a text box or a dialog keeps its own. */
+  html:has(.app-frame) body { scrollbar-color: auto; }
+}
+
+/* The sidebar's own bar, when a short screen makes its list scroll: dark, like the frame. */
+.sidebar-shell .scroll-thin { scrollbar-color: #3f5952 transparent; }
+/* On a short screen the list is set a little tighter, so it seldom has to scroll at all. */
+@media (max-height: 920px) {
+  .sidebar-shell .nav-item { min-height: 38px; padding-top: 0.45rem; padding-bottom: 0.45rem; }
+}
+@media (max-height: 800px) {
+  .sidebar-shell .nav-item { min-height: 34px; padding-top: 0.35rem; padding-bottom: 0.35rem; font-size: 13.5px; }
+  .sidebar-shell nav > * + * { margin-top: 0.875rem; }
 }
