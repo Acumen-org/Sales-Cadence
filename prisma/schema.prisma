@@ -764,6 +764,7 @@ model Meeting {
   attendees MeetingAttendee[]
   numberTickets MeetingNumberTicket[]
   tickets       Ticket[]
+  baserowRows   BaserowMeetingRow[]
 
   @@index([occurredAt])
   @@index([companyId, occurredAt])
@@ -774,6 +775,43 @@ model Meeting {
   @@index([twentyMeetingId])
   /// T34: made by the migration 20260929000000_meeting_booked_by; named here so the two agree.
   @@index([bookedById])
+}
+
+/// Where a row of the Baserow meetings table stands (src/lib/baserow/import.ts; owner, 2 Dec 2026).
+enum BaserowRowStatus {
+  /// Not ready yet, or something on it is wrong: read again at each pass, for 30 days.
+  WAITING
+  /// A meeting was made from it.
+  IMPORTED
+  /// Cadence had the meeting already: linked to it, no second one made.
+  DUPLICATE
+  /// Never imported: it did not happen, or it waited 30 days.
+  SKIPPED
+}
+
+/// One row of the Baserow table an n8n workflow fills, by its Baserow row id. A row is made there when
+/// the meeting is booked and filled in after the post-meeting form, so Cadence reads it again until
+/// every field it needs resolves, then makes the meeting once.
+model BaserowMeetingRow {
+  tableId       Int
+  rowId         Int
+  status        BaserowRowStatus @default(WAITING)
+  /// Why it stands where it does, in plain words, for Settings.
+  reason        String?
+  /// True when the reason is something an admin should put right (not "the form is not in yet").
+  problem       Boolean          @default(false)
+  /// The row's Meeting Subject as last read, so Settings never asks Baserow to draw its table.
+  title         String?
+  meetingId     String?
+  meeting       Meeting?         @relation(fields: [meetingId], references: [id], onDelete: SetNull)
+  /// When admins and Biz Ops were told it is held; once per row.
+  notifiedAt    DateTime?
+  firstSeenAt   DateTime         @default(now())
+  lastCheckedAt DateTime         @default(now())
+
+  @@id([tableId, rowId])
+  @@index([tableId, status, rowId])
+  @@index([meetingId])
 }
 
 /// "Think this is wrong?": someone doubts which meeting with a prospect this is, and Biz Ops

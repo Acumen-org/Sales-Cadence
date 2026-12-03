@@ -258,6 +258,28 @@ export const SalesPortalSettingsSchema = z.object({
   eventsKey: z.string().trim().max(500).default(''),
 });
 
+/**
+ * Meetings from Baserow (owner, 2 Dec 2026): the table an n8n workflow fills, read every five minutes
+ * (src/lib/baserow). Off until an admin turns it on in Settings > Meetings and email. The token is
+ * stored like the Twenty key and never sent to a browser.
+ */
+export const BaserowSettingsSchema = z.object({
+  enabled: z.boolean().default(false),
+  baseUrl: z.string().trim().max(300).default('https://b4s3r0w.acm.acumen-strategy.com'),
+  tableId: z.number().int().min(1).max(2_000_000_000).nullable().default(2847),
+  token: z.string().trim().max(500).default(''),
+  /**
+   * The table's highest row id when the import was turned on (or "Start from now" was pressed): rows
+   * at or below it are never imported. Null until then, and nothing is imported while it is null.
+   */
+  watermark: z.number().int().min(0).nullable().default(null),
+  /**
+   * When the import was first switched on for this table; null until then. The first switch-on always
+   * reads the table again, so "Start from now" pressed days earlier never lets older rows in.
+   */
+  turnedOnAt: z.string().nullable().default(null),
+});
+
 // .prefault, not .default: Zod 4 returns a default as given, so only a parsed {} fills in each
 // section's own defaults (what .default({}) did in Zod 3).
 export const SettingsSchema = z.object({
@@ -272,6 +294,7 @@ export const SettingsSchema = z.object({
   meetings: MeetingsSettingsSchema.prefault({}),
   email: EmailSettingsSchema.prefault({}),
   salesPortal: SalesPortalSettingsSchema.prefault({}),
+  baserow: BaserowSettingsSchema.prefault({}),
 });
 
 export type Settings = z.infer<typeof SettingsSchema>;
@@ -284,6 +307,7 @@ export type CallingSettings = Settings['calling'];
 export type LinkedInSettings = Settings['linkedin'];
 export type MeetingsSettings = Settings['meetings'];
 export type EmailSettings = Settings['email'];
+export type BaserowSettings = Settings['baserow'];
 
 export const DEFAULT_SETTINGS: Settings = SettingsSchema.parse({});
 
