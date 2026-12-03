@@ -4,6 +4,7 @@ import { Suspense } from 'react';
 import { requireUser } from '@/lib/auth/current-user';
 import { diffDays, formatLocalDate } from '@/lib/dates';
 import { buildHome } from '@/lib/home-query';
+import { notePageTime } from '@/lib/page-times';
 import { TASK_CHANNELS, type TaskChannel } from '@/lib/tasks-query';
 import { ACTION_LABELS } from '@/lib/sequences/steps';
 import { upNextWords } from '@/lib/task-cues';
@@ -51,8 +52,11 @@ export default function HomePage() {
 }
 
 async function HomeContent() {
+  const started = performance.now();
   const user = await requireUser();
+  const signedIn = performance.now();
   const h = await buildHome(user);
+  notePageTime('home', { user: signedIn - started, reads: performance.now() - signedIn });
   const first = user.name.split(/\s+/)[0];
   // R05: Home counts the reader's work in every pod, so its links open Tasks on every pod too.
   const mine = `pod=&fo=${encodeURIComponent(user.id)}`;
