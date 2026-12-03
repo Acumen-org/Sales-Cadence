@@ -1510,3 +1510,41 @@ The owner asked for meetings to be added to Cadence from the Baserow table an n8
 - **Never twice.** A row whose prospects and day, or whose recording, match a meeting Cadence has is `DUPLICATE` and linked to it; one declined in Cadence is not brought back (`declinedTwin`). The row turns `IMPORTED` in the meeting's own transaction, so one row never makes two meetings.
 - **The starting point.** Turning it on for the first time, or for another table, reads the table's highest row id and keeps it (`baserow.watermark`); "Start from now" moves it. Rows at or below it are never imported; with no starting point nothing is imported at all. Baserow refuses `order_by=-id`, so newer rows are asked for with a filter on the formula field "Baserow Id" (`row_id()`), and the whole table is read where that field is missing.
 - **Settings > Meetings and email > Meetings from Baserow** (admins): the switch, the address, table id and token (stored like the Twenty key, never sent to a browser), "Save and check" with each of the eight mapped fields found or missing, "Start from now", the last read and its error, counts, and each row with where it stands and why. A timeout, a refused token or a missing table is the connection's last error there, never a failed worker pass. Per-row state is `BaserowMeetingRow` (migration `20261202120000_baserow_meeting_rows`).
+
+## A click answers at once, and the directory's rules are read once (3 December 2026)
+
+The owner: "the website is slowing down... you can feel it when you click Home from another page, also other places." Measured on production on 2 December, signed in as an admin, sidebar clicks 32 seconds apart so the browser's 30-second copy had lapsed, ten clicks a page. About half of those clicks still drew the browser's older copy (no request at all, 150-210 ms); the rest fetched the page, and those are what was felt:
+
+| Page | Median of all ten | When the page was fetched | Prefetch requests on arrival |
+|---|---|---|---|
+| Home | 0.19 s | 2.0-2.8 s | 3 |
+| Tasks | 0.59 s | 0.45-1.3 s | 8 |
+| People | 0.89 s | 0.6-1.7 s | 12-15 |
+| Accounts | 1.95 s | 1.7-3.7 s | 9-19 |
+| Meetings | 0.20 s | 0.4-1.1 s | 6 |
+| Campaigns | 0.18 s | 0.2-0.5 s | 3 |
+| Cold outreach | 0.19 s | 0.5-1.1 s | 12 |
+| Reports | 0.18 s | 0.7-1.0 s | 1 |
+
+The network is 0.12 s of each. On Tasks, People and Accounts nothing changed on screen until the server had answered: the address stayed and only the sidebar link pulsed. Production holds 8,696 people, 4,712 accounts, 235 open steps and 205 cold contacts; a local copy at that size and at five times it, with the database on one core, gave the per-read figures below (median of five, milliseconds, an admin's view; a rep's moved the same way).
+
+| Read | 1x before | 1x after | 5x before | 5x after |
+|---|---|---|---|---|
+| Home (all its reads) | 72 | 69 | 224 | 161 |
+| of which the ownership tiles | 34 | 41 | 139 | 79 |
+| Accounts (all its reads) | 148 | 122 | 678 | 450 |
+| People (all its reads) | 82 | 74 | 245 | 273 |
+| Tasks (all its reads) | 284 | 282 | 2,136 | 1,280 |
+| The layout (every full load and live refresh) | 17 | 28 | 40 | 23 |
+| of which the bell's unread count | 7 | 11 | 25 | 10 |
+
+At production's own size the reads were already short on a desk machine: differences under about 30 ms there are noise, and only Accounts moved outside it (a rep's view: 135-148 down to 99-115). The gains show at five times the volume; People did not move at either size. Production's box answers roughly ten times slower than the desk for the same reads, and what makes Home 2 seconds there was not reproduced locally, so the server-side gain is unproven until it is deployed. What is certain is the first point.
+
+- **A click shows its page at once.** Tasks, People and Accounts sit inside their own Suspense boundary, in the page file and never a loading file or the layout (the Activity page's note), with a quiet grey skeleton of the page's own shape (`src/components/skeletons.tsx`); Home's one grey block became its shape too (tiles, the two panels, a table of plain rows that copies no column). Locally the address changed 38-74 ms after the click instead of 166-746 ms. `PageFrame` takes the same skeleton as its placeholder, so the picture does not change until the content does. Paging, sorting, a tab and the live refresh keep the rows on screen: only arriving from another page shows the skeleton. Checked with 48 full loads and 77 sidebar clicks with the browser at a quarter of its CPU: no console error, no hydration error. React keeps a skeleton up for about 0.3 s once it has shown it, so locally, where these pages answer in 0.15 s, the content came about 0.15 s later than before; no fetched page on production answers that fast.
+- **The directory's rules are read once.** Who is left out of every prospect list (the team's own people, our own companies, free-mail "firms", blocked accounts) was rebuilt by each query that needed it: every user, every company through two regular expressions, every blocked account. Accounts did it five times a page, Home and People once each. `directoryRules()` reads them once per request (React `cache`) and callers pass them on (`peopleScopeWhere(user, rules)`). The companies are sorted again only when the company cache or the rules moved (the count and newest `syncedAt`, which every company write stamps; a minute at most either way).
+- **The team test is a short list of ids.** Each directory query carried lower(email) against every colleague's address and alias and two suffix matches per internal domain, run on every row: 46-51 ms a query at 25,000 people, three or four queries a page. One read finds the people it matches and the queries leave those ids out. The same people are left out as before.
+- **Accounts** reads last touch and replies in one pass over the touches instead of two. **Home** gets its two account figures from one read. **Tasks** looks a step's actions up by id instead of scanning every open and recently done task once per listed step.
+- **One index** (migration `20261203120000_speed_indexes`): inbound emails by arrival, `Touch(channel, direction, createdAt)`, for the bell's unread count, which read the whole Touch table on every full load and live refresh (25 ms down to 10 at five times the volume). A partial index for forms still waiting was tried and dropped: 2.1 ms against 2.7 with the indexes already there. The forms count comes from the list itself until the list is full (50), one read fewer.
+- **Row links no longer prefetch** (`prefetch={false}` on the name cell every table shares, the People table's account and campaign links and the Tasks lists). A record page has no loading state, so a prefetch brought nothing back that a click could use: 8-19 requests per page view, each through the middleware on the one CPU. The sidebar's links keep Next's default. Prefetching them in full would run every section's reads on every page view and keep the answer for `staleTimes.static` (three minutes), so Home and Tasks could show work three minutes old. `staleTimes` is unchanged.
+- **The tripwire** (`tests/query-budget.test.ts`) now also holds Home, the accounts list and the ownership tiles to the number of statements they came down to (28-29, 16, 10), so a page that starts reading the rules per query again fails by name.
+- **Not changed, and worth knowing:** the half of the clicks that drew the browser's older copy can show a page several minutes old. That appears to be Next's router reusing a visited page after a hover prefetch, not the 30-second setting; Home, Tasks, Activity and Cold outreach are kept current by the live refresh, the directories are not. Reports (0.7-1.0 s), Meetings and Cold outreach were measured and left alone.
