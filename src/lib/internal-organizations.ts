@@ -89,10 +89,18 @@ async function teamPersonIds(): Promise<string[]> {
   const emails = [...new Set(users.flatMap((u) => [u.email, ...u.aliases]).filter((email) => email.includes('@')).map((email) => email.trim().toLowerCase()))];
   const domains = settings.rules.internalDomains;
   if (!emails.length && !domains.length) return [];
+  // Against `emailNorm`, the address already trimmed and lower-cased on every write (and indexed):
+  // the case-blind match on `email` cost 150 to 400 ms on production for 8,700 people (3 Dec 2026),
+  // on every page that lists people. A row with no `emailNorm` yet is still read the old way.
+  const suffixes = domains.map((d) => d.trim().toLowerCase()).filter(Boolean).flatMap((d) => [`@${d}`, `.${d}`]);
   const rows = await prisma.personCache.findMany({
     where: { OR: [
-      ...(emails.length ? [{ email: { in: emails, mode: 'insensitive' as const } }] : []),
-      ...domains.flatMap((domain) => [{ email: { endsWith: `@${domain}`, mode: 'insensitive' as const } }, { email: { endsWith: `.${domain}`, mode: 'insensitive' as const } }]),
+      ...(emails.length ? [{ emailNorm: { in: emails } }] : []),
+      ...suffixes.map((suffix) => ({ emailNorm: { endsWith: suffix } })),
+      { emailNorm: null, email: { not: null }, OR: [
+        ...(emails.length ? [{ email: { in: emails, mode: 'insensitive' as const } }] : []),
+        ...suffixes.map((suffix) => ({ email: { endsWith: suffix, mode: 'insensitive' as const } })),
+      ] },
     ] },
     select: { id: true },
   });

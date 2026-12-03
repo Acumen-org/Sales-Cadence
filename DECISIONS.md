@@ -1560,3 +1560,13 @@ At production's own size the reads were already short on a desk machine: differe
 - **Row links no longer prefetch** (`prefetch={false}` on the name cell every table shares, the People table's account and campaign links and the Tasks lists). A record page has no loading state, so a prefetch brought nothing back that a click could use: 8-19 requests per page view, each through the middleware on the one CPU. The sidebar's links keep Next's default. Prefetching them in full would run every section's reads on every page view and keep the answer for `staleTimes.static` (three minutes), so Home and Tasks could show work three minutes old. `staleTimes` is unchanged.
 - **The tripwire** (`tests/query-budget.test.ts`) now also holds Home, the accounts list and the ownership tiles to the number of statements they came down to (28-29, 16, 10), so a page that starts reading the rules per query again fails by name.
 - **Not changed, and worth knowing:** the half of the clicks that drew the browser's older copy can show a page several minutes old. That appears to be Next's router reusing a visited page after a hover prefetch, not the 30-second setting; Home, Tasks, Activity and Cold outreach are kept current by the live refresh, the directories are not. Reports (0.7-1.0 s), Meetings and Cold outreach were measured and left alone.
+
+## Home's slow read, found on the server and rewritten (3 December 2026)
+
+Home took about 2 s to open on production and 70 ms on the same data elsewhere. `/api/health/timings` (admins only, read only; it returns times and nothing from the data) timed each read on the server: the database answers in under 1 ms and every read takes a few ms, except the ownership tiles, 260 to 920 ms. Inside it, two steps:
+
+- **The team's own person records** (`teamPersonIds`) matched `email` case-blind against every colleague's address and domain: 150 to 400 ms over 8,700 people, on every page that lists people. It reads `emailNorm` now (trimmed, lower-cased on every write, indexed); a row with no `emailNorm` is still read the old way.
+- **"My people"** asked for everyone I own or work in a live campaign as one condition, which tested every person for an enrollment: 130 to 400 ms. The two sets are found by their own indexes, and one read by id gives all four figures (my people, in a campaign, their accounts, accounts with live work), in place of four.
+- The company rules' own names and domains are put in comparable form once per list, not once per company.
+
+The timing route stays, so the next "it feels slow" starts with numbers.
