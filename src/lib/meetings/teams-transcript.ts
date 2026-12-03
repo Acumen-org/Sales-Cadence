@@ -184,9 +184,10 @@ export async function transcriptForFile(file: RecordingFile, organizers: string[
 /**
  * A refusal for every transcript stops Cadence asking for this long, then one ask goes out again:
  * the switch in the Teams admin center changes none of the app's permissions, so nothing else would
- * tell Cadence it was turned on (3 Dec 2026).
+ * tell Cadence it was turned on (3 Dec 2026). A little under the worker's hourly pass, so the refusal
+ * noted during one pass has lapsed by the next and the ask really goes out every hour, not every two.
  */
-export const ASK_AGAIN_MS = HOUR;
+export const ASK_AGAIN_MS = 50 * 60_000;
 
 /** May Cadence ask Microsoft for transcripts now: the permission granted, and no fresh refusal standing. */
 async function transcriptToken(now = Date.now()): Promise<AppToken | null> {
