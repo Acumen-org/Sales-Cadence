@@ -172,11 +172,26 @@ describe('a saved meeting gets its Teams transcript once Microsoft allows it', (
     expect(off.asked.filter((a) => a.url.includes('getAllTranscripts')).length).toBe(1);
     expect((await prisma.meeting.findUniqueOrThrow({ where: { id: older.id } })).transcriptTriedAt).toBeNull();
 
+    // The refused one is marked, and is asked again six hours on, old as it is: both get theirs.
+    const refusedOne = await prisma.meeting.findUniqueOrThrow({ where: { id: old.id } });
+    expect(refusedOne.transcriptRefusedAt).not.toBeNull();
+    const back = (ids: string[]) => prisma.meeting.updateMany({ where: { id: { in: ids } }, data: { transcriptTriedAt: new Date(now.getTime() - 7 * 3_600_000) } });
+    await back([old.id]);
     await prisma.setting.deleteMany({ where: { key: 'teamsTranscriptRefused' } });
     vi.stubGlobal('fetch', graph(['Files.Read.All', 'OnlineMeetingTranscript.Read.All']).impl);
-    expect(await backfillTeamsTranscripts(now)).toBe(1);
-    expect((await prisma.meeting.findUniqueOrThrow({ where: { id: older.id } })).transcript).toBe(VTT.trim());
-    expect((await prisma.meeting.findUniqueOrThrow({ where: { id: old.id } })).transcriptTriedAt).not.toBeNull();
+    expect(await backfillTeamsTranscripts(now)).toBe(2);
+    expect(await prisma.meeting.findUniqueOrThrow({ where: { id: old.id } })).toMatchObject({ transcript: VTT.trim(), transcriptRefusedAt: null });
+
+    // The same with no Teams application access policy, which is one organizer's refusal: every
+    // meeting is asked, none loses its turn, and all get theirs once the policy is there.
+    await prisma.meeting.updateMany({ data: { transcript: null, transcriptFormat: null, transcriptTriedAt: null } });
+    vi.stubGlobal('fetch', graph(['Files.Read.All', 'OnlineMeetingTranscript.Read.All'], { getAllTranscripts: { status: 403, body: { error: { message: 'No application access policy found for this app.' } } } }).impl);
+    expect(await backfillTeamsTranscripts(now)).toBe(0);
+    expect(await prisma.meeting.count({ where: { transcriptRefusedAt: { not: null } } })).toBe(2);
+    expect(await backfillTeamsTranscripts(now)).toBe(0);
+    await back([old.id, older.id]);
+    vi.stubGlobal('fetch', graph(['Files.Read.All', 'OnlineMeetingTranscript.Read.All']).impl);
+    expect(await backfillTeamsTranscripts(now)).toBe(2);
   });
 
   it('S01: a meeting whose recording belongs to a meeting of someone else gets no transcript, and the refusal is logged', async () => {

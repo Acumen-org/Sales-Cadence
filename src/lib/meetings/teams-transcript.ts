@@ -225,15 +225,20 @@ export async function teamsTranscript(raw: string, teamUserIds: string[], ask: T
 
 /** The transcript for a recording already looked up (the link was read for its player too). Logged, given or refused (S01). */
 export async function transcriptForRecording(file: RecordingFile | null, teamUserIds: string[], ask: TranscriptAsk): Promise<string | null> {
-  if (!file) return null;
+  return (await askForRecording(file, teamUserIds, ask)).text;
+}
+
+/** `refused`: Microsoft would not answer, which says nothing about this recording's transcript. */
+async function askForRecording(file: RecordingFile | null, teamUserIds: string[], ask: TranscriptAsk): Promise<{ text: string | null; refused: boolean }> {
+  if (!file) return { text: null, refused: false };
   const token = await transcriptToken();
-  if (!token) return null;
+  if (!token) return { text: null, refused: false };
   const viewers = await viewersOf(ask.viewerIds);
   const answer: Answer = viewers.length ? await transcriptForFile(file, await organizerIds(teamUserIds), token.value, viewers) : { denied: 'Nobody is named to see this transcript.' };
   if (!(answer && 'denied' in answer)) await noteFor(REFUSED, answer, token.roles);
   const outcome = !answer ? 'none' : 'text' in answer ? 'given' : 'denied' in answer ? 'denied' : 'refused';
   await logAudit({ entityType: 'meeting', entityId: ask.meetingId ?? 'pasted-link', action: 'teams_transcript_fetch', actor: ask.actor, details: { outcome, viewers: ask.viewerIds, driveId: file.driveId, recordedAt: file.createdAt } });
-  return answer && 'text' in answer ? answer.text : null;
+  return { text: answer && 'text' in answer ? answer.text : null, refused: outcome === 'refused' };
 }
 
 export type TranscriptStatus = { fetches: true } | { fetches: false; why: string };
@@ -278,10 +283,12 @@ export async function fetchMeetingTranscript(meetingId: string, by: { id: string
   // deleted has none either, and stays with its booker.
   const imported = !by && !meeting.createdById && meeting.baserowRows.length > 0;
   const viewerIds = imported ? team : viewer ? [viewer] : [];
-  const text = await teamsTranscript(meeting.sourceUrl, team, { actor: by ? { type: 'USER', id: by.id, label: by.name ?? by.id } : { type: 'SYSTEM', label: 'Cadence' }, viewerIds, meetingId });
+  const found = await sharePointRecording(meeting.sourceUrl);
+  const { text, refused } = await askForRecording(found?.recording.file ?? null, team, { actor: by ? { type: 'USER', id: by.id, label: by.name ?? by.id } : { type: 'SYSTEM', label: 'Cadence' }, viewerIds, meetingId });
   // S16: a throttled ask was not an answer: the meeting is asked again at the next pass.
   if (!text && graphThrottled()) return false;
-  await prisma.meeting.update({ where: { id: meetingId }, data: { transcriptTriedAt: new Date() } });
+  // A refusal is no answer either: it is marked, so the recording is asked again whatever its age.
+  await prisma.meeting.update({ where: { id: meetingId }, data: { transcriptTriedAt: new Date(), transcriptRefusedAt: refused ? new Date() : null } });
   if (!text) return false;
   // In place of an untimed one only when Teams' has times; otherwise the pasted words stay.
   if (meeting.transcript && !transcriptHasTimes(text)) return false;
@@ -310,6 +317,8 @@ export async function backfillTeamsTranscripts(now = new Date()): Promise<number
         { transcriptTriedAt: null },
         { occurredAt: { gte: new Date(now.getTime() - 2 * 24 * HOUR) }, transcriptTriedAt: { lt: new Date(now.getTime() - 6 * HOUR) } },
         { occurredAt: { gte: new Date(now.getTime() - 30 * 24 * HOUR) }, transcriptTriedAt: { lt: new Date(now.getTime() - 24 * HOUR) } },
+        // Refused last time (a switch or a policy an admin still has to set): every six hours, at any age.
+        { transcriptRefusedAt: { not: null }, transcriptTriedAt: { lt: new Date(now.getTime() - 6 * HOUR) } },
       ],
     },
     orderBy: { occurredAt: 'desc' }, take: 25, select: { id: true },
