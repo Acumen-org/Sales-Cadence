@@ -1570,3 +1570,4 @@ Home took about 2 s to open on production and 70 ms on the same data elsewhere. 
 - The company rules' own names and domains are put in comparable form once per list, not once per company.
 
 The timing route stays, so the next "it feels slow" starts with numbers.
+- **The live refresh's check** (`/api/version`) asked for the newest `updatedAt` of Task, Enrollment, NextAction, SandboxContact and CallLog with no index on any of them: five whole-table reads, 340 to 650 ms on production, on every open Home, Tasks, Activity and Cold outreach tab each minute and every time one of them opens, which is the moment its own page is being read. Each has an index on `updatedAt` now (migration `20261203130000_version_check_indexes`).
