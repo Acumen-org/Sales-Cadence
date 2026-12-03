@@ -14,6 +14,7 @@ import { meetingDay } from './day';
  * only once a Microsoft 365 admin has granted that app Files.Read.All; until then nothing is asked
  * and a sharing link opens in SharePoint as before. Cadence keeps the player's address, never the
  * file: whoever watches still needs access to the recording in their own Microsoft 365 session.
+ * (The company's copy in the Meeting Recordings library plays another way: library.ts.)
  */
 
 /** Either read-only application permission lets the app read a file's ids; Files.Read.All is the least. */

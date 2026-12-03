@@ -66,6 +66,8 @@ export async function notAReplyAction(formData: FormData): Promise<ActionResult>
   if (!f || f.state !== 'OPEN') return { ok: false, error: 'This task is already closed.' };
   if (f.foUserId) return { ok: false, error: 'Someone has taken it. They can close it from their tasks.' };
   const podId = f.sandboxContact?.podId ?? null;
+  // A CRM person's reply with no owner is shown to admins only (Tasks), so only they close it.
+  if (!isAdmin(actor) && f.personId) return { ok: false, error: 'Only an admin can close a reply from someone in the CRM.' };
   if (!isAdmin(actor) && podId && !user.podIds.includes(podId)) return { ok: false, error: 'This contact is in another pod.' };
   const r = await dismissFollowUp(f.id, `Not a reply to us (marked by ${user.name}).`, userActor(user));
   if (!r.ok) return r;

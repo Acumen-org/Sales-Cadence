@@ -49,6 +49,39 @@ describe('meeting actions', () => {
     expect(await updateMeetingAction(clash)).toMatchObject({ ok: false });
   });
 
+  it('an edit keeps the stored transcript and its analysis: the form has no transcript box (2 Dec 2026)', async () => {
+    const stored = 'WEBVTT\n\n00:00:01.000 --> 00:00:04.000\n<v Alisa Senior>Thanks for making the time.\n\n00:00:05.000 --> 00:00:09.000\n<v Dummy One>Happy to.';
+    expect(await createMeetingAction(form({}))).toMatchObject({ ok: true });
+    const m = await prisma.meeting.findFirstOrThrow();
+    // As Teams hands it over: line feeds only, and a last empty line.
+    await prisma.meeting.update({ where: { id: m.id }, data: { transcript: `${stored}\n`, transcriptFormat: 'vtt', analysisStatus: 'READY', analysis: { summary: 'kept' }, analysedAt: new Date() } });
+    const kept = async () => {
+      expect(await prisma.meeting.findUniqueOrThrow({ where: { id: m.id } })).toMatchObject({ transcript: `${stored}\n`, transcriptFormat: 'vtt', analysisStatus: 'READY', analysis: { summary: 'kept' } });
+    };
+    // The hidden field as a browser posts it: every line ending is CRLF.
+    const browser = `${stored}\n`.replace(/\n/g, '\r\n');
+    expect(await updateMeetingAction(form({ meetingId: m.id, title: 'Renamed', transcript: browser, transcriptKey: transcriptKey(`${stored}\n`) }))).toMatchObject({ ok: true });
+    await kept();
+    expect((await prisma.auditLog.findFirstOrThrow({ where: { entityId: m.id, action: 'updated' }, orderBy: { createdAt: 'desc' } })).details).toMatchObject({ transcriptChanged: false });
+    // A form that sends no transcript at all, with the key or without it, takes nothing away.
+    expect(await updateMeetingAction(form({ meetingId: m.id, title: 'Renamed again', transcript: '', transcriptKey: transcriptKey(`${stored}\n`) }))).toMatchObject({ ok: true });
+    await kept();
+    expect(await updateMeetingAction(form({ meetingId: m.id, title: 'And again' }))).toMatchObject({ ok: true });
+    await kept();
+    expect((await prisma.meeting.findUniqueOrThrow({ where: { id: m.id } })).title).toBe('And again');
+    // A colleague's transcript saved while the form was open, which comes back with the old one in CRLF: theirs stays.
+    await prisma.meeting.update({ where: { id: m.id }, data: { transcript: 'Pasted by a colleague' } });
+    expect(await updateMeetingAction(form({ meetingId: m.id, transcript: browser, transcriptKey: transcriptKey(`${stored}\n`) }))).toMatchObject({ ok: true });
+    expect((await prisma.meeting.findUniqueOrThrow({ where: { id: m.id } })).transcript).toBe('Pasted by a colleague');
+  });
+
+  it('an edit still saves the transcript a newly read link brought, when the meeting had none', async () => {
+    expect(await createMeetingAction(form({}))).toMatchObject({ ok: true });
+    const m = await prisma.meeting.findFirstOrThrow();
+    expect(await updateMeetingAction(form({ meetingId: m.id, transcript: 'Alisa Senior: Hello\r\nDummy One: Hi', transcriptKey: transcriptKey(null) }))).toMatchObject({ ok: true });
+    expect((await prisma.meeting.findUniqueOrThrow({ where: { id: m.id } })).transcript).toBe('Alisa Senior: Hello\r\nDummy One: Hi');
+  });
+
   it('S19: two products tagged at the same moment are both kept', async () => {
     expect(await createMeetingAction(form({}))).toMatchObject({ ok: true });
     const m = await prisma.meeting.findFirstOrThrow();
