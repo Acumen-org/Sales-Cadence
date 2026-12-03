@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { detectTranscriptFormat, formatCueTime, normalizeTranscript, parseTranscript, talkShare, UNATTRIBUTED } from '@/lib/meetings/transcript';
+import { detectTranscriptFormat, formatCueTime, isTimedTranscript, normalizeTranscript, parseTranscript, talkShare, transcriptHasTimes, UNATTRIBUTED } from '@/lib/meetings/transcript';
 
 const VTT = `WEBVTT
 
@@ -173,5 +173,17 @@ describe('speakers carried forward', () => {
   it('normalises any format to "Speaker: dialogue" with one line per turn', () => {
     const { cues } = parseTranscript(['[00:00:01] Alisa Senior: Hello.', '[00:00:04] And welcome.', '[00:00:09] Jeff Pieta (AIS): Thanks.'].join('\n'), 'text');
     expect(normalizeTranscript(cues)).toBe('Alisa Senior: Hello. And welcome.\nJeff Pieta (AIS): Thanks.');
+  });
+
+  it('a transcript with no times is told from one that can follow a recording', () => {
+    // Pasted words: every line "starts" at zero, so nothing can follow or be replaced by guesswork.
+    expect(transcriptHasTimes('Alisa Senior: Hello.\nJeff Pieta: Thanks for the time.')).toBe(false);
+    expect(isTimedTranscript(parseTranscript('Alisa Senior: Hello.', 'text').cues)).toBe(false);
+    // Teams' file, Teams' copied text with a time on each turn, and a line that leads with a time, all have them.
+    expect(transcriptHasTimes('WEBVTT\n\n00:00:00.000 --> 00:00:04.000\n<v Alisa Senior>Hello.\n\n00:00:05.000 --> 00:00:09.000\n<v Jeff Pieta>Thanks.')).toBe(true);
+    expect(transcriptHasTimes('Alisa Senior   0:03\nHello.\nJeff Pieta   0:09\nThanks.')).toBe(true);
+    expect(transcriptHasTimes('[00:00:04] Alisa Senior: Hello.')).toBe(true);
+    expect(transcriptHasTimes(null)).toBe(false);
+    expect(transcriptHasTimes('')).toBe(false);
   });
 });

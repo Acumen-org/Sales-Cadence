@@ -3,7 +3,7 @@ import { logAudit, type AuditActor } from '../audit';
 import { env } from '../env';
 import { microsoftConfig } from '../auth/microsoft';
 import { currentToken, graphThrottled, needsPlayer, noteFor, noteThrottle, sharePointRecording, standingRefusal, type AppToken, type RecordingFile } from './sharepoint-player';
-import { detectTranscriptFormat } from './transcript';
+import { detectTranscriptFormat, transcriptHasTimes } from './transcript';
 import { pushMeetingToCrm } from './crm';
 
 /**
@@ -248,8 +248,14 @@ export async function teamsTranscriptStatus(): Promise<TranscriptStatus | null> 
  * someone else listed, so naming a colleague does not reach their meeting (S01).
  */
 export async function fetchMeetingTranscript(meetingId: string, by: { id: string; name?: string | null } | null = null): Promise<boolean> {
-  const meeting = await prisma.meeting.findUnique({ where: { id: meetingId }, select: { id: true, sourceUrl: true, transcript: true, bookedById: true, createdById: true, attendees: { where: { userId: { not: null } }, select: { userId: true } } } });
-  if (!meeting || meeting.transcript || !needsPlayer(meeting.sourceUrl)) return false;
+  const meeting = await prisma.meeting.findUnique({ where: { id: meetingId }, select: { id: true, sourceUrl: true, transcript: true, transcriptFormat: true, bookedById: true, createdById: true, attendees: { where: { userId: { not: null } }, select: { userId: true } } } });
+  if (!meeting || !needsPlayer(meeting.sourceUrl)) return false;
+  // A transcript with times stays. One pasted as plain text cannot follow the recording, so Teams'
+  // own (which can) may take its place (3 Dec 2026); the pass is told it was looked at either way.
+  if (meeting.transcript && transcriptHasTimes(meeting.transcript, meeting.transcriptFormat)) {
+    await prisma.meeting.update({ where: { id: meetingId }, data: { transcriptTriedAt: new Date() } });
+    return false;
+  }
   const team = [...new Set([meeting.bookedById, ...meeting.attendees.map((a) => a.userId)].filter((id): id is string => Boolean(id)))];
   const viewer = by?.id ?? meeting.createdById ?? meeting.bookedById;
   const text = await teamsTranscript(meeting.sourceUrl, team, { actor: by ? { type: 'USER', id: by.id, label: by.name ?? by.id } : { type: 'SYSTEM', label: 'Cadence' }, viewerIds: viewer ? [viewer] : [], meetingId });
@@ -257,8 +263,10 @@ export async function fetchMeetingTranscript(meetingId: string, by: { id: string
   if (!text && graphThrottled()) return false;
   await prisma.meeting.update({ where: { id: meetingId }, data: { transcriptTriedAt: new Date() } });
   if (!text) return false;
-  // Only into a meeting that still has none: a transcript someone pasted meanwhile stays.
-  const { count } = await prisma.meeting.updateMany({ where: { id: meetingId, transcript: null, sourceUrl: meeting.sourceUrl }, data: { transcript: text, transcriptFormat: detectTranscriptFormat(text) } });
+  // In place of an untimed one only when Teams' has times; otherwise the pasted words stay.
+  if (meeting.transcript && !transcriptHasTimes(text)) return false;
+  // Only into the meeting as it was read: a transcript someone saved meanwhile stays.
+  const { count } = await prisma.meeting.updateMany({ where: { id: meetingId, transcript: meeting.transcript, sourceUrl: meeting.sourceUrl }, data: { transcript: text, transcriptFormat: detectTranscriptFormat(text) } });
   return count > 0;
 }
 
@@ -271,7 +279,9 @@ export async function backfillTeamsTranscripts(now = new Date()): Promise<number
   if (!(await transcriptToken())) return null;
   const meetings = await prisma.meeting.findMany({
     where: {
-      review: 'APPROVED', provider: 'SHAREPOINT', transcript: null,
+      review: 'APPROVED', provider: 'SHAREPOINT',
+      // None yet, or one pasted as plain text, which Teams' timed one may replace.
+      AND: [{ OR: [{ transcript: null }, { transcriptFormat: 'text' }] }],
       sourceUrl: { contains: '.sharepoint.com', mode: 'insensitive' },
       // S17: Teams finishes a transcript within hours or never: every six hours for the first two
       // days, then once a day, and not at all after thirty.
