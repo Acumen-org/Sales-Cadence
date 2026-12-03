@@ -5,7 +5,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import clsx from 'clsx';
 import { globalSearchAction, type SearchHit } from '@/lib/actions/search';
-import { IconChevronRight, IconClose, IconSearch } from './icons';
+import { IconClose, IconSearch } from './icons';
 import { Avatar } from './ui';
 import { SubjectBadges } from './subject-badges';
 import type { Role } from '@prisma/client';
@@ -38,6 +38,8 @@ export function TopBar({ role, unread, needsReview, timezone }: Props) {
   // A page of one section under another's address (a cold campaign under /campaigns) names its section.
   const section = useActiveSection();
   const title = (section ? SECTIONS[section.split('/')[1]] : null) ?? SECTIONS[key] ?? 'Cadence';
+  // A campaign's own page carries its name as the heading, so there the section's name is a label.
+  const Title = key === 'campaigns' && pathname.split('/').length > 2 ? 'p' : 'h1';
   const [searchOpen, setSearchOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   useEffect(() => {
@@ -49,13 +51,12 @@ export function TopBar({ role, unread, needsReview, timezone }: Props) {
   }, []);
   return <>
     <header className="workspace-topbar">
-      <div className="mr-auto flex min-w-0 items-center gap-2 pl-9 text-[12px] lg:pl-0"><span className="hidden text-ink-400 sm:inline">Workspace</span><IconChevronRight size={12} className="hidden text-ink-300 sm:block" /><span className="truncate font-medium text-ink-800">{title}</span></div>
-      <button type="button" title="Search (Ctrl+K)" aria-label="Search" onClick={() => setSearchOpen(true)} className="flex h-9 items-center gap-2 rounded-lg border border-line bg-canvas/60 px-2.5 text-[11px] text-ink-500 transition hover:border-ink-300 sm:w-[245px]"><IconSearch size={15} /><span className="hidden sm:inline">Search your workspace</span><kbd className="ml-auto hidden !bg-white sm:inline">Ctrl K</kbd></button>
+      <div className="mr-auto min-w-0 pl-9 lg:pl-0">{key !== 'home' ? <Title className="truncate text-[22px] font-semibold leading-none tracking-[-0.04em] text-ink-900 sm:text-[28px] sm:tracking-[-0.045em]">{title}</Title> : null}</div>
+      <button type="button" title="Search (Ctrl+K)" aria-label="Search" onClick={() => setSearchOpen(true)} className="flex h-10 items-center gap-2 rounded-lg bg-white px-3.5 text-[12.5px] text-ink-500 shadow-surface transition hover:text-ink-800 sm:w-[300px]"><IconSearch size={15} /><span className="hidden sm:inline">Search your workspace</span><kbd className="ml-auto hidden !bg-white sm:inline">Ctrl K</kbd></button>
       <div className="mx-1 hidden h-5 w-px bg-line sm:block" />
       <NotificationsBell unread={unread} timezone={timezone} />
       <button type="button" className="btn-ghost btn-sm" title="Shortcuts and help" aria-label="Help" onClick={() => setHelpOpen(true)}>Help</button>
     </header>
-    {key !== 'home' && !(key === 'campaigns' && pathname.split('/').length > 2) ? <div className="px-4 pb-5 pt-7 sm:px-8"><h1 className="text-[28px] font-semibold tracking-[-0.045em] text-ink-900">{title}</h1></div> : null}
     {searchOpen ? <SearchDialog onClose={() => setSearchOpen(false)} /> : null}
     {helpOpen ? <HelpDialog onClose={() => setHelpOpen(false)} needsReview={needsReview} isAdmin={role === 'ADMIN'} /> : null}
   </>;

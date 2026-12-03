@@ -122,7 +122,7 @@ export function TaskComposer({ taskId, subject, body, html, label, channel, revi
     </div>}
     {channel === 'EMAIL' && recipient ? (recipient.email
       ? <div className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-canvas/60 px-3 py-2 text-[13px]">
-          <span className="min-w-0 flex-1 truncate text-ink-700">To: <span className="font-medium text-ink-900">{recipient.name}</span> &lt;{recipient.email}&gt;</span>
+          <span className="min-w-0 flex-[1_1_15rem] truncate text-ink-700">To: <span className="font-medium text-ink-900">{recipient.name}</span> &lt;{recipient.email}&gt;</span>
           <button type="button" className="btn-ghost btn-sm" onClick={() => copyText('address', recipient.email!)}>{copiedWhat === 'address' ? 'Copied' : 'Copy address'}</button>
           <button type="button" className="btn-ghost btn-sm" onClick={() => copyText('subject', draft.subject)}>{copiedWhat === 'subject' ? 'Copied' : 'Copy subject'}</button>
           <button type="button" className="btn-ghost btn-sm" onClick={() => copyText('all', `${draft.subject}\n\n${plainOf(draft.html, draft.text)}`)}>{copiedWhat === 'all' ? 'Copied' : 'Copy all'}</button>
