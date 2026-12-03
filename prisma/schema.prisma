@@ -915,6 +915,8 @@ model Touch {
   createdAt   DateTime       @default(now())
 
   @@index([audience, occurredAt])
+  /// The bell's unread count: inbound emails by when they arrived.
+  @@index([channel, direction, createdAt])
   @@index([copyOfTouchId])
   @@index([personId, occurredAt])
   @@index([sandboxContactId, occurredAt])

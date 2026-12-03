@@ -2,6 +2,7 @@ import { sortDirection } from '@/lib/sorting';
 import { personTagOptions } from '@/lib/people-options';
 import { peopleWithoutAccountWhere } from '@/lib/accounts-query';
 import { PageFrame } from '@/components/page-frame';
+import { ListSkeleton } from '@/components/skeletons';
 import { canChangeCampaignPeople, mayChangeCampaignPeople, needsPod } from '@/lib/auth/rbac';
 import Link from 'next/link';
 import { personSearchWhere } from '@/lib/search-terms';
@@ -190,7 +191,7 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
   });
 
   return (
-    <PageFrame className="space-y-3 px-6 pb-8 pt-2">
+    <PageFrame className="space-y-3 px-6 pb-8 pt-2" placeholder={<ListSkeleton />}>
       <Surface flush>
         <ViewHeader
           title={q || pod || status || fo || product || tag || listCategory || tier || contactType || account || campaign || mip ? 'Filtered people' : 'All people'}

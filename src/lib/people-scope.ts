@@ -1,6 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import { isBlockedAccount } from './blocked-accounts';
-import { externalPeopleWhere } from './internal-organizations';
+import { directoryRules, externalWhereFrom, type DirectoryRules } from './internal-organizations';
 import { prisma } from './db';
 import type { SessionUser } from './auth/current-user';
 import { canSeeAllPods, isAdmin } from './auth/rbac';
@@ -9,8 +9,8 @@ import { canSeeAllPods, isAdmin } from './auth/rbac';
  * Team members and internal organisations stay cached for CRM activity matching,
  * but are excluded from prospect directories, search and enrichment.
  */
-export async function peopleScopeWhere(user: SessionUser): Promise<Prisma.PersonCacheWhereInput> {
-  const notTeam = await externalPeopleWhere();
+export async function peopleScopeWhere(user: SessionUser, rules?: DirectoryRules): Promise<Prisma.PersonCacheWhereInput> {
+  const notTeam = externalWhereFrom(rules ?? await directoryRules());
   if (canSeeAllPods(user)) return { deletedAt: null, AND: [notTeam] };
   // A junior reads their pod like anyone else in it; what a junior may not do is work anyone
   // else's tasks, and that is decided where tasks are, not here. On the live workspace a junior
@@ -34,7 +34,7 @@ export async function peopleScopeWhere(user: SessionUser): Promise<Prisma.Person
  * `peopleScopeWhere`); this is the boundary the write paths keep - enrichment imports today.
  */
 export async function podPeopleWhere(user: SessionUser): Promise<Prisma.PersonCacheWhereInput> {
-  const notTeam = await externalPeopleWhere();
+  const notTeam = externalWhereFrom(await directoryRules());
   if (isAdmin(user)) return { deletedAt: null, AND: [notTeam] };
   const pods = user.podIds.length ? await prisma.pod.findMany({ where: { id: { in: user.podIds } }, select: { podOwnerValue: true } }) : [];
   return {
@@ -59,8 +59,8 @@ export function foPeopleWhere(foUserId: string, twentyMemberId: string | null | 
 }
 
 /** "My people": the FO rule above inside the prospect directory - no team, no blocked account. */
-export async function myPeopleWhere(user: SessionUser): Promise<Prisma.PersonCacheWhereInput> {
-  return { AND: [await peopleScopeWhere(user), foPeopleWhere(user.id, user.twentyMemberId)] };
+export async function myPeopleWhere(user: SessionUser, rules?: DirectoryRules): Promise<Prisma.PersonCacheWhereInput> {
+  return { AND: [await peopleScopeWhere(user, rules), foPeopleWhere(user.id, user.twentyMemberId)] };
 }
 
 export async function canReadPerson(user: SessionUser, personId: string): Promise<boolean> {

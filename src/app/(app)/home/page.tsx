@@ -11,6 +11,7 @@ import { COLD_CONTACT_BASE } from '@/lib/subject';
 import { ActionIcon, IconCalendar, IconCheck, IconChevronRight, IconCompany, IconPeople } from '@/components/icons';
 import { Avatar, EmptyState, Surface } from '@/components/ui';
 import { TeamBoard } from '@/components/home/team-board';
+import { HomeSkeleton } from '@/components/skeletons';
 
 const CHANNEL_LABELS: Record<TaskChannel, string> = { CALL: 'Calls', EMAIL: 'Emails', LINKEDIN: 'LinkedIn' };
 
@@ -37,10 +38,13 @@ function N({ children, tone }: { children: React.ReactNode; tone?: 'warn' }) {
   return <span className={clsx('font-medium tabular-nums', tone === 'warn' ? 'text-red-700' : 'text-ink-900')}>{children}</span>;
 }
 
-/** Its own Suspense boundary, for hydration: see the note on the Activity page. Home missed once in thirty walks. */
+/**
+ * Its own Suspense boundary, for hydration: see the note on the Activity page. Home missed once in thirty walks.
+ * The fallback is the page's own shape (tiles, the two panels, the table), with the content's spacing.
+ */
 export default function HomePage() {
   return (
-    <Suspense fallback={<div className="space-y-4 px-6 pb-8 pt-2"><div className="surface h-[52vh]" /></div>}>
+    <Suspense fallback={<HomeSkeleton />}>
       <HomeContent />
     </Suspense>
   );

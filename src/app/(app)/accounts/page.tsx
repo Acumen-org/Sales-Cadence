@@ -2,6 +2,7 @@ import { barColour } from '@/lib/bar-colour';
 import { sortDirection } from '@/lib/sorting';
 import { optionLabel } from '@/lib/twenty/labels';
 import { PageFrame } from '@/components/page-frame';
+import { ListSkeleton } from '@/components/skeletons';
 import { needsPod } from '@/lib/auth/rbac';
 import { requireUser } from '@/lib/auth/current-user';
 import { filterParam, sectionDefaults } from '@/lib/default-filters';
@@ -62,7 +63,7 @@ export default async function AccountsPage({ searchParams }: { searchParams: Pro
   };
 
   return (
-    <PageFrame className="space-y-5 px-6 pb-8 pt-2">
+    <PageFrame className="space-y-5 px-6 pb-8 pt-2" placeholder={<ListSkeleton tiles={5} gap="space-y-5" />}>
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-5">
         <Stat label="Accounts in view" value={list.total} />
         <Stat label={list.peopleInFilter === undefined ? 'People with an account' : pod ? 'Pod people with an account' : 'FO people with an account'} value={list.peopleInFilter ?? list.people} />

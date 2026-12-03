@@ -42,7 +42,7 @@ export function LinkedInFollowUpList({ items, selectedId, today, showFo, href }:
     <ul className="divide-y divide-line">{items.map((f) => {
       const { name } = followUpSubject(f);
       return <li key={f.id}>
-        <Link href={href(f.id)} aria-current={f.id === selectedId ? 'true' : undefined} className={`flex items-start gap-3 px-3 py-2.5 transition hover:bg-brand-50/50 ${f.id === selectedId ? 'bg-brand-50' : ''}`}>
+        <Link href={href(f.id)} prefetch={false} aria-current={f.id === selectedId ? 'true' : undefined} className={`flex items-start gap-3 px-3 py-2.5 transition hover:bg-brand-50/50 ${f.id === selectedId ? 'bg-brand-50' : ''}`}>
           <Avatar name={name} shape="circle" size={30} />
           <span className="min-w-0 flex-1">
             <span className="flex items-center gap-2"><span className="min-w-0 flex-1 truncate text-[13px] font-medium text-ink-900">{name}</span><span className={`shrink-0 text-[12px] ${f.state === 'OPEN' && f.dueDate && f.dueDate < today ? 'text-red-700' : 'text-ink-500'}`}>{f.state === 'OPEN' ? dueLabel(f.dueDate, today) : 'Done'}</span></span>

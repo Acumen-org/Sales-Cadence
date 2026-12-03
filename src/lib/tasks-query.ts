@@ -183,7 +183,11 @@ export async function listTaskGroups(user: SessionUser, filters: TaskFilters, no
     heldCampaigns(heldIn),
   ]);
   const byId = new Map(rows.map(t => [t.id, t]));
-  return { rows: page.flatMap(g => { const row = byId.get(g.id); return row ? [{ ...row, childIds: g.ids, childActions: records.filter(t => g.ids.includes(t.id)).map(t => ({ id: t.id, action: t.action, state: t.state })) }] : []; }), counts, channelCounts, today, total: selected.length, held, heldBy };
+  // Each step's own actions, looked up by id: scanning every record once per listed step was the
+  // page's time on a full list (200 steps against every open and recently done task).
+  const recordById = new Map(records.map(t => [t.id, t]));
+  const childActions = (ids: string[]) => ids.flatMap(id => { const t = recordById.get(id); return t ? [{ id: t.id, action: t.action, state: t.state }] : []; });
+  return { rows: page.flatMap(g => { const row = byId.get(g.id); return row ? [{ ...row, childIds: g.ids, childActions: childActions(g.ids) }] : []; }), counts, channelCounts, today, total: selected.length, held, heldBy };
 }
 
 /** The campaigns holding steps, by name, with who paused each (the latest pause in its audit). */

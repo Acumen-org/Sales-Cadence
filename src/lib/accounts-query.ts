@@ -1,10 +1,7 @@
 import { sortDirection, type SortDirection } from './sorting';
 import type { Prisma } from '@prisma/client';
 import { companySearchWhere } from './search-terms';
-import { getSettings } from './settings';
-import { blockedCompanyIds } from './blocked-accounts';
-import { externalPeopleWhere, isInternalCompany } from './internal-organizations';
-import { isNotAccount } from './non-prospects';
+import { directoryRules, externalWhereFrom } from './internal-organizations';
 import { foPeopleWhere, myPeopleWhere } from './people-scope';
 import { meetingReadWhere } from './meetings-query';
 import { prisma } from './db';
@@ -110,7 +107,6 @@ export async function listAccounts(user: SessionUser, opts: AccountFilters = {})
   // The team's own companies are not accounts. Twenty holds them because colleagues are people
   // there; an address at one of the workspace's domains still counts as an inbound reply on the
   // person it reached, so nothing is lost by leaving them out of this list.
-  const { rules } = await getSettings();
   const where: Prisma.CompanyCacheWhereInput = {
     deletedAt: null,
   };
@@ -120,7 +116,7 @@ export async function listAccounts(user: SessionUser, opts: AccountFilters = {})
   if (opts.foUserId) {
     const fo = await prisma.user.findUnique({ where: { id: opts.foUserId }, select: { twentyMemberId: true } });
     const owned = fo?.twentyMemberId ? (await prisma.companyCache.findMany({ where: { deletedAt: null, ownerMemberId: fo.twentyMemberId }, select: { id: true } })).map((c) => c.id) : [];
-    const worked = await companiesThroughPeople({ AND: [await externalPeopleWhere(), foPeopleWhere(opts.foUserId, fo?.twentyMemberId)] });
+    const worked = await companiesThroughPeople({ AND: [externalWhereFrom(await directoryRules()), foPeopleWhere(opts.foUserId, fo?.twentyMemberId)] });
     narrowings.push([...new Set([...owned, ...worked])]);
   }
   if (opts.product) narrowings.push(await companiesThroughPeople({ productInterest: { has: opts.product } }));
@@ -135,10 +131,14 @@ export async function listAccounts(user: SessionUser, opts: AccountFilters = {})
   // grouped queries so a sort by people or replies can rank the whole set before paging. A few
   // thousand rows of a few columns is a small result; the 500-row cap this replaced hid every
   // named company behind the nameless ones that sorted first.
-  const blocked = new Set(await blockedCompanyIds());
+  // Which companies are ours or not accounts is worked out once for every query of the request.
+  const rules = await directoryRules();
+  const { kinds } = rules;
+  const blocked = new Set(rules.blocked);
+  const notTeam = externalWhereFrom(rules);
   // Only the columns the list reads: the cached Twenty record (`raw`) is the widest column on the
   // table and nothing here needs it.
-  const companies = (await prisma.companyCache.findMany({ where, select: { id: true, name: true, sortName: true, domain: true, industry: true, city: true, ownerMemberId: true }, orderBy: [{ sortName: { sort: 'asc', nulls: 'last' } }, { domain: { sort: 'asc', nulls: 'last' } }] })).filter((company) => !isInternalCompany(company, rules) && !blocked.has(company.id) && !isNotAccount(company, rules));
+  const companies = (await prisma.companyCache.findMany({ where, select: { id: true, name: true, sortName: true, domain: true, industry: true, city: true, ownerMemberId: true }, orderBy: [{ sortName: { sort: 'asc', nulls: 'last' } }, { domain: { sort: 'asc', nulls: 'last' } }] })).filter((company) => !kinds.internal.has(company.id) && !blocked.has(company.id) && !kinds.notAccount.has(company.id));
   const ids = companies.map((c) => c.id);
   if (!ids.length) return { rows: [], total: 0, mine: 0, people: 0, inSequence: 0, inCampaign: 0, engaged: 0, ...(opts.peopleWhere?.length ? { peopleInFilter: 0 } : {}) };
 
@@ -146,30 +146,27 @@ export async function listAccounts(user: SessionUser, opts: AccountFilters = {})
   const upcomingIds = new Set(upcoming.flatMap((c) => c.personIds));
   const upcomingByCompany = upcomingIds.size ? new Map<string, number>() : null;
   if (upcomingByCompany) {
-    const rows = await prisma.personCache.findMany({ where: { AND: [await externalPeopleWhere()], id: { in: [...upcomingIds] }, companyId: { in: ids }, deletedAt: null, enrollments:{ none: { status: { in: ['ACTIVE', 'PAUSED'] } } } }, select: { companyId: true } });
+    const rows = await prisma.personCache.findMany({ where: { AND: [notTeam], id: { in: [...upcomingIds] }, companyId: { in: ids }, deletedAt: null, enrollments:{ none: { status: { in: ['ACTIVE', 'PAUSED'] } } } }, select: { companyId: true } });
     for (const r of rows) upcomingByCompany.set(r.companyId!, (upcomingByCompany.get(r.companyId!) ?? 0) + 1);
   }
-  const [peopleRows, enrollRows, touchRows, meetingRows, members, replyRows] = await Promise.all([
+  const [peopleRows, enrollRows, touchRows, meetingRows, members] = await Promise.all([
     // People at an account are the directory's people: a colleague filed under a prospect's company in
     // Twenty is not one of its prospects, and this is what lets "with an account" and "without" add up.
-    prisma.personCache.groupBy({ by: ['companyId'], where: { AND: [await externalPeopleWhere(), { companyId: { in: ids }, deletedAt: null }] }, _count: { _all: true } }),
+    prisma.personCache.groupBy({ by: ['companyId'], where: { AND: [notTeam, { companyId: { in: ids }, deletedAt: null }] }, _count: { _all: true } }),
     // R18: "in a campaign" counts the same people as the People column (external, not deleted), each once.
-    prisma.personCache.groupBy({ by: ['companyId'], where: { AND: [await externalPeopleWhere(), { companyId: { in: ids }, deletedAt: null, enrollments: { some: { status: { in: ['ACTIVE', 'PAUSED'] } } } }] }, _count: { _all: true } }),
-    prisma.$queryRaw<Array<{ companyId: string; last: Date }>>`
-      SELECT p."companyId" AS "companyId", MAX(t."occurredAt") AS last
+    prisma.personCache.groupBy({ by: ['companyId'], where: { AND: [notTeam, { companyId: { in: ids }, deletedAt: null, enrollments: { some: { status: { in: ['ACTIVE', 'PAUSED'] } } } }] }, _count: { _all: true } }),
+    // Last touch and replies in one pass over the touches. Replies: what came back from the account's
+    // people - inbound emails, calls and messages Twenty holds - with machine answers left out, and
+    // not from a deleted person. Not the state of a sequence.
+    prisma.$queryRaw<Array<{ companyId: string; last: Date; n: bigint }>>`
+      SELECT p."companyId" AS "companyId", MAX(t."occurredAt") AS last,
+        COUNT(*) FILTER (WHERE p."deletedAt" IS NULL AND ((t.direction = 'INBOUND' AND t.channel IN ('EMAIL', 'CALL', 'LINKEDIN') AND t.summary NOT LIKE 'Auto-reply:%') OR (t.channel = 'CALL' AND t.summary LIKE 'Answered call:%'))) AS n
       FROM "Touch" t JOIN "PersonCache" p ON p.id = t."personId"
       WHERE p."companyId" = ANY(${ids}) GROUP BY p."companyId"`,
     prisma.meeting.groupBy({ by: ['companyId'], where: { companyId: { in: ids }, review: 'APPROVED' }, _count: { _all: true } }),
     prisma.user.findMany({ where: { twentyMemberId: { not: null } }, select: { name: true, twentyMemberId: true, role: true } }),
-    // Replies: what came back from the account's people - inbound emails, calls and messages Twenty
-    // holds - with machine answers left out. Not the state of a sequence.
-    prisma.$queryRaw<Array<{ companyId: string; n: bigint }>>`
-      SELECT p."companyId" AS "companyId", COUNT(*) AS n
-      FROM "Touch" t JOIN "PersonCache" p ON p.id = t."personId"
-      WHERE p."companyId" = ANY(${ids}) AND p."deletedAt" IS NULL AND ((t.direction = 'INBOUND' AND t.channel IN ('EMAIL', 'CALL', 'LINKEDIN') AND t.summary NOT LIKE 'Auto-reply:%') OR (t.channel = 'CALL' AND t.summary LIKE 'Answered call:%'))
-      GROUP BY p."companyId"`,
   ]);
-  const repliesBy = new Map(replyRows.map((r) => [r.companyId, Number(r.n)]));
+  const repliesBy = new Map(touchRows.flatMap((r) => (Number(r.n) ? [[r.companyId, Number(r.n)] as const] : [])));
 
   const peopleBy = new Map(peopleRows.map((r) => [r.companyId, r._count._all]));
   const lastBy = new Map(touchRows.map((r) => [r.companyId, r.last]));
@@ -226,7 +223,7 @@ export async function listAccounts(user: SessionUser, opts: AccountFilters = {})
   }
   const byCampaign = opts.campaign === 'any' ? rows.filter((r) => r.inSequence > 0) : opts.campaign === 'all' ? rows.filter((r) => r.people > 0 && r.inSequence >= r.people) : opts.campaign === 'none' ? rows.filter((r) => r.inSequence === 0) : rows;
   const scoped = opts.scope === 'mine' ? byCampaign.filter((r) => r.mine) : byCampaign;
-  const peopleInFilter = opts.peopleWhere?.length ? await prisma.personCache.count({ where: { AND: [await externalPeopleWhere(), { companyId: { in: scoped.map((r) => r.id) }, deletedAt: null }, ...opts.peopleWhere] } }) : undefined;
+  const peopleInFilter = opts.peopleWhere?.length ? await prisma.personCache.count({ where: { AND: [notTeam, { companyId: { in: scoped.map((r) => r.id) }, deletedAt: null }, ...opts.peopleWhere] } }) : undefined;
   const summary = { total: scoped.length, mine: rows.filter((r) => r.mine).length, people: scoped.reduce((n, a) => n + a.people, 0), inSequence: scoped.reduce((n, a) => n + a.inSequence, 0), inCampaign: scoped.filter((a) => a.inSequence > 0).length, engaged: scoped.filter((a) => a.replied > 0 || a.meetings > 0).length, ...(peopleInFilter === undefined ? {} : { peopleInFilter }) };
   const start = (Math.max(1, opts.page ?? 1) - 1) * ACCOUNTS_PAGE_SIZE;
   const pageRows = opts.page ? scoped.slice(start, start + ACCOUNTS_PAGE_SIZE) : scoped;
@@ -265,12 +262,12 @@ export async function listAccounts(user: SessionUser, opts: AccountFilters = {})
  */
 export async function myOwnershipCounts(user: SessionUser): Promise<{ accounts: number; relationships: number; inSequence: number; activeAccounts: number }> {
   // The same rule the People and Accounts FO filters apply, so the tile and the list it opens agree.
-  const mineWhere = await myPeopleWhere(user);
+  const rules = await directoryRules();
+  const { kinds } = rules;
+  const mineWhere = await myPeopleWhere(user, rules);
   const liveWhere: Prisma.PersonCacheWhereInput = { AND: [mineWhere, { enrollments: { some: { foUserId: user.id, status: { in: ['ACTIVE', 'PAUSED'] } } } }] };
-  const [{ rules }, blocked, owned, viaPeople, relationships, inSequence, liveCompanies] = await Promise.all([
-    getSettings(),
-    blockedCompanyIds(),
-    prisma.companyCache.findMany({ where: { deletedAt: null, ownerMemberId: user.twentyMemberId ?? '__none__' }, select: { id: true, name: true, domain: true } }),
+  const [owned, viaPeople, relationships, inSequence, liveCompanies] = await Promise.all([
+    prisma.companyCache.findMany({ where: { deletedAt: null, ownerMemberId: user.twentyMemberId ?? '__none__' }, select: { id: true } }),
     prisma.personCache.findMany({ where: { AND: [mineWhere, { companyId: { not: null } }] }, select: { companyId: true }, distinct: ['companyId'] }),
     prisma.personCache.count({ where: mineWhere }),
     prisma.personCache.count({ where: liveWhere }),
@@ -278,16 +275,16 @@ export async function myOwnershipCounts(user: SessionUser): Promise<{ accounts: 
   ]);
   // Only accounts the Accounts list itself would show: cached, not deleted, not one of ours, not
   // blocked. A person can point at a company the cache has never seen; that is not an account here.
-  const excluded = new Set(blocked);
-  const listable = async (ids: string[]) => {
-    if (!ids.length) return 0;
-    const rows = await prisma.companyCache.findMany({ where: { id: { in: ids }, deletedAt: null }, select: { id: true, name: true, domain: true } });
-    return rows.filter((c) => !isInternalCompany(c, rules) && !excluded.has(c.id) && !isNotAccount(c, rules)).length;
-  };
-  const [accounts, activeAccounts] = await Promise.all([
-    listable([...new Set([...owned.map((o) => o.id), ...viaPeople.map((p) => p.companyId!)])]),
-    listable([...new Set(liveCompanies.map((p) => p.companyId!))]),
-  ]);
+  const excluded = new Set(rules.blocked);
+  // Both figures from one read: which of these companies the cache holds, live.
+  const mineIds = [...new Set([...owned.map((o) => o.id), ...viaPeople.map((p) => p.companyId!)])];
+  const liveIds = [...new Set(liveCompanies.map((p) => p.companyId!))];
+  const wanted = [...new Set([...mineIds, ...liveIds])];
+  const cached = wanted.length ? await prisma.companyCache.findMany({ where: { id: { in: wanted }, deletedAt: null }, select: { id: true } }) : [];
+  const shown = new Set(cached.flatMap((c) => (!kinds.internal.has(c.id) && !excluded.has(c.id) && !kinds.notAccount.has(c.id) ? [c.id] : [])));
+  const listable = (ids: string[]) => ids.filter((id) => shown.has(id)).length;
+  const accounts = listable(mineIds);
+  const activeAccounts = listable(liveIds);
   return { accounts, relationships, inSequence, activeAccounts };
 }
 
@@ -298,9 +295,9 @@ export async function myOwnershipCounts(user: SessionUser): Promise<{ accounts: 
  * is everyone.
  */
 export async function peopleWithoutAccountWhere(): Promise<Prisma.PersonCacheWhereInput> {
-  const [{ rules }, blocked, companies] = await Promise.all([getSettings(), blockedCompanyIds(), prisma.companyCache.findMany({ where: { deletedAt: null }, select: { id: true, name: true, domain: true } })]);
+  const [{ kinds, blocked }, companies] = await Promise.all([directoryRules(), prisma.companyCache.findMany({ where: { deletedAt: null }, select: { id: true } })]);
   const excluded = new Set(blocked);
-  const listable = companies.filter((c) => !isInternalCompany(c, rules) && !excluded.has(c.id) && !isNotAccount(c, rules)).map((c) => c.id);
+  const listable = companies.filter((c) => !kinds.internal.has(c.id) && !excluded.has(c.id) && !kinds.notAccount.has(c.id)).map((c) => c.id);
   return { OR: [{ companyId: null }, { companyId: { notIn: listable } }] };
 }
 

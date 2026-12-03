@@ -154,7 +154,7 @@ export function IdentityCell({ name, sub, href, shape = 'square', size = 32, wra
       <Avatar name={name} shape={shape} size={size} />
       <div className="min-w-0">
         {href ? (
-          <Link href={href} title={name} className={clsx('block', line, 'text-[13px] font-semibold leading-5 text-ink-900 hover:text-brand-700')}>
+          <Link href={href} prefetch={false} title={name} className={clsx('block', line, 'text-[13px] font-semibold leading-5 text-ink-900 hover:text-brand-700')}>
             {name}
           </Link>
         ) : (
