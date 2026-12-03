@@ -196,7 +196,8 @@ export async function updateMeetingAction(formData: FormData): Promise<ActionRes
   if ('error' in people) return { ok: false, error: people.error };
   const { attendees, prospectIds } = people;
   const company = await meetingCompany(prospectIds);
-  let transcript = d.transcript?.trim() || resolved?.transcript || null;
+  const posted = d.transcript?.trim() || null;
+  let transcript = posted || resolved?.transcript || null;
   // S18: a transcript that arrived (from Teams, or pasted by a colleague) while this form was open
   // is kept when the form left its transcript as it was, and not silently replaced when it did not.
   const opened = formData.get('transcriptKey');
@@ -204,6 +205,12 @@ export async function updateMeetingAction(formData: FormData): Promise<ActionRes
     if (transcriptKey(d.transcript) === opened) transcript = existing.transcript;
     else if (transcriptKey(transcript) !== transcriptKey(existing.transcript)) return { ok: false, error: 'The transcript changed while you had this form open. Reload the page to see it, then make your change again.' };
   }
+  // The form has no transcript box (owner, 2 Dec 2026): it sends the stored transcript back as it
+  // was, or one a newly read link brought. So an edit never takes a transcript away, and one that
+  // comes back the same (a browser posts its line endings as CRLF) stays as stored, byte for byte,
+  // with its analysis.
+  if (existing.transcript && (!posted || transcriptKey(posted) === transcriptKey(existing.transcript))) transcript = existing.transcript;
+  const transcriptChanged = transcript !== existing.transcript;
   // Only a change of day or prospects can turn this meeting into one that was declined: the genuine
   // meeting beside a declined duplicate stays editable.
   const before = new Set(prospectsOf(existing.attendees));
@@ -240,10 +247,9 @@ export async function updateMeetingAction(formData: FormData): Promise<ActionRes
         companyId: company.id,
         companyName: company.name,
         products: d.products,
-        transcript,
-        transcriptFormat: transcript ? detectTranscriptFormat(transcript) : null,
-        // A changed transcript invalidates any analysis.
-        ...(transcript !== existing.transcript ? { analysis: Prisma.DbNull, analysisStatus: 'NONE' as const, analysedAt: null, analysisModel: null, analysisError: null } : {}),
+        // A transcript left as it was is not written at all, so one that arrives during this save stays.
+        // A changed one invalidates any analysis.
+        ...(transcriptChanged ? { transcript, transcriptFormat: transcript ? detectTranscriptFormat(transcript) : null, analysis: Prisma.DbNull, analysisStatus: 'NONE' as const, analysedAt: null, analysisModel: null, analysisError: null } : {}),
         ...approval.data,
         attendees: { create: attendees },
       },
@@ -255,7 +261,7 @@ export async function updateMeetingAction(formData: FormData): Promise<ActionRes
   const was = { title: existing.title, bookedById: existing.bookedById, day: meetingDay(existing.occurredAt), sourceUrl: existing.sourceUrl, products: existing.products.join(','), prospects: [...new Set(prospectsOf(existing.attendees))].sort().join(',') };
   const now = { title: d.title, bookedById: d.bookedById, day, sourceUrl: d.sourceUrl.trim(), products: d.products.join(','), prospects: [...new Set(prospectIds)].sort().join(',') };
   const changes = Object.fromEntries((Object.keys(was) as (keyof typeof was)[]).filter((k) => was[k] !== now[k]).map((k) => [k, { from: was[k], to: now[k] }]));
-  await logAudit({ entityType: 'meeting', entityId: id, action: 'updated', actor: userActor(user), details: { changes, transcriptChanged: transcript !== existing.transcript } });
+  await logAudit({ entityType: 'meeting', entityId: id, action: 'updated', actor: userActor(user), details: { changes, transcriptChanged } });
   // Everyone it was with before and after: a prospect taken off moves their later meetings down.
   await afterMeetingChange(id, [...prospectIds, ...prospectsOf(existing.attendees)], !transcript && needsPlayer(d.sourceUrl), user);
   if (approval.cleared) await settleApprovalAsks(id);
