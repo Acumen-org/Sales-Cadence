@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { Suspense } from 'react';
+import { LogoThenShape } from '@/components/cadence-loader';
 import { filterParam, sectionDefaults } from '@/lib/default-filters';
 import { requireUser } from '@/lib/auth/current-user';
 import { isJuniorFo, visiblePodIds } from '@/lib/auth/rbac';
@@ -25,7 +26,7 @@ type Search = { actor?: string; pod?: string; channel?: string; kind?: string; q
  */
 export default function ActivityPage(props: { searchParams: Promise<Search> }) {
   return (
-    <Suspense fallback={<div className="space-y-4 px-6 pb-8 pt-2"><div className="surface h-[52vh]" /></div>}>
+    <Suspense fallback={<div className="space-y-4 px-6 pb-8 pt-2"><LogoThenShape><div className="surface h-[52vh]" /></LogoThenShape></div>}>
       <ActivityContent {...props} />
     </Suspense>
   );

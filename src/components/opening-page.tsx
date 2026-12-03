@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useSyncExternalStore } from 'react';
-import { ListSkeleton, TasksSkeleton } from './skeletons';
+import { CadenceLoader, LogoThenShape, markAppUp } from './cadence-loader';
+import { ListSkeleton, MeetingsSkeleton, ReportsSkeleton, SettingsSkeleton, TasksSkeleton } from './skeletons';
 
 /*
  * A click on a section answers at once. The sidebar link knows the moment its page starts opening
@@ -39,23 +40,33 @@ export function useOpeningMark(href: string, pending: boolean) {
   }, [href, pending]);
 }
 
+/** Home and Activity show their own wait the moment their address changes (their own boundaries). */
+const SHOWS_ITS_OWN = new Set(['/home', '/activity']);
+
 /**
- * Only the sections whose shape is known here. Home and Activity show their own the moment their
- * address changes (their own boundaries); the others keep the sidebar's pulse rather than be given
- * a shape that is not theirs.
+ * The sections whose shape is known here. Any other section waits behind the logo alone rather than
+ * be given a shape that is not its own.
  */
 function shapeOf(href: string) {
   if (href === '/tasks') return <div className="space-y-4 pb-8 pt-2"><TasksSkeleton /></div>;
   if (href === '/people') return <div className="space-y-3 pb-8 pt-2"><ListSkeleton /></div>;
   if (href === '/accounts') return <div className="space-y-5 pb-8 pt-2"><ListSkeleton tiles={5} gap="space-y-5" /></div>;
+  if (href === '/meetings') return <div className="space-y-3 pb-8 pt-2"><MeetingsSkeleton /></div>;
+  if (href === '/campaigns') return <div className="space-y-3 pb-8 pt-2"><ListSkeleton rows={6} /></div>;
+  if (href === '/reports') return <div className="space-y-5 pb-8 pt-2"><ReportsSkeleton /></div>;
+  if (href === '/settings') return <div className="pb-8 pt-2"><SettingsSkeleton /></div>;
   return null;
 }
 
-/** Inside the page area: the opening section's shape, over the page being left. Nothing when nothing is opening. */
+/**
+ * Inside the page area, over the page being left: the logo, then the opening section's shape if the
+ * wait goes on (owner, 3 December 2026). Nothing when nothing is opening.
+ */
 export function OpeningPage() {
   const href = useSyncExternalStore(subscribe, () => opening, () => null);
-  const shape = href ? shapeOf(href) : null;
-  if (!shape) return null;
+  useEffect(markAppUp, []);
+  if (!href || SHOWS_ITS_OWN.has(href)) return null;
+  const shape = shapeOf(href);
   // Above anything a page raises (menus and sticky bars stop at z-30); the toasts (z-40 and up) stay on top.
-  return <div className="absolute inset-0 z-[35] bg-canvas"><div className="sticky top-[var(--frame-gap)]">{shape}</div></div>;
+  return <div className="absolute inset-0 z-[35] bg-canvas"><div className="sticky top-[var(--frame-gap)]">{shape ? <LogoThenShape>{shape}</LogoThenShape> : <CadenceLoader />}</div></div>;
 }

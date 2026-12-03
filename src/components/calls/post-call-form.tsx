@@ -382,7 +382,7 @@ export function PendingCalls({ calls, total, calling }: { calls: PendingCall[]; 
   }, [calls]);
   const label = (c: PendingCall) => `${c.incoming ? 'Call from' : 'Call with'} ${c.name}${c.incoming ? ' (incoming)' : ''}`;
   return <>
-    {total ? <div className="px-6 pt-3"><Notice tone="warn">
+    {total ? <div className="px-4 pt-3 sm:px-9"><Notice tone="warn">
       <div className="flex flex-wrap items-center justify-between gap-2" role="region" aria-label="Calls waiting for their form">
         <span className="font-medium">{total === 1 ? '1 call needs its form' : `${total} calls need their form`} before you can call again.</span>
         <button type="button" className="btn-secondary btn-sm" onClick={() => calls[0] && setOpen(calls[0])}>Fill the first</button>

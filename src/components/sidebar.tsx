@@ -83,7 +83,7 @@ function SidebarContent({ user, mode, dryRun, todayCount, overdueCount, ticketsC
         </div>)}
       </nav>
       <div className="shrink-0 px-3 pb-3">
-        {user.role === 'ADMIN' ? <Link href="/settings" onClick={close} aria-current={pathname.startsWith('/settings') ? 'page' : undefined} className={clsx('nav-item mb-3', pathname.startsWith('/settings') && 'nav-item-active')}><IconSettings size={18} /> Settings</Link> : null}
+        {user.role === 'ADMIN' ? <Link href="/settings" onClick={close} aria-current={pathname.startsWith('/settings') ? 'page' : undefined} className={clsx('nav-item mb-3', pathname.startsWith('/settings') && 'nav-item-active')}><IconSettings size={18} /> Settings<Opening href="/settings" /></Link> : null}
         <div className="mx-1 mb-3 rounded-lg border border-white/10 px-3 py-3">
           <div className="flex items-center gap-2 text-[11px] font-medium text-[#dbe5df]">{mode === 'mock' ? 'Demo workspace' : dryRun ? 'CRM · dry run' : 'CRM workspace'}</div>
         </div>
