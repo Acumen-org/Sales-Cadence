@@ -68,5 +68,7 @@ export function OpeningPage() {
   if (!href || SHOWS_ITS_OWN.has(href)) return null;
   const shape = shapeOf(href);
   // Above anything a page raises (menus and sticky bars stop at z-30); the toasts (z-40 and up) stay on top.
-  return <div className="absolute inset-0 z-[35] bg-canvas"><div className="sticky top-[var(--frame-gap)]">{shape ? <LogoThenShape>{shape}</LogoThenShape> : <CadenceLoader />}</div></div>;
+  // The cover and its logo arrive as one, fading in: a page that lands a moment later is met by a soft
+  // pulse, not by a bare sheet (seen on production, 3 December 2026, on pages that open in half a second).
+  return <div className="cadence-cover-now absolute inset-0 z-[35] bg-canvas"><div className="sticky top-[var(--frame-gap)]">{shape ? <LogoThenShape>{shape}</LogoThenShape> : <CadenceLoader />}</div></div>;
 }
