@@ -143,7 +143,55 @@ describe('a saved meeting gets its Teams transcript once Microsoft allows it', (
     vi.stubGlobal('fetch', graph(['Files.Read.All', 'OnlineMeetingTranscript.Read.All'], { getAllTranscripts: { status: 403, body: { error: { message: 'Forbidden', innerError: { code: 'GraphAccessToTranscriptsDisabled' } } } } }).impl);
     const other = await prisma.meeting.create({ data: { title: 'Another', provider: 'SHAREPOINT', sourceUrl: `${SHARING}&x=2`, occurredAt: new Date('2026-08-12T17:00:00Z'), bookedById: b.users.alisa.id } });
     expect(await fetchMeetingTranscript(other.id)).toBe(false);
-    expect(await teamsTranscriptStatus()).toEqual({ fetches: false, why: 'Microsoft refused: Microsoft Graph access to transcripts is off in the Teams admin center' });
+    expect(await teamsTranscriptStatus()).toEqual({ fetches: false, why: 'Microsoft refused: Microsoft Graph access to transcripts is off in the Teams admin center. Cadence asks again every hour.' });
+
+    // Within the hour nothing more is asked, and a meeting that was not asked about is not marked as tried.
+    const working = graph(['Files.Read.All', 'OnlineMeetingTranscript.Read.All']);
+    vi.stubGlobal('fetch', working.impl);
+    const third = await prisma.meeting.create({ data: { title: 'Third', provider: 'SHAREPOINT', sourceUrl: `${SHARING}&x=3`, occurredAt: new Date('2026-08-13T17:00:00Z'), bookedById: b.users.alisa.id } });
+    expect(await fetchMeetingTranscript(third.id)).toBe(false);
+    expect(working.asked.some((a) => a.url.includes('getAllTranscripts'))).toBe(false);
+    expect((await prisma.meeting.findUniqueOrThrow({ where: { id: third.id } })).transcriptTriedAt).toBeNull();
+
+    // An hour on Cadence asks again by itself: the admin turned the switch on, which changes no permission.
+    const noted = await prisma.setting.findUniqueOrThrow({ where: { key: 'teamsTranscriptRefused' } });
+    await prisma.setting.update({ where: { key: 'teamsTranscriptRefused' }, data: { value: { ...(noted.value as object), at: new Date(Date.now() - 61 * 60_000).toISOString() } } });
+    expect(await fetchMeetingTranscript(third.id)).toBe(true);
+    expect(await teamsTranscriptStatus()).toEqual({ fetches: true });
+  });
+
+  it('a recording never asked about is asked once whatever its age, and a refusal for every transcript ends the pass', async () => {
+    await prisma.user.update({ where: { id: b.users.alisa.id }, data: { microsoftId: 'owner-1' } });
+    const now = new Date('2026-12-03T12:00:00Z');
+    const old = await prisma.meeting.create({ data: { title: 'From August', provider: 'SHAREPOINT', sourceUrl: SHARING, occurredAt: new Date('2026-08-11T17:00:00Z'), bookedById: b.users.alisa.id } });
+    const older = await prisma.meeting.create({ data: { title: 'From July', provider: 'SHAREPOINT', sourceUrl: `${SHARING}&x=2`, occurredAt: new Date('2026-07-11T17:00:00Z'), bookedById: b.users.alisa.id } });
+    const off = graph(['Files.Read.All', 'OnlineMeetingTranscript.Read.All'], { getAllTranscripts: { status: 403, body: { error: { message: 'Forbidden', innerError: { code: 'GraphAccessToTranscriptsDisabled' } } } } });
+    vi.stubGlobal('fetch', off.impl);
+    expect(await backfillTeamsTranscripts(now)).toBe(0);
+    // One ask was refused; the other meeting was not asked about and keeps its turn.
+    expect(off.asked.filter((a) => a.url.includes('getAllTranscripts')).length).toBe(1);
+    expect((await prisma.meeting.findUniqueOrThrow({ where: { id: older.id } })).transcriptTriedAt).toBeNull();
+
+    // The refused one is marked, and is asked again six hours on, old as it is: both get theirs.
+    const refusedOne = await prisma.meeting.findUniqueOrThrow({ where: { id: old.id } });
+    expect(refusedOne.transcriptRefusedAt).not.toBeNull();
+    const back = (ids: string[]) => prisma.meeting.updateMany({ where: { id: { in: ids } }, data: { transcriptTriedAt: new Date(now.getTime() - 7 * 3_600_000) } });
+    await back([old.id]);
+    await prisma.setting.deleteMany({ where: { key: 'teamsTranscriptRefused' } });
+    vi.stubGlobal('fetch', graph(['Files.Read.All', 'OnlineMeetingTranscript.Read.All']).impl);
+    expect(await backfillTeamsTranscripts(now)).toBe(2);
+    expect(await prisma.meeting.findUniqueOrThrow({ where: { id: old.id } })).toMatchObject({ transcript: VTT.trim(), transcriptRefusedAt: null });
+
+    // The same with no Teams application access policy, which is one organizer's refusal: every
+    // meeting is asked, none loses its turn, and all get theirs once the policy is there.
+    await prisma.meeting.updateMany({ data: { transcript: null, transcriptFormat: null, transcriptTriedAt: null } });
+    vi.stubGlobal('fetch', graph(['Files.Read.All', 'OnlineMeetingTranscript.Read.All'], { getAllTranscripts: { status: 403, body: { error: { message: 'No application access policy found for this app.' } } } }).impl);
+    expect(await backfillTeamsTranscripts(now)).toBe(0);
+    expect(await prisma.meeting.count({ where: { transcriptRefusedAt: { not: null } } })).toBe(2);
+    expect(await backfillTeamsTranscripts(now)).toBe(0);
+    await back([old.id, older.id]);
+    vi.stubGlobal('fetch', graph(['Files.Read.All', 'OnlineMeetingTranscript.Read.All']).impl);
+    expect(await backfillTeamsTranscripts(now)).toBe(2);
   });
 
   it('S01: a meeting whose recording belongs to a meeting of someone else gets no transcript, and the refusal is logged', async () => {

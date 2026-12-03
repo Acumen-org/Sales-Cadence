@@ -715,6 +715,8 @@ model Meeting {
   transcriptFormat String?
   /// When Cadence last asked Microsoft for this recording's Teams transcript.
   transcriptTriedAt DateTime?
+  /// Set while the last ask was refused by Microsoft: no answer about this recording, so it is asked again whatever its age.
+  transcriptRefusedAt DateTime?
   /// Which meeting this is with its prospects: the highest of their numbers, so 1 only when
   /// everyone on it is meeting us for the first time. See src/lib/meetings/numbering.ts.
   meetingNumber    Int?

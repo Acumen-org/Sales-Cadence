@@ -181,12 +181,19 @@ export async function transcriptForFile(file: RecordingFile, organizers: string[
   return lastRefusal;
 }
 
-/** May Cadence ask Microsoft for transcripts now: the permission granted, and no refusal standing. */
-async function transcriptToken(): Promise<AppToken | null> {
+/**
+ * A refusal for every transcript stops Cadence asking for this long, then one ask goes out again:
+ * the switch in the Teams admin center changes none of the app's permissions, so nothing else would
+ * tell Cadence it was turned on (3 Dec 2026).
+ */
+export const ASK_AGAIN_MS = HOUR;
+
+/** May Cadence ask Microsoft for transcripts now: the permission granted, and no fresh refusal standing. */
+async function transcriptToken(now = Date.now()): Promise<AppToken | null> {
   const c = await microsoftConfig();
   if (!c) return null;
   const token = await currentToken(c);
-  if ('error' in token || !mayReadTranscripts(token.roles) || (await standingRefusal(token.roles, REFUSED, true)) !== null) return null;
+  if ('error' in token || !mayReadTranscripts(token.roles) || (await standingRefusal(token.roles, REFUSED, true, ASK_AGAIN_MS, now)) !== null) return null;
   return token;
 }
 
@@ -218,15 +225,20 @@ export async function teamsTranscript(raw: string, teamUserIds: string[], ask: T
 
 /** The transcript for a recording already looked up (the link was read for its player too). Logged, given or refused (S01). */
 export async function transcriptForRecording(file: RecordingFile | null, teamUserIds: string[], ask: TranscriptAsk): Promise<string | null> {
-  if (!file) return null;
+  return (await askForRecording(file, teamUserIds, ask)).text;
+}
+
+/** `refused`: Microsoft would not answer, which says nothing about this recording's transcript. */
+async function askForRecording(file: RecordingFile | null, teamUserIds: string[], ask: TranscriptAsk): Promise<{ text: string | null; refused: boolean }> {
+  if (!file) return { text: null, refused: false };
   const token = await transcriptToken();
-  if (!token) return null;
+  if (!token) return { text: null, refused: false };
   const viewers = await viewersOf(ask.viewerIds);
   const answer: Answer = viewers.length ? await transcriptForFile(file, await organizerIds(teamUserIds), token.value, viewers) : { denied: 'Nobody is named to see this transcript.' };
   if (!(answer && 'denied' in answer)) await noteFor(REFUSED, answer, token.roles);
   const outcome = !answer ? 'none' : 'text' in answer ? 'given' : 'denied' in answer ? 'denied' : 'refused';
   await logAudit({ entityType: 'meeting', entityId: ask.meetingId ?? 'pasted-link', action: 'teams_transcript_fetch', actor: ask.actor, details: { outcome, viewers: ask.viewerIds, driveId: file.driveId, recordedAt: file.createdAt } });
-  return answer && 'text' in answer ? answer.text : null;
+  return { text: answer && 'text' in answer ? answer.text : null, refused: outcome === 'refused' };
 }
 
 export type TranscriptStatus = { fetches: true } | { fetches: false; why: string };
@@ -239,7 +251,10 @@ export async function teamsTranscriptStatus(): Promise<TranscriptStatus | null> 
   if ('error' in token) return { fetches: false, why: `Microsoft gave Cadence no token: ${token.error}` };
   if (!mayReadTranscripts(token.roles)) return { fetches: false, why: 'The app needs the OnlineMeetingTranscript.Read.All application permission' };
   const refused = await standingRefusal(token.roles, REFUSED);
-  return refused === null ? { fetches: true } : { fetches: false, why: `Microsoft refused: ${refused}` };
+  if (refused === null) return { fetches: true };
+  // Only a refusal for every transcript stops the asking; that one is tried again each hour.
+  const wide = (await standingRefusal(token.roles, REFUSED, true)) !== null;
+  return { fetches: false, why: `Microsoft refused: ${refused}${wide ? '. Cadence asks again every hour.' : ''}` };
 }
 
 /**
@@ -254,6 +269,8 @@ export async function teamsTranscriptStatus(): Promise<TranscriptStatus | null> 
 export async function fetchMeetingTranscript(meetingId: string, by: { id: string; name?: string | null } | null = null): Promise<boolean> {
   const meeting = await prisma.meeting.findUnique({ where: { id: meetingId }, select: { id: true, sourceUrl: true, transcript: true, transcriptFormat: true, bookedById: true, createdById: true, attendees: { where: { userId: { not: null } }, select: { userId: true } }, baserowRows: { select: { rowId: true }, take: 1 } } });
   if (!meeting || !needsPlayer(meeting.sourceUrl)) return false;
+  // Not allowed to ask is not an ask: the meeting is not marked as tried, and is asked once it is.
+  if (!(await transcriptToken())) return false;
   // A transcript with times stays. One pasted as plain text cannot follow the recording, so Teams'
   // own (which can) may take its place (3 Dec 2026); the pass is told it was looked at either way.
   if (meeting.transcript && transcriptHasTimes(meeting.transcript, meeting.transcriptFormat)) {
@@ -266,10 +283,12 @@ export async function fetchMeetingTranscript(meetingId: string, by: { id: string
   // deleted has none either, and stays with its booker.
   const imported = !by && !meeting.createdById && meeting.baserowRows.length > 0;
   const viewerIds = imported ? team : viewer ? [viewer] : [];
-  const text = await teamsTranscript(meeting.sourceUrl, team, { actor: by ? { type: 'USER', id: by.id, label: by.name ?? by.id } : { type: 'SYSTEM', label: 'Cadence' }, viewerIds, meetingId });
+  const found = await sharePointRecording(meeting.sourceUrl);
+  const { text, refused } = await askForRecording(found?.recording.file ?? null, team, { actor: by ? { type: 'USER', id: by.id, label: by.name ?? by.id } : { type: 'SYSTEM', label: 'Cadence' }, viewerIds, meetingId });
   // S16: a throttled ask was not an answer: the meeting is asked again at the next pass.
   if (!text && graphThrottled()) return false;
-  await prisma.meeting.update({ where: { id: meetingId }, data: { transcriptTriedAt: new Date() } });
+  // A refusal is no answer either: it is marked, so the recording is asked again whatever its age.
+  await prisma.meeting.update({ where: { id: meetingId }, data: { transcriptTriedAt: new Date(), transcriptRefusedAt: refused ? new Date() : null } });
   if (!text) return false;
   // In place of an untimed one only when Teams' has times; otherwise the pasted words stay.
   if (meeting.transcript && !transcriptHasTimes(text)) return false;
@@ -292,12 +311,14 @@ export async function backfillTeamsTranscripts(now = new Date()): Promise<number
       AND: [{ OR: [{ transcript: null }, { transcriptFormat: 'text' }] }],
       sourceUrl: { contains: '.sharepoint.com', mode: 'insensitive' },
       // S17: Teams finishes a transcript within hours or never: every six hours for the first two
-      // days, then once a day, and not at all after thirty.
-      occurredAt: { gte: new Date(now.getTime() - 30 * 24 * HOUR) },
+      // days, then once a day, and not again after thirty. One never asked is asked once whatever
+      // its age, so the recordings from before Microsoft allowed it get theirs too.
       OR: [
         { transcriptTriedAt: null },
         { occurredAt: { gte: new Date(now.getTime() - 2 * 24 * HOUR) }, transcriptTriedAt: { lt: new Date(now.getTime() - 6 * HOUR) } },
-        { transcriptTriedAt: { lt: new Date(now.getTime() - 24 * HOUR) } },
+        { occurredAt: { gte: new Date(now.getTime() - 30 * 24 * HOUR) }, transcriptTriedAt: { lt: new Date(now.getTime() - 24 * HOUR) } },
+        // Refused last time (a switch or a policy an admin still has to set): every six hours, at any age.
+        { transcriptRefusedAt: { not: null }, transcriptTriedAt: { lt: new Date(now.getTime() - 6 * HOUR) } },
       ],
     },
     orderBy: { occurredAt: 'desc' }, take: 25, select: { id: true },
@@ -306,6 +327,8 @@ export async function backfillTeamsTranscripts(now = new Date()): Promise<number
   for (const m of meetings) {
     // S16: Microsoft asked Cadence to slow down; the rest wait for the next pass.
     if (graphThrottled()) break;
+    // Refused for every transcript a moment ago: the rest keep their turn for the next pass.
+    if (!(await transcriptToken())) break;
     if (!(await fetchMeetingTranscript(m.id))) continue;
     found++;
     // Twenty keeps the transcript too.
