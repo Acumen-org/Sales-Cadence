@@ -37,20 +37,28 @@ export async function assignedPersonWhere(user: SessionUser): Promise<Prisma.Per
  * live subject (workWhere, as Tasks does), the figures the shared metrics module (B096), so Home,
  * Tasks and Reports agree, and every link opens /tasks on the tab that holds the item.
  */
-export async function buildHome(user: SessionUser, now = new Date()) {
+/**
+ * Lets an admin time Home's reads on the running server (/api/health/timings, 3 Dec 2026: Home took
+ * 2 s on production and 70 ms on the same data elsewhere). A page render passes none, and each read
+ * simply runs.
+ */
+export type HomeProbe = <T>(name: string, run: () => Promise<T>) => Promise<T>;
+const runDirect: HomeProbe = (_name, run) => run();
+
+export async function buildHome(user: SessionUser, now = new Date(), probe: HomeProbe = runDirect) {
   const today = todayIn(user.timezone, now);
   const week = workWeekRange(today, user.timezone);
   const mineTasks: Prisma.TaskWhereInput = { AND: [taskScopeWhere(user), { foUserId: user.id }] };
   const day = { gte: startOfLocalDay(today, user.timezone), lt: startOfLocalDay(addDays(today, 1), user.timezone) };
 
   const [mine, ownership, owned, team, needsReview] = await Promise.all([
-    myOpenTasks(mineTasks, today, user, day),
-    myOwnershipCounts(user),
+    probe('my open tasks', () => myOpenTasks(mineTasks, today, user, day)),
+    probe('my ownership counts', () => myOwnershipCounts(user)),
     // D2: "My people" also counts the live cold contacts this user owns, so a rep who only does cold
     // outreach does not read 0; "My accounts" stays CRM-only (a cold contact has no account).
-    coldOwned(user.id),
-    teamThisWeek(user, today, week, now),
-    isAdmin(user) ? prisma.activityEvent.count({ where: { needsReview: true } }) : Promise.resolve(0),
+    probe('my cold contacts', () => coldOwned(user.id)),
+    probe('the team this week', () => teamThisWeek(user, today, week, now, probe)),
+    probe('events to review', () => isAdmin(user) ? prisma.activityEvent.count({ where: { needsReview: true } }) : Promise.resolve(0)),
   ]);
   // Steps finished today, counted the way the Tasks tabs count them: one person's step is one,
   // however many actions it held, and only once nothing in it is still open. Created tasks too.
@@ -244,7 +252,7 @@ export const teamRowActive = (r: TeamRow) => weekTotal(r) + r.replies + r.meetin
  * Replies, meetings and calls come from the shared metrics module, defined once, as Reports counts
  * them (B096). Forms waiting are the backlog now, whatever the week (N046).
  */
-async function teamThisWeek(user: SessionUser, today: LocalDate, week: { from: LocalDate; to: LocalDate; fromInstant: Date; toInstant: Date }, now: Date): Promise<TeamRow[]> {
+async function teamThisWeek(user: SessionUser, today: LocalDate, week: { from: LocalDate; to: LocalDate; fromInstant: Date; toInstant: Date }, now: Date, probe: HomeProbe = runDirect): Promise<TeamRow[]> {
   const leads = canSeeAllPods(user) || isPodLeader(user);
   const pods = visiblePodIds(user);
   const users = leads
@@ -263,16 +271,16 @@ async function teamThisWeek(user: SessionUser, today: LocalDate, week: { from: L
 
   const [taskRows, podRows, replies, meetings, dials, waiting, planned, created] = await Promise.all([
     // What is open now and what was finished this week, in one read.
-    prisma.task.findMany({ where: { AND: [taskScope, { foUserId: { in: ids } }, { OR: [{ AND: [WORKABLE, { state: 'PENDING' }] }, { state: 'DONE', completedAt: inWeek }] }] }, select: { foUserId: true, state: true, dueDate: true, snoozedTo: true, enrollmentId: true, stepId: true } }),
-    prisma.$queryRaw<Array<{ userId: string; name: string; archived: boolean }>>`SELECT up."userId", p."name", p."archived" FROM "UserPod" up JOIN "Pod" p ON p."id" = up."podId" WHERE up."userId" = ANY(${ids}) ORDER BY p."name"`,
+    probe('team: tasks', () => prisma.task.findMany({ where: { AND: [taskScope, { foUserId: { in: ids } }, { OR: [{ AND: [WORKABLE, { state: 'PENDING' }] }, { state: 'DONE', completedAt: inWeek }] }] }, select: { foUserId: true, state: true, dueDate: true, snoozedTo: true, enrollmentId: true, stepId: true } })),
+    probe('team: pods', () => prisma.$queryRaw<Array<{ userId: string; name: string; archived: boolean }>>`SELECT up."userId", p."name", p."archived" FROM "UserPod" up JOIN "Pod" p ON p."id" = up."podId" WHERE up."userId" = ANY(${ids}) ORDER BY p."name"`),
     // What came back and what was booked, held and dialled, as Reports counts them (B096, 8.14).
-    repliesByRep(ids, 'all', period),
-    meetingsByRep(ids, 'all', period, now),
-    dialsByRep(ids, 'all', period),
-    formsWaiting(),
+    probe('team: replies', () => repliesByRep(ids, 'all', period)),
+    probe('team: meetings', () => meetingsByRep(ids, 'all', period, now)),
+    probe('team: calls', () => dialsByRep(ids, 'all', period)),
+    probe('team: forms waiting', () => formsWaiting()),
     // Campaign calendars: every step dated this week, open yet or not.
-    prisma.enrollment.findMany({ where: { AND: [enrollmentScope, { foUserId: { in: ids }, status: 'ACTIVE', scheduleDates: { isEmpty: false } }] }, select: { id: true, foUserId: true, currentStep: true, scheduleDates: true } }),
-    prisma.nextAction.findMany({ where: { AND: [workWhere('all'), { foUserId: { in: ids }, OR: [{ state: 'OPEN', dueDate: { lte: week.to } }, { lastDoneAt: inWeek }] }] }, select: { id: true, foUserId: true, dueDate: true, state: true, lastDoneAt: true } }),
+    probe('team: campaign calendars', () => prisma.enrollment.findMany({ where: { AND: [enrollmentScope, { foUserId: { in: ids }, status: 'ACTIVE', scheduleDates: { isEmpty: false } }] }, select: { id: true, foUserId: true, currentStep: true, scheduleDates: true } })),
+    probe('team: created tasks', () => prisma.nextAction.findMany({ where: { AND: [workWhere('all'), { foUserId: { in: ids }, OR: [{ state: 'OPEN', dueDate: { lte: week.to } }, { lastDoneAt: inWeek }] }] }, select: { id: true, foUserId: true, dueDate: true, state: true, lastDoneAt: true } })),
   ]);
   const pending = taskRows.filter((t) => t.state === 'PENDING');
   const doneRows = taskRows.filter((t) => t.state === 'DONE');
