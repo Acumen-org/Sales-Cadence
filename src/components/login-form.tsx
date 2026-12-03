@@ -10,7 +10,7 @@ export function LoginForm({ next, admin = false }: { next?: string; admin?: bool
   return (
     <form action={action} className="space-y-4">
       {/* Signing in: the logo over the whole page until Cadence opens, or the form comes back with what was wrong. */}
-      {pending ? createPortal(<div className="fixed inset-0 z-50 grid place-items-center bg-canvas"><CadenceLoader label="Signing in" /></div>, document.body) : null}
+      {pending ? createPortal(<div className="cadence-cover fixed inset-0 z-50 grid place-items-center bg-canvas"><CadenceLoader label="Signing in" /></div>, document.body) : null}
       {next ? <input type="hidden" name="next" value={next} /> : null}
       <div className="space-y-1">
         <label htmlFor="email">Email</label>

@@ -27,11 +27,20 @@ export function CadenceLoader({ label = 'Loading workspace…', className }: { /
  * The logo first, then the page's own shape if the wait goes on: the logo says "this is Cadence",
  * the shape says "this is nearly here". The hand-over is timed in CSS from the moment this is drawn.
  */
-export function LogoThenShape({ children }: { children: ReactNode }) {
+export function LogoThenShape({ children, fullLoadOnly }: { children: ReactNode; /** The logo comes first only until the app is up in this tab; after that the shape is drawn at once. */ fullLoadOnly?: boolean }) {
   return (
-    <div className="logo-then">
+    <div className={clsx('logo-then', fullLoadOnly && 'logo-then-full-load')}>
       <div className="logo-then-logo"><CadenceLoader label={null} /></div>
       <div className="logo-then-shape">{children}</div>
     </div>
   );
+}
+
+/**
+ * The app is up in this tab: called from an effect once the first page has woken. From then on a
+ * `fullLoadOnly` wait draws its shape at once. A mark on the document, not state, so the server's
+ * page and the browser's first pass always draw the same thing.
+ */
+export function markAppUp() {
+  document.documentElement.dataset.up = '1';
 }

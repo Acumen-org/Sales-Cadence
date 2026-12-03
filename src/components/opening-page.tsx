@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useSyncExternalStore } from 'react';
-import { CadenceLoader, LogoThenShape } from './cadence-loader';
+import { CadenceLoader, LogoThenShape, markAppUp } from './cadence-loader';
 import { ListSkeleton, MeetingsSkeleton, ReportsSkeleton, SettingsSkeleton, TasksSkeleton } from './skeletons';
 
 /*
@@ -64,6 +64,7 @@ function shapeOf(href: string) {
  */
 export function OpeningPage() {
   const href = useSyncExternalStore(subscribe, () => opening, () => null);
+  useEffect(markAppUp, []);
   if (!href || SHOWS_ITS_OWN.has(href)) return null;
   const shape = shapeOf(href);
   // Above anything a page raises (menus and sticky bars stop at z-30); the toasts (z-40 and up) stay on top.

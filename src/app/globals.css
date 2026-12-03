@@ -491,6 +491,8 @@
 
 /* ---------- the wait: Cadence's mark draws itself (cadence-loader.tsx) ---------- */
 .cadence-loader { display: flex; min-height: min(56vh, 30rem); flex-direction: column; align-items: center; justify-content: center; gap: 14px; opacity: 0; animation: cadence-in 0.18s ease 0.12s forwards; }
+/* A whole-page cover (signing in) arrives with its logo, so a quick answer never flashes a bare page. */
+.cadence-cover { opacity: 0; animation: cadence-in 0.18s ease 0.12s forwards; }
 .cadence-loader-mark { display: grid; height: 64px; width: 64px; place-items: center; border-radius: 20px; background: #d5e9ad; color: #102b26; }
 .cadence-loader-mark path { stroke-dasharray: 64; stroke-dashoffset: 64; animation: cadence-draw 1.5s cubic-bezier(0.6, 0, 0.3, 1) infinite; }
 .cadence-loader-mark circle { transform-box: fill-box; transform-origin: center; animation: cadence-beat 1.5s ease-in-out infinite; }
@@ -501,6 +503,9 @@
 .logo-then { position: relative; }
 .logo-then-logo { position: absolute; inset: 0 0 auto 0; animation: cadence-out 0.25s ease 0.7s forwards; }
 .logo-then-shape { opacity: 0; animation: cadence-in 0.25s ease 0.7s forwards; }
+/* Once the app is up in this tab, a page landing after a click draws its shape at once (page-frame.tsx). */
+html[data-up] .logo-then-full-load > .logo-then-logo { display: none; }
+html[data-up] .logo-then-full-load > .logo-then-shape { opacity: 1; animation: none; }
 @keyframes cadence-in { to { opacity: 1; } }
 @keyframes cadence-out { to { opacity: 0; visibility: hidden; } }
 @keyframes cadence-draw { 0% { stroke-dashoffset: 64; } 55%, 80% { stroke-dashoffset: 0; } 100% { stroke-dashoffset: -64; } }
