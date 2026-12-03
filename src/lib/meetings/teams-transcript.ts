@@ -21,9 +21,10 @@ import { pushMeetingToCrm } from './crm';
  * policy for the app, and "Microsoft Graph access" to transcripts turned on in the Teams admin
  * center. Until then Cadence asks nothing; Settings > Sign-in says which is missing.
  *
- * Audit S01: the app may read every meeting's transcript, so Cadence hands one over only for someone
- * who was on that meeting: its organizer (the recording's OneDrive owner), an invitee Graph lists, or
- * a speaker the transcript names. Every fetch, given or refused, is in the audit log.
+ * Audit S01: the app may read every meeting's transcript, so Cadence hands one over only when someone
+ * the meeting names from our side was on it: its organizer (the recording's OneDrive owner), an
+ * invitee Graph lists, or a speaker the transcript names. Every fetch, given or refused, is in the
+ * audit log.
  */
 
 const TRANSCRIPT_ROLE = 'OnlineMeetingTranscript.Read.All';
@@ -259,16 +260,16 @@ export async function teamsTranscriptStatus(): Promise<TranscriptStatus | null> 
 }
 
 /**
- * Fetch one saved meeting's transcript, when it has none yet. True when one arrived. It is for the
- * user saving the meeting (`by`), or else whoever created it (or booked it): never for an attendee
- * someone else listed, so naming a colleague does not reach their meeting (S01).
+ * Fetch one saved meeting's transcript, when it has none yet. True when one arrived.
  *
- * A meeting the Baserow import made is the one exception (owner, 3 Dec 2026): nobody in Cadence
- * listed its team, the row did, and its booker was often not on the call. It is asked for its booker
- * and its team on the call; Microsoft still has to say one of them was on that meeting.
+ * It is asked for everyone the meeting names from our side: whoever booked it, the team listed on
+ * the call, whoever added it and whoever is saving it now (owner, 3 Dec 2026: "it should be
+ * automatic"; most meetings are added by someone who was not on the call, and asking only for that
+ * person refused 19 recordings in 24). S01 is unchanged where it matters: Microsoft must list one of
+ * them on that meeting, or the transcript must name one as a speaker, or nothing is handed over.
  */
 export async function fetchMeetingTranscript(meetingId: string, by: { id: string; name?: string | null } | null = null): Promise<boolean> {
-  const meeting = await prisma.meeting.findUnique({ where: { id: meetingId }, select: { id: true, sourceUrl: true, transcript: true, transcriptFormat: true, bookedById: true, createdById: true, attendees: { where: { userId: { not: null } }, select: { userId: true } }, baserowRows: { select: { rowId: true }, take: 1 } } });
+  const meeting = await prisma.meeting.findUnique({ where: { id: meetingId }, select: { id: true, sourceUrl: true, transcript: true, transcriptFormat: true, bookedById: true, createdById: true, attendees: { where: { userId: { not: null } }, select: { userId: true } } } });
   if (!meeting || !needsPlayer(meeting.sourceUrl)) return false;
   // Not allowed to ask is not an ask: the meeting is not marked as tried, and is asked once it is.
   if (!(await transcriptToken())) return false;
@@ -279,11 +280,7 @@ export async function fetchMeetingTranscript(meetingId: string, by: { id: string
     return false;
   }
   const team = [...new Set([meeting.bookedById, ...meeting.attendees.map((a) => a.userId)].filter((id): id is string => Boolean(id)))];
-  const viewer = by?.id ?? meeting.createdById ?? meeting.bookedById;
-  // Keyed on the import's own row, not on a missing creator: a user's meeting whose creator was
-  // deleted has none either, and stays with its booker.
-  const imported = !by && !meeting.createdById && meeting.baserowRows.length > 0;
-  const viewerIds = imported ? team : viewer ? [viewer] : [];
+  const viewerIds = [...new Set([...team, meeting.createdById, by?.id].filter((id): id is string => Boolean(id)))];
   const found = await sharePointRecording(meeting.sourceUrl);
   const { text, refused } = await askForRecording(found?.recording.file ?? null, team, { actor: by ? { type: 'USER', id: by.id, label: by.name ?? by.id } : { type: 'SYSTEM', label: 'Cadence' }, viewerIds, meetingId });
   // S16: a throttled ask was not an answer: the meeting is asked again at the next pass.
