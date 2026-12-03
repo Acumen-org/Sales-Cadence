@@ -57,5 +57,5 @@ export function OpeningPage() {
   const shape = href ? shapeOf(href) : null;
   if (!shape) return null;
   // Above anything a page raises (menus and sticky bars stop at z-30); the toasts (z-40 and up) stay on top.
-  return <div className="absolute inset-0 z-[35] bg-canvas"><div className="sticky top-0">{shape}</div></div>;
+  return <div className="absolute inset-0 z-[35] bg-canvas"><div className="sticky top-[var(--frame-gap)]">{shape}</div></div>;
 }

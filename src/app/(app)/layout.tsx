@@ -55,10 +55,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   notePageTime('layout', { user: signedIn - started, reads: performance.now() - signedIn });
 
   return (
-    <FilterNavigationProvider><div className="flex min-h-screen bg-canvas">
+    <FilterNavigationProvider><div className="app-frame">
       <a href="#main-content" className="skip-link">Skip to content</a>
       <Sidebar user={user} mode={e.TWENTY_MODE} dryRun={e.CADENCE_DRY_RUN} todayCount={due.today} overdueCount={due.overdue} ticketsCount={ticketsCount} approvalsCount={approvalsCount} />
-      <main id="main-content" tabIndex={-1} className="flex min-w-0 flex-1 flex-col outline-none">
+      <main id="main-content" tabIndex={-1} className="app-sheet">
         <LiveRefresh />
         <EmailTimezone saved={user.emailTimezone ?? null} />
         <TopBar role={user.role} unread={unread} needsReview={needsReview} timezone={workspaceTimezone()} />

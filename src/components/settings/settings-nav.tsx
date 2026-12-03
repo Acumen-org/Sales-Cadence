@@ -10,7 +10,7 @@ export type SettingsGroup = { label: string; items: { key: string; label: string
  */
 export function SettingsNav({ groups, current }: { groups: SettingsGroup[]; current: string }) {
   return (
-    <nav aria-label="Settings" className="surface p-3 lg:sticky lg:top-4">
+    <nav aria-label="Settings" className="surface p-3 lg:sticky lg:top-6">
       <div className="grid grid-cols-2 gap-x-4 gap-y-4 sm:grid-cols-4 lg:block lg:space-y-5">
         {groups.map((group) => (
           <div key={group.label}>

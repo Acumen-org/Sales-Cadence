@@ -62,7 +62,7 @@ export function Flash({ message, tone = 'ok' }: { message: string; tone?: FlashT
   const error = tone === 'error';
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-6 z-40 flex justify-center px-4">
-      <div role={error ? 'alert' : 'status'} aria-live={error ? 'assertive' : 'polite'} className={clsx('pointer-events-auto flex max-w-[min(92vw,40rem)] items-start gap-2.5 rounded-lg border border-line bg-white py-2 pl-3 pr-2 shadow-pop')}>
+      <div role={error ? 'alert' : 'status'} aria-live={error ? 'assertive' : 'polite'} className={clsx('pointer-events-auto flex max-w-[min(92vw,40rem)] items-start gap-2.5 rounded-2xl border border-line bg-white py-2.5 pl-4 pr-2.5 shadow-pop')}>
         <span className={clsx('mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center', error ? 'text-red-600' : 'text-brand-700')}>
           {error ? <IconAlert size={14} /> : <IconCheck size={14} />}
         </span>

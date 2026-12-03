@@ -298,7 +298,8 @@ export function EmptyState({ title, hint, action, icon }: { title: string; hint?
 /** Underline tabs. `inset` adds the page gutter; inside a surface pass inset={false}. */
 export function Tabs({ tabs, current, inset = true, scroll }: { tabs: { key: string; label: ReactNode; href: string; count?: number }[]; current: string; inset?: boolean; /** false keeps the page where it is, for tabs low on a long page. */ scroll?: boolean }) {
   return (
-    <div className={clsx('flex gap-3 overflow-x-auto border-b border-line scroll-thin sm:gap-5', inset ? 'px-4 sm:px-6' : 'px-3 sm:px-5')}>
+    <div className={clsx('overflow-x-auto pb-3 pt-1 scroll-thin', inset ? 'px-4 sm:px-6' : 'px-3 sm:px-5')}>
+     <div className="inline-flex gap-1 rounded-[14px] bg-[#eceeea] p-1">
       {tabs.map((t) => {
         const active = t.key === current;
         return (
@@ -308,8 +309,8 @@ export function Tabs({ tabs, current, inset = true, scroll }: { tabs: { key: str
             scroll={scroll}
             aria-current={active ? 'page' : undefined}
             className={clsx(
-              'flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 py-3 text-[13px] font-medium transition-colors',
-              active ? 'border-brand-600 text-ink-900' : 'border-transparent text-ink-500 hover:text-ink-700',
+              'flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[10px] px-3.5 py-2 text-[13px] font-medium transition-colors',
+              active ? 'bg-white text-ink-900 shadow-[0_1px_2px_rgba(25,43,41,0.12)]' : 'text-ink-600 hover:text-ink-900',
             )}
           >
             {t.label}
@@ -319,6 +320,7 @@ export function Tabs({ tabs, current, inset = true, scroll }: { tabs: { key: str
           </Link>
         );
       })}
+     </div>
     </div>
   );
 }
@@ -326,7 +328,7 @@ export function Tabs({ tabs, current, inset = true, scroll }: { tabs: { key: str
 export function Stat({ label, value, hint, tone, icon }: { label: string; value: ReactNode; hint?: ReactNode; tone?: 'default' | 'warn' | 'good'; icon?: ReactNode }) {
   return (
     <div className="surface flex items-start gap-3 px-5 py-5">
-      {icon ? <span className="mt-0.5 flex h-9 w-9 items-center justify-center rounded-[10px] bg-brand-50 text-brand-600">{icon}</span> : null}
+      {icon ? <span className="mt-0.5 flex h-10 w-10 items-center justify-center rounded-full bg-[#eef0ec] text-ink-700">{icon}</span> : null}
       <div className="min-w-0">
         <div className="text-[11px] font-medium text-ink-500">{label}</div>
         {/* A colour is a signal, so zero never gets one: a green 0 replies reads as a good result. */}
@@ -342,8 +344,8 @@ export function Stat({ label, value, hint, tone, icon }: { label: string; value:
  * 2 Dec 2026): the rule is red for an error, dark for a warning, and the line colour otherwise.
  */
 export function Notice({ tone = 'info', children }: { tone?: 'info' | 'warn' | 'error' | 'success'; children: ReactNode }) {
-  const rule = { info: 'border-l-ink-300', warn: 'border-l-ink-900', error: 'border-l-red-600', success: 'border-l-brand-600' }[tone];
-  return <div className={clsx('rounded-md border border-l-[3px] border-line bg-white px-3.5 py-2.5 text-[13px] text-ink-800', rule)}>{children}</div>;
+  const mark = { info: 'border border-ink-300 text-ink-600', warn: 'bg-ink-900 text-white', error: 'bg-red-600 text-white', success: 'border border-brand-500 text-brand-700' }[tone];
+  return <div className="flex items-start gap-3 rounded-2xl border border-line bg-white px-4 py-3 text-[13px] text-ink-800"><span aria-hidden className={clsx('mt-px flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold leading-none', mark)}>{tone === 'warn' || tone === 'error' ? '!' : 'i'}</span><div className="min-w-0 flex-1">{children}</div></div>;
 }
 
 const FORM_CONTROLS = new Set(['input', 'select', 'textarea']);

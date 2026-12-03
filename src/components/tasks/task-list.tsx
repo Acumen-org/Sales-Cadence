@@ -124,7 +124,7 @@ export function TaskList({ rows, selectedId, today, showFo, hrefTemplate, dispos
     <div>
       {confirmDialog}
       {bulkEnabled ? (
-        <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 border-b border-line bg-white/95 px-3 py-2 text-[12px] backdrop-blur">
+        <div className="sticky top-[var(--frame-gap)] z-10 flex flex-wrap items-center gap-2 border-b border-line bg-white/95 px-3 py-2 text-[12px] backdrop-blur">
           <label className="inline-flex items-center gap-2 font-normal text-ink-500">
             <input type="checkbox" checked={allSelected} onChange={toggleAll} disabled={!pendingRows.length} />
             {selected.size ? `${selected.size} selected` : pendingRows.length > 200 ? 'Select first 200' : 'Select all'}

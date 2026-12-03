@@ -35,11 +35,16 @@ const config: Config = {
         line: '#e3e8e2',
       },
       borderRadius: {
-        xl: '12px',
-        '2xl': '16px',
+        sm: '6px',
+        DEFAULT: '8px',
+        md: '10px',
+        lg: '12px',
+        xl: '16px',
+        '2xl': '22px',
+        '3xl': '28px',
       },
       boxShadow: {
-        surface: '0 2px 3px -2px rgba(25, 43, 41, 0.06)',
+        surface: '0 1px 2px rgba(25, 43, 41, 0.04), 0 10px 28px -20px rgba(25, 43, 41, 0.16)',
         pop: '0 20px 60px -12px rgba(25, 43, 41, 0.22)',
       },
       fontFamily: {

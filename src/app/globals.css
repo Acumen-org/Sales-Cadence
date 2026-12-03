@@ -43,16 +43,16 @@
   input:not([type='checkbox']):not([type='radio']):not([type='file']),
   select,
   textarea {
-    @apply w-full rounded-[10px] border border-line bg-white px-3 py-2 text-[13.5px] text-ink-900 shadow-none outline-none transition placeholder:text-ink-400;
+    @apply w-full rounded-lg border border-transparent bg-[#eef0ec] px-3.5 py-2 text-[13.5px] text-ink-900 shadow-none outline-none transition placeholder:text-ink-400;
   }
   input:not([type='checkbox']):not([type='radio']):not([type='file']),
   select {
-    height: 38px;
+    height: 40px;
   }
   input:not([type='checkbox']):not([type='radio']):not([type='file']):focus,
   select:focus,
   textarea:focus {
-    @apply border-brand-400 ring-4 ring-brand-100/70;
+    @apply border-brand-400 bg-white ring-4 ring-brand-100/70;
   }
   input:not([type='checkbox']):not([type='radio']):not([type='file']):disabled,
   select:disabled,
@@ -69,13 +69,13 @@
     @apply h-4 w-4 shrink-0 cursor-pointer border-ink-300 text-brand-600 accent-brand-600 focus:ring-2 focus:ring-brand-100;
   }
   input[type='checkbox'] {
-    @apply rounded-[4px];
+    @apply rounded-[6px];
   }
   label {
     @apply text-[12px] font-medium text-ink-500;
   }
   kbd {
-    @apply rounded border border-line bg-canvas px-1 py-px font-sans text-[10px] font-medium text-ink-500;
+    @apply rounded-md border border-line bg-canvas px-1.5 py-px font-sans text-[10px] font-medium text-ink-500;
   }
   a {
     @apply transition-colors;
@@ -92,16 +92,16 @@
   /* ---------- buttons ---------- */
   .btn {
     @apply inline-flex select-none items-center justify-center gap-2 whitespace-nowrap rounded-lg border px-3.5 text-[13px] font-medium leading-none transition disabled:cursor-not-allowed disabled:opacity-50;
-    min-height: 2.4rem;
+    min-height: 2.5rem;
     padding-top: 0.5rem;
     padding-bottom: 0.5rem;
   }
   .btn-primary {
-    @apply btn border-brand-600 bg-brand-600 text-white hover:border-brand-700 hover:bg-brand-700 focus-visible:ring-4 focus-visible:ring-brand-100;
-    box-shadow: 0 1px 2px #102b261a, inset 0 1px 0 #ffffff1a;
+    @apply btn border-brand-900 bg-brand-900 text-white hover:border-brand-950 hover:bg-brand-950 focus-visible:ring-4 focus-visible:ring-brand-100;
+    box-shadow: 0 1px 2px #102b2633, 0 8px 18px -10px #102b2680, inset 0 1px 0 #ffffff1f;
   }
   .btn-secondary {
-    @apply btn border-line bg-white text-ink-700 hover:border-ink-300 hover:bg-canvas focus-visible:ring-4 focus-visible:ring-brand-100;
+    @apply btn border-transparent bg-[#eef0ec] text-ink-800 hover:bg-[#e4e8e2] focus-visible:ring-4 focus-visible:ring-brand-100;
   }
   .btn-soft {
     @apply btn border-transparent bg-brand-50 text-brand-700 hover:bg-brand-100;
@@ -124,10 +124,10 @@
   }
   /* Square icon button, as in the top bar and table toolbars. */
   .btn-icon {
-    @apply inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border border-line bg-white text-ink-600 transition hover:border-ink-300 hover:text-ink-900;
+    @apply inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-line bg-white text-ink-600 transition hover:border-ink-300 hover:text-ink-900;
   }
   .btn-icon-ghost {
-    @apply inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border border-transparent text-ink-600 transition hover:bg-brand-50 hover:text-brand-700;
+    @apply inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-transparent text-ink-600 transition hover:bg-brand-50 hover:text-brand-700;
   }
   .btn-icon-primary {
     @apply inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-600 text-white transition hover:bg-brand-700;
@@ -135,7 +135,7 @@
 
   /* ---------- surfaces ---------- */
   .surface {
-    @apply rounded-xl border border-line bg-white shadow-surface;
+    @apply rounded-[22px] border border-transparent bg-white shadow-surface;
   }
   .card {
     @apply surface;
@@ -149,15 +149,15 @@
     background-position: 7px 7px;
   }
   .card-head {
-    @apply flex min-h-[57px] flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-2.5;
+    @apply flex min-h-[60px] flex-wrap items-center justify-between gap-3 border-b border-line/70 px-5 py-3 xl:px-6;
   }
   .card-title {
-    @apply text-[14px] font-semibold text-ink-900;
+    @apply text-[15px] font-semibold tracking-[-0.015em] text-ink-900;
   }
 
   /* ---------- chips, badges, dots ---------- */
   .chip {
-    @apply inline-flex items-center gap-1.5 rounded-lg border border-line bg-white px-3 py-1.5 text-[12px] font-medium text-ink-700;
+    @apply inline-flex items-center gap-1.5 rounded-lg border border-transparent bg-[#eef0ec] px-3 py-1.5 text-[12px] font-medium text-ink-700;
   }
   .chip-muted {
     @apply inline-flex items-center gap-1.5 rounded-lg bg-transparent py-2 px-3 text-[12px] font-medium text-ink-500 transition hover:bg-canvas hover:text-ink-900;
@@ -176,10 +176,10 @@
     @apply w-full border-collapse text-left text-[13px] leading-relaxed;
   }
   .table th {
-    @apply whitespace-nowrap border-y border-line bg-[#f8faf9] px-5 py-3 text-[11.5px] font-medium tracking-[0.01em] text-ink-600;
+    @apply whitespace-nowrap border-b border-line/70 bg-transparent px-5 pb-3 pt-4 text-[12px] xl:px-6 font-medium text-ink-500;
   }
   .table td {
-    @apply border-b border-line/70 px-5 py-3.5 align-middle text-ink-800;
+    @apply border-b border-line/50 px-5 py-4 align-middle text-ink-800 xl:px-6;
   }
   .table tbody tr {
     @apply transition-colors hover:bg-[#f5f9f7] focus-within:bg-[#f5f9f7];
@@ -224,20 +224,49 @@
 
   /* ---------- sidebar ---------- */
   .nav-item {
-    @apply relative flex min-h-10 items-center gap-3 rounded-lg px-3 py-2.5 text-[13px] font-medium text-[#b6c5bf] transition hover:bg-white/[0.06] hover:text-white;
+    @apply relative flex min-h-[44px] items-center gap-3 rounded-[14px] px-3.5 py-2.5 text-[14px] font-medium text-[#b6c5bf] transition hover:bg-white/[0.06] hover:text-white;
   }
   .nav-item-active {
-    @apply bg-[#d5e9ad]/[0.10] text-[#dfefc1];
+    @apply bg-[#d5e9ad] text-[#14302a];
   }
   .nav-item:focus-visible { outline-color: #d5e9ad; }
   .sidebar-shell {
-    @apply flex h-dvh w-[232px] shrink-0 flex-col bg-[#192c28] text-white;
+    @apply flex h-full shrink-0 flex-col text-white;
+    width: 244px;
+    background: radial-gradient(340px 520px at 0% 0%, #24423a 0%, transparent 70%);
   }
   .workspace-topbar {
-    @apply flex h-16 items-center gap-3 border-b border-line bg-white/90 px-5 sm:px-8;
+    @apply flex h-[68px] items-center gap-3 bg-transparent px-5 sm:h-[92px] sm:px-9;
   }
   .page-content > div {
-    @apply px-4 sm:px-8;
+    @apply px-4 sm:px-9;
+  }
+  /*
+   * The frame and the sheet (owner, 3 Dec 2026). Cadence sits in an evergreen frame and the page is
+   * one rounded sheet inside it. The window still does the scrolling, so Back returns to your place
+   * and a phone's address bar still tucks away; the frame's inner edge is drawn over the sheet by a
+   * fixed piece, which is why the corners stay round wherever the page is scrolled to.
+   */
+  .app-frame {
+    @apply flex min-h-screen bg-canvas lg:bg-[#172822];
+  }
+  .app-sheet {
+    @apply flex min-w-0 flex-1 flex-col bg-canvas outline-none lg:my-2.5 lg:mr-2.5 lg:rounded-[28px];
+  }
+  @media (min-width: 1024px) {
+    .app-frame::after {
+      content: '';
+      position: fixed;
+      inset: var(--frame-gap) var(--frame-gap) var(--frame-gap) var(--frame-side);
+      z-index: 38;
+      border-radius: 28px;
+      box-shadow: 0 0 0 30px #172822;
+      clip-path: inset(calc(var(--frame-gap) * -1) calc(var(--frame-gap) * -1) calc(var(--frame-gap) * -1) 0);
+      pointer-events: none;
+    }
+  }
+  .nav-item-active [class*='text-[#d'] {
+    color: #14302a;
   }
   .eyebrow {
     @apply text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-500;
@@ -264,7 +293,7 @@
     margin: 12vh auto auto;
     padding: 0;
     overflow: auto;
-    @apply rounded-2xl border border-line bg-white text-ink-900 shadow-pop;
+    @apply rounded-[24px] border border-line bg-white text-ink-900 shadow-pop;
   }
   .cadence-modal::backdrop {
     background: #14292366;
@@ -276,10 +305,10 @@
     height: 100dvh;
     margin: 0;
     border: 0;
-    border-radius: 0;
+    border-radius: 0 24px 24px 0;
     background: #192c28;
   }
-  .nav-drawer .sidebar-shell { width: 280px; }
+  .nav-drawer .sidebar-shell { width: 280px; height: 100dvh; }
   .skip-link {
     @apply fixed left-4 top-3 z-[100] -translate-y-24 rounded-lg bg-white px-4 py-3 text-sm font-semibold text-brand-800 shadow-pop focus:translate-y-0;
   }
@@ -438,4 +467,11 @@
   .bar-grow { animation: none; }
   .bar-lean { display: none; }
   .champions::after { display: none; }
+}
+
+:root { --frame-gap: 0px; --frame-side: 244px; }
+@media (min-width: 1024px) {
+  :root { --frame-gap: 10px; }
+  /* Behind the frame, so a bounce at either end of the page and the scrollbar's track match it. */
+  html:has(.app-frame) { background: #172822; scrollbar-color: #4a635c #172822; }
 }
