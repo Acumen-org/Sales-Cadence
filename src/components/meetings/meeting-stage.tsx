@@ -93,7 +93,10 @@ export function MeetingStage(p: Props) {
     return rows.filter(({ c }) => c.text.toLowerCase().includes(needle) || (c.speaker ?? '').toLowerCase().includes(needle));
   }, [cues, q]);
 
-  const canSeek = Boolean(p.mediaUrl) && !mediaFailed;
+  // A transcript pasted as plain text carries no times: it can be read and searched, but it cannot
+  // follow the recording (every line would "start" at zero, and the last one would light up).
+  const timed = useMemo(() => cues.some((c) => c.start > 0 || c.end !== null), [cues]);
+  const canSeek = Boolean(p.mediaUrl) && !mediaFailed && timed;
 
   const seek = (seconds: number) => {
     const v = videoRef.current;
@@ -129,7 +132,7 @@ export function MeetingStage(p: Props) {
             className="aspect-video w-full bg-black"
             onTimeUpdate={(e) => {
               const t = e.currentTarget.currentTime;
-              const i = activeCueIndex(cues, t);
+              const i = timed ? activeCueIndex(cues, t) : null;
               if (i !== active) setActive(i);
             }}
           />
@@ -201,7 +204,9 @@ export function MeetingStage(p: Props) {
                 })}
                 {filtered.length === 0 ? <li className="px-4 py-6 text-center text-[13px] text-ink-400">Nothing matches “{q}”.</li> : null}
               </ol>
-              {!canSeek && cues.some((c) => c.start > 0) ? (
+              {!timed ? (
+                <p className="border-t border-line px-4 py-2 text-[11.5px] text-ink-600">This transcript has no times, so it cannot follow the recording. One fetched from Teams, or pasted from the meeting's .vtt file, does.</p>
+              ) : !canSeek ? (
                 <p className="border-t border-line px-4 py-2 text-[11.5px] text-ink-600">Timestamps are for reference. Seeking needs a recording that plays here.</p>
               ) : null}
             </div>
