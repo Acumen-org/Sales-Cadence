@@ -3,6 +3,7 @@ import { barColour } from '@/lib/bar-colour';
 import { formatLocalDate } from '@/lib/dates';
 import { weekTotal, type TeamRow } from '@/lib/home-query';
 import { Avatar, Surface } from '@/components/ui';
+import { InfoTip } from '@/components/info-tip';
 
 /**
  * The board's fixed columns, in pixels, after the FO (B185). At 1280px, with the 232px sidebar and
@@ -83,7 +84,7 @@ export function TeamBoard({ rows, week, title, now = new Date() }: { rows: TeamR
             <th className={head}>Replies</th>
             <th className={head} title="Meetings held this week; those booked are under the figure">Meetings</th>
             <th className={head} title="Calls made this week">Calls</th>
-            <th className={`${head} pr-5`} title="Post-call forms waiting now, whatever the week">Forms waiting</th>
+            <th className={`${head} pr-5`}><span className="inline-flex items-center">Forms waiting<InfoTip title="Forms waiting">Calls that have ended but still need their short form, as of now. Nobody can place another call until their own form is filled in.</InfoTip></span></th>
           </tr>
         </thead>
         <tbody>

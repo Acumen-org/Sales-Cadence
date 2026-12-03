@@ -55,6 +55,13 @@ const EMPTY_TITLES: Record<TaskTab, string> = {
   upcoming: 'Nothing scheduled yet',
   done: 'Nothing finished in the last 30 days',
 };
+/** What an empty tab is for, in a line: an empty page is where a new person learns what goes there. */
+const EMPTY_HINTS: Record<TaskTab, string> = {
+  today: 'A step shows here on the day it is due.',
+  overdue: 'A step moves here when its day has passed and it is still open.',
+  upcoming: 'Steps planned for later days show here once a campaign has people in it.',
+  done: 'Steps you finish or skip are kept here for 30 days.',
+};
 
 /** What the open task belongs to, first and large: its campaign (or, outside one, its sequence), the step, and when it ends. */
 function CampaignBand({ task, stepIndex, stepCount, sequenceName, cold }: { task: TaskBrief['task']; stepIndex: number; stepCount: number; sequenceName: string; cold: boolean }) {
@@ -255,7 +262,7 @@ export async function TasksScreen({ sp, audience, basePath, header }: { sp: Task
     {missing ? <Notice tone="warn">That task is not in your list any more. It may have been completed, cancelled, or reassigned.</Notice> : null}
     {requested && !inView && (brief || cold) ? <Notice tone="info">Showing one touch that is not in <span className="font-medium">{TAB_LABELS[tab]}</span>. <Link href={href({ task: null })} className="font-medium underline">Back to the list</Link></Notice> : null}
     {heldBy.length ? <Notice tone="info">{heldWords(heldBy)}. {manager ? <Link href={audience === 'cold' ? COLD_CAMPAIGNS_HREF : '/campaigns'} className="font-medium underline">Open campaigns</Link> : 'Ask a pod leader to resume it.'}</Notice> : null}
-    {!rows.length && !brief && !cold && !nextInTab.length && !selectedNext && !liInTab.length && !selectedLi ? <Surface><EmptyState title={EMPTY_TITLES[tab]} icon={<ActionIcon action={channel ?? 'EMAIL'} size={22} />}
+    {!rows.length && !brief && !cold && !nextInTab.length && !selectedNext && !liInTab.length && !selectedLi ? <Surface><EmptyState title={EMPTY_TITLES[tab]} hint={EMPTY_HINTS[tab]} icon={<ActionIcon action={channel ?? 'EMAIL'} size={22} />}
       /* An empty Today with work sitting in Overdue is the one case where the FO must not be left
          looking at a clear screen: send them to the tab that actually has the work. */
       action={tab !== 'overdue' && counts.overdue ? <Link href={href({ tab: 'overdue', task: null })} className="btn-primary">View {counts.overdue} overdue {counts.overdue === 1 ? 'step' : 'steps'}</Link> : tab !== 'upcoming' && counts.upcoming ? <Link href={href({ tab: 'upcoming', task: null })} className="btn-secondary">View {counts.upcoming} upcoming</Link> : undefined} /></Surface> : <>

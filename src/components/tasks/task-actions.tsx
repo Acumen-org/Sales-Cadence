@@ -12,6 +12,7 @@ import { IconCheck, IconChevronLeft, IconChevronRight, IconClock, IconExternal, 
 import { useConfirm } from '@/components/confirm-dialog';
 import { optOutConfirm, rowControlLabel } from '@/lib/task-cues';
 import { endSequenceConfirm, jumpToStepConfirm, skipEndsSequenceConfirm } from '@/lib/confirms';
+import { InfoTip, Key } from '@/components/info-tip';
 import { WorkingDayHint } from './working-day-hint';
 
 /** `endsAsReplied`: logging this outcome finishes the sequence as replied (an answered call, while Settings > Rules count one as a reply). */
@@ -296,6 +297,9 @@ export function TaskActions(p: Props) {
   const delegates = (p.delegates ?? []).filter((d) => d.id !== p.currentFoId);
   const canDelegate = !p.fixedCalendar && p.canManageEnrollment && delegates.length > 0;
 
+  // The key that does a button's work is printed on it, on the one set of controls the keys act on.
+  const keys = p.keyboardEnabled !== false;
+
   return (
     <div>
       {confirmDialog}
@@ -304,30 +308,30 @@ export function TaskActions(p: Props) {
       <div className="flex flex-wrap items-center gap-2">
         {variant !== 'step' ? <>
         {p.callSlot && p.action === 'CALL' ? p.callSlot : <button type="button" disabled={pending || Boolean(p.doneBlocked)} className={primary} onClick={() => startDone(p.action)} aria-label={p.subjectName ? rowControlLabel(p.action === 'CALL' ? 'Log call' : 'Done', p.stepLabel ?? 'this step', p.subjectName) : undefined}>
-          {p.action === 'CALL' ? <IconPhone size={16} /> : <IconCheck size={16} />} {p.action === 'CALL' ? 'Log call' : 'Done'}
+          {p.action === 'CALL' ? <IconPhone size={16} /> : <IconCheck size={16} />} {p.action === 'CALL' ? 'Log call' : 'Done'}{keys ? <Key>D</Key> : null}
         </button>}
         <button type="button" disabled={pending} className={clsx(secondary, panel === 'skip' && 'border-ink-300 bg-canvas')} onClick={() => toggle('skip')} aria-label={p.subjectName ? rowControlLabel('Skip', p.stepLabel ?? 'this step', p.subjectName) : undefined}>
-          <IconSkip size={16} /> Skip
+          <IconSkip size={16} /> Skip{keys ? <Key>S</Key> : null}
         </button>
         </> : null}
         {variant !== 'module' ? <>
         <button type="button" disabled={pending} className={clsx(secondary, panel === 'snooze' && 'border-ink-300 bg-canvas')} onClick={() => toggle('snooze')}>
-          <IconClock size={16} /> Snooze
+          <IconClock size={16} /> Snooze{keys ? <Key>Z</Key> : null}
         </button>
         {p.twentyUrl ? (
           <a href={p.twentyUrl} target="_blank" rel="noreferrer" className={secondary} title="Open this person in the CRM (O)">
-            <IconExternal size={16} /> CRM
+            <IconExternal size={16} /> CRM{keys ? <Key>O</Key> : null}
           </a>
         ) : null}
         <button
           type="button"
           disabled={pending}
           aria-expanded={panel === 'more'}
-          className={clsx('btn-ghost w-[74px] justify-center', big && 'text-[14.5px]', panel === 'more' && 'bg-canvas text-ink-900')}
+          className={clsx(keys ? 'btn-ghost min-w-[96px] justify-center' : 'btn-ghost w-[74px] justify-center', big && 'text-[14.5px]', panel === 'more' && 'bg-canvas text-ink-900')}
           onClick={() => toggle('more')}
           title="End the sequence, or move to another step (M)"
         >
-          {panel === 'more' ? 'Less' : 'More'}
+          {panel === 'more' ? 'Less' : 'More'}{keys ? <Key>M</Key> : null}
         </button>
 
         <span className="ml-auto flex items-center gap-1">
@@ -465,7 +469,7 @@ export function TaskActions(p: Props) {
                   void submitEnd();
                 }}
               >
-                <p className="text-[12.5px] font-medium text-ink-700">End the sequence</p>
+                <p className="flex items-center text-[12.5px] font-medium text-ink-700">End the sequence<InfoTip title="End the sequence">Stops every step still planned for this person in this sequence. Pick why, then press End sequence. Cadence asks you to confirm before anything stops.</InfoTip></p>
                 <div className="flex overflow-hidden rounded-[10px] border border-line bg-white focus-within:border-brand-400 focus-within:ring-2 focus-within:ring-brand-100">
                   <select value={endReason} onChange={(e) => setEndReason(e.target.value)} aria-label="Why are you ending the sequence?" className="min-w-0 flex-1 !rounded-none !border-0 !bg-transparent !ring-0">
                     {END_REASONS.filter((r) => p.endReasons !== 'cold' || COLD_END_REASONS.has(r.key)).map((r) => (

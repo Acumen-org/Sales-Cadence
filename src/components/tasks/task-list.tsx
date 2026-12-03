@@ -129,6 +129,7 @@ export function TaskList({ rows, selectedId, today, showFo, hrefTemplate, dispos
             <input type="checkbox" checked={allSelected} onChange={toggleAll} disabled={!pendingRows.length} />
             {selected.size ? `${selected.size} selected` : pendingRows.length > 200 ? 'Select first 200' : 'Select all'}
           </label>
+          {!selected.size && pendingRows.length ? <span className="ml-auto text-ink-400">Tick rows to do several at once</span> : null}
           {selected.size ? (
             <>
               <select value={op} onChange={(e) => setOp(e.target.value as typeof op)} className="!w-auto !py-1 !text-[12px]">
