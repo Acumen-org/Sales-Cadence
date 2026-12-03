@@ -181,12 +181,19 @@ export async function transcriptForFile(file: RecordingFile, organizers: string[
   return lastRefusal;
 }
 
-/** May Cadence ask Microsoft for transcripts now: the permission granted, and no refusal standing. */
-async function transcriptToken(): Promise<AppToken | null> {
+/**
+ * A refusal for every transcript stops Cadence asking for this long, then one ask goes out again:
+ * the switch in the Teams admin center changes none of the app's permissions, so nothing else would
+ * tell Cadence it was turned on (3 Dec 2026).
+ */
+export const ASK_AGAIN_MS = HOUR;
+
+/** May Cadence ask Microsoft for transcripts now: the permission granted, and no fresh refusal standing. */
+async function transcriptToken(now = Date.now()): Promise<AppToken | null> {
   const c = await microsoftConfig();
   if (!c) return null;
   const token = await currentToken(c);
-  if ('error' in token || !mayReadTranscripts(token.roles) || (await standingRefusal(token.roles, REFUSED, true)) !== null) return null;
+  if ('error' in token || !mayReadTranscripts(token.roles) || (await standingRefusal(token.roles, REFUSED, true, ASK_AGAIN_MS, now)) !== null) return null;
   return token;
 }
 
@@ -239,7 +246,10 @@ export async function teamsTranscriptStatus(): Promise<TranscriptStatus | null> 
   if ('error' in token) return { fetches: false, why: `Microsoft gave Cadence no token: ${token.error}` };
   if (!mayReadTranscripts(token.roles)) return { fetches: false, why: 'The app needs the OnlineMeetingTranscript.Read.All application permission' };
   const refused = await standingRefusal(token.roles, REFUSED);
-  return refused === null ? { fetches: true } : { fetches: false, why: `Microsoft refused: ${refused}` };
+  if (refused === null) return { fetches: true };
+  // Only a refusal for every transcript stops the asking; that one is tried again each hour.
+  const wide = (await standingRefusal(token.roles, REFUSED, true)) !== null;
+  return { fetches: false, why: `Microsoft refused: ${refused}${wide ? '. Cadence asks again every hour.' : ''}` };
 }
 
 /**
@@ -254,6 +264,8 @@ export async function teamsTranscriptStatus(): Promise<TranscriptStatus | null> 
 export async function fetchMeetingTranscript(meetingId: string, by: { id: string; name?: string | null } | null = null): Promise<boolean> {
   const meeting = await prisma.meeting.findUnique({ where: { id: meetingId }, select: { id: true, sourceUrl: true, transcript: true, transcriptFormat: true, bookedById: true, createdById: true, attendees: { where: { userId: { not: null } }, select: { userId: true } }, baserowRows: { select: { rowId: true }, take: 1 } } });
   if (!meeting || !needsPlayer(meeting.sourceUrl)) return false;
+  // Not allowed to ask is not an ask: the meeting is not marked as tried, and is asked once it is.
+  if (!(await transcriptToken())) return false;
   // A transcript with times stays. One pasted as plain text cannot follow the recording, so Teams'
   // own (which can) may take its place (3 Dec 2026); the pass is told it was looked at either way.
   if (meeting.transcript && transcriptHasTimes(meeting.transcript, meeting.transcriptFormat)) {
@@ -292,12 +304,12 @@ export async function backfillTeamsTranscripts(now = new Date()): Promise<number
       AND: [{ OR: [{ transcript: null }, { transcriptFormat: 'text' }] }],
       sourceUrl: { contains: '.sharepoint.com', mode: 'insensitive' },
       // S17: Teams finishes a transcript within hours or never: every six hours for the first two
-      // days, then once a day, and not at all after thirty.
-      occurredAt: { gte: new Date(now.getTime() - 30 * 24 * HOUR) },
+      // days, then once a day, and not again after thirty. One never asked is asked once whatever
+      // its age, so the recordings from before Microsoft allowed it get theirs too.
       OR: [
         { transcriptTriedAt: null },
         { occurredAt: { gte: new Date(now.getTime() - 2 * 24 * HOUR) }, transcriptTriedAt: { lt: new Date(now.getTime() - 6 * HOUR) } },
-        { transcriptTriedAt: { lt: new Date(now.getTime() - 24 * HOUR) } },
+        { occurredAt: { gte: new Date(now.getTime() - 30 * 24 * HOUR) }, transcriptTriedAt: { lt: new Date(now.getTime() - 24 * HOUR) } },
       ],
     },
     orderBy: { occurredAt: 'desc' }, take: 25, select: { id: true },
@@ -306,6 +318,8 @@ export async function backfillTeamsTranscripts(now = new Date()): Promise<number
   for (const m of meetings) {
     // S16: Microsoft asked Cadence to slow down; the rest wait for the next pass.
     if (graphThrottled()) break;
+    // Refused for every transcript a moment ago: the rest keep their turn for the next pass.
+    if (!(await transcriptToken())) break;
     if (!(await fetchMeetingTranscript(m.id))) continue;
     found++;
     // Twenty keeps the transcript too.

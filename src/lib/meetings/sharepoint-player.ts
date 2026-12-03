@@ -150,13 +150,19 @@ const sameRoles = (a: string[], b: string[]) => [...a].sort().join(' ') === [...
 /**
  * Microsoft's refusal, while the app still has the permissions it was refused with. `gating`: only a
  * refusal that applies to every request (S04); one that concerned a single recording or organizer
- * is shown in Settings but does not stop Cadence asking about the others.
+ * is shown in Settings but does not stop Cadence asking about the others. `retryAfterMs`: a gating
+ * refusal older than this stops nothing, so a switch an admin turns on in Microsoft (which changes
+ * no permission) is noticed at the next ask.
  */
-export async function standingRefusal(roles: string[], key = REFUSED, gating = false): Promise<string | null> {
+export async function standingRefusal(roles: string[], key = REFUSED, gating = false, retryAfterMs: number | null = null, now = Date.now()): Promise<string | null> {
   const row = await prisma.setting.findUnique({ where: { key } });
-  const value = row?.value as { message?: unknown; roles?: unknown; wide?: unknown } | undefined;
+  const value = row?.value as { message?: unknown; roles?: unknown; wide?: unknown; at?: unknown } | undefined;
   if (!value || !Array.isArray(value.roles) || !sameRoles(value.roles.map(String), roles)) return null;
   if (gating && value.wide === false) return null;
+  if (gating && retryAfterMs !== null) {
+    const at = new Date(String(value.at ?? '')).getTime();
+    if (!Number.isFinite(at) || now - at >= retryAfterMs) return null;
+  }
   return String(value.message ?? '');
 }
 
