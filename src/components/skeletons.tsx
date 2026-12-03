@@ -55,7 +55,7 @@ function TileSkeleton({ hint = true }: { hint?: boolean }) {
 /** Home: the greeting, four tiles, the focus panel beside Up next, and the team's table. */
 export function HomeSkeleton() {
   return (
-    <Waiting className="space-y-5 px-6 pb-8 pt-7">
+    <Waiting className="space-y-5 pb-8 pt-7">
       <div className="flex flex-wrap items-center justify-between gap-3"><Bone className="h-9 w-64" /><Bone className="h-4 w-40" /></div>
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">{[0, 1, 2, 3].map((i) => <TileSkeleton key={i} />)}</div>
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1.5fr)_minmax(300px,1fr)]">
@@ -76,6 +76,38 @@ export function ListSkeleton({ tiles = 0, rows = 10, gap = 'space-y-3' }: { tile
     <Waiting className={gap}>
       {tiles ? <div className={clsx('grid grid-cols-2 gap-3', tiles >= 5 ? 'xl:grid-cols-5' : 'xl:grid-cols-4')}>{Array.from({ length: tiles }, (_, i) => <TileSkeleton key={i} hint={false} />)}</div> : null}
       <RowsSkeleton rows={rows} toolbar />
+    </Waiting>
+  );
+}
+
+/** Meetings: the month's best, the scoreboard, then the list. */
+export function MeetingsSkeleton() {
+  return (
+    <Waiting className="space-y-3">
+      <Bone className="h-[84px] w-full !rounded-[22px]" />
+      <div className="surface grid gap-6 px-5 py-5 md:grid-cols-3">{[0, 1, 2].map((i) => <div key={i} className="space-y-3"><Bone className="h-3.5 w-28" /><Bone className="h-8 w-24" /><Bone className="h-2.5 w-full" /><Bone className="h-3 w-36" /></div>)}</div>
+      <RowsSkeleton rows={6} toolbar />
+    </Waiting>
+  );
+}
+
+/** Reports: the filters, two rows of figures, then the charts. */
+export function ReportsSkeleton() {
+  return (
+    <Waiting className="space-y-5">
+      <div className="surface flex flex-wrap items-center gap-2 px-5 py-5">{['w-64', 'w-72', 'w-32', 'w-32', 'w-28'].map((w, i) => <Bone key={i} className={clsx('h-9', w)} />)}</div>
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">{[0, 1, 2, 3].map((i) => <TileSkeleton key={i} />)}</div>
+      <div className="grid gap-5 xl:grid-cols-[minmax(0,1.6fr)_minmax(280px,1fr)]"><div className="surface h-72" /><div className="surface h-72" /></div>
+    </Waiting>
+  );
+}
+
+/** Settings: the list of pages down the side, and the page beside it. */
+export function SettingsSkeleton() {
+  return (
+    <Waiting className="grid items-start gap-5 lg:grid-cols-[212px_minmax(0,1fr)]">
+      <div className="surface space-y-3 p-4">{['w-16', 'w-28', 'w-20', 'w-12', 'w-24', 'w-32', 'w-28', 'w-20', 'w-24', 'w-28'].map((w, i) => <Bone key={i} className={clsx('h-3.5', w)} />)}</div>
+      <div className="space-y-3"><Bone className="h-6 w-48" /><Bone className="h-3.5 w-80 max-w-full" /><RowsSkeleton rows={7} /></div>
     </Waiting>
   );
 }

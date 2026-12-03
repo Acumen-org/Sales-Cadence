@@ -13,6 +13,7 @@ import { ActionIcon, IconCalendar, IconCheck, IconChevronRight, IconCompany, Ico
 import { Avatar, EmptyState, Surface } from '@/components/ui';
 import { TeamBoard } from '@/components/home/team-board';
 import { HomeSkeleton } from '@/components/skeletons';
+import { LogoThenShape } from '@/components/cadence-loader';
 
 const CHANNEL_LABELS: Record<TaskChannel, string> = { CALL: 'Calls', EMAIL: 'Emails', LINKEDIN: 'LinkedIn' };
 
@@ -45,7 +46,7 @@ function N({ children, tone }: { children: React.ReactNode; tone?: 'warn' }) {
  */
 export default function HomePage() {
   return (
-    <Suspense fallback={<HomeSkeleton />}>
+    <Suspense fallback={<LogoThenShape><HomeSkeleton /></LogoThenShape>}>
       <HomeContent />
     </Suspense>
   );
