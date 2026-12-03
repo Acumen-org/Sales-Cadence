@@ -469,7 +469,7 @@ export function TaskActions(p: Props) {
                   void submitEnd();
                 }}
               >
-                <p className="flex items-center text-[12.5px] font-medium text-ink-700">End the sequence<InfoTip title="End the sequence">Stops every step still planned for this person in this sequence. Pick why, then press End sequence. Cadence asks you to confirm before anything stops.</InfoTip></p>
+                <p className="flex items-center text-[12.5px] font-medium text-ink-700">End the sequence<InfoTip title="End the sequence">Cancels every open step for this person in this sequence, for good. If they asked not to be contacted, pick that reason and they are also marked do not contact. Cadence asks you to confirm first.</InfoTip></p>
                 <div className="flex overflow-hidden rounded-[10px] border border-line bg-white focus-within:border-brand-400 focus-within:ring-2 focus-within:ring-brand-100">
                   <select value={endReason} onChange={(e) => setEndReason(e.target.value)} aria-label="Why are you ending the sequence?" className="min-w-0 flex-1 !rounded-none !border-0 !bg-transparent !ring-0">
                     {END_REASONS.filter((r) => p.endReasons !== 'cold' || COLD_END_REASONS.has(r.key)).map((r) => (

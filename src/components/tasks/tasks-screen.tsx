@@ -60,7 +60,7 @@ const EMPTY_HINTS: Record<TaskTab, string> = {
   today: 'A step shows here on the day it is due.',
   overdue: 'A step moves here when its day has passed and it is still open.',
   upcoming: 'Steps planned for later days show here once a campaign has people in it.',
-  done: 'Steps you finish or skip are kept here for 30 days.',
+  done: 'Steps finished or skipped in the last 30 days show here.',
 };
 
 /** What the open task belongs to, first and large: its campaign (or, outside one, its sequence), the step, and when it ends. */

@@ -22,22 +22,29 @@ export function InfoTip({ title, children, action }: { /** What is being explain
   const id = useId();
   const close = useCallback(() => { setOpen(false); setPlace(null); }, []);
 
-  // Under the button, kept inside the window; above it when there is no room below.
-  useLayoutEffect(() => {
-    if (!open || !button.current || !card.current) return;
+  // Under the button, kept inside the window; above it when there is no room below. Gone when the
+  // button itself has left the window.
+  const put = useCallback(() => {
+    if (!button.current || !card.current) return;
     const b = button.current.getBoundingClientRect();
+    if (b.bottom < 0 || b.top > window.innerHeight || b.right < 0 || b.left > window.innerWidth) { close(); return; }
     const c = card.current.getBoundingClientRect();
     const left = Math.max(12, Math.min(b.left + b.width / 2 - 28, window.innerWidth - c.width - 12));
     const below = b.bottom + 8;
-    setPlace({ top: below + c.height > window.innerHeight - 12 && b.top - 8 - c.height > 12 ? b.top - 8 - c.height : below, left });
-  }, [open]);
+    const top = below + c.height > window.innerHeight - 12 && b.top - 8 - c.height > 12 ? b.top - 8 - c.height : below;
+    setPlace((was) => (was && was.top === top && was.left === left ? was : { top, left }));
+  }, [close]);
+  useLayoutEffect(() => { if (open) put(); }, [open, put]);
+  // Reading starts in the card: Tab reaches "Got it", and a screen reader says what opened.
+  useEffect(() => { if (open && place) card.current?.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true }); }, [open, place !== null]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); close(); button.current?.focus(); } };
     const onDown = (e: PointerEvent) => { const t = e.target; if (!(t instanceof Node) || (!card.current?.contains(t) && !button.current?.contains(t))) close(); };
-    // The card is placed once; a scroll or a resize would leave it behind, so either closes it.
-    const onMove = (e: Event) => { if (!(e.target instanceof Node && card.current?.contains(e.target))) close(); };
+    // Anything that scrolls, anywhere, or a resize: the card follows its button. A box scrolling by
+    // itself elsewhere (a transcript following its recording) moves nothing, so nothing changes.
+    const onMove = () => put();
     document.addEventListener('keydown', onKey, true);
     document.addEventListener('pointerdown', onDown, true);
     window.addEventListener('scroll', onMove, true);
@@ -48,7 +55,7 @@ export function InfoTip({ title, children, action }: { /** What is being explain
       window.removeEventListener('scroll', onMove, true);
       window.removeEventListener('resize', onMove);
     };
-  }, [open, close]);
+  }, [open, close, put]);
 
   return <>
     <button ref={button} type="button" className="info-tip" aria-label={`What is ${title}?`} aria-expanded={open} aria-controls={open ? id : undefined} onClick={(e) => { e.preventDefault(); e.stopPropagation(); if (open) close(); else { setHome(e.currentTarget.closest('dialog') ?? document.body); setOpen(true); } }}>i</button>

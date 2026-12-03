@@ -136,7 +136,7 @@ function MeetingNumber({ name, info }: { name: string; info: ProspectNumber | un
         {tip}
       </span>
     </span>
-    <InfoTip title="Meeting number">{tip} The scoreboard counts first meetings on their own. If the number looks wrong, press &quot;Think this is wrong?&quot; beside it.</InfoTip>
+    <InfoTip title="Meeting number">{tip} The scoreboard counts first meetings on their own.</InfoTip>
   </>);
 }
 
