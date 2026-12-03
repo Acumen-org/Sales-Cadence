@@ -149,6 +149,7 @@ export default async function MeetingsPage({ searchParams }: { searchParams: Pro
           <EmptyState
             icon={<IconCalendar size={20} />}
             title={filtered ? 'No meetings match' : 'No meetings yet'}
+            hint={filtered ? 'Change the search or the filters to see more.' : canCreateMeeting(user) ? 'Press Add meeting, say who was there, and paste the recording link if there is one.' : undefined}
             action={
               canCreateMeeting(user) && <Link href="/meetings/new" className="btn-primary">
                 <IconPlus size={15} /> Add meeting

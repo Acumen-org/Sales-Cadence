@@ -7,6 +7,7 @@ import { raiseNumberCheckAction } from '@/lib/actions/number-checks';
 import { formatLocalDate } from '@/lib/dates';
 import { isCountedDay, NUMBERING_STARTS_WORDS } from '@/lib/meetings/numbering-start';
 import { Avatar, Badge } from '@/components/ui';
+import { InfoTip } from '@/components/info-tip';
 import { IconCheck, IconClose, IconSearch } from '@/components/icons';
 
 export type PeopleValue = { bookedById: string; team: TeamOption[]; prospects: ProspectOption[] };
@@ -126,7 +127,7 @@ function MeetingNumber({ name, info }: { name: string; info: ProspectNumber | un
     first ? `The first meeting with ${name} in Cadence.` : `The ${ordinal(info.number)} meeting with ${name} in Cadence, counting this one. Earlier: ${earlier.join(', ')}.`,
     info.later ? `${info.later} later ${info.later === 1 ? 'meeting moves' : 'meetings move'} up one.` : null,
   ].filter(Boolean).join(' ');
-  return (
+  return (<>
     <span className="group relative inline-flex">
       <span tabIndex={0} aria-describedby={tipId} className={clsx('cursor-help rounded-md border px-2 py-0.5 text-[12px] font-medium tabular-nums underline decoration-dotted underline-offset-[3px] outline-none focus-visible:ring-2 focus-visible:ring-brand-300', first ? 'border-line bg-white text-ink-900 decoration-emerald-400' : 'border-line bg-canvas text-ink-700 decoration-ink-300')}>
         {first ? '1st meeting' : `${ordinal(info.number)} meeting`}
@@ -135,7 +136,8 @@ function MeetingNumber({ name, info }: { name: string; info: ProspectNumber | un
         {tip}
       </span>
     </span>
-  );
+    <InfoTip title="Meeting number">{tip} The scoreboard counts first meetings on their own.</InfoTip>
+  </>);
 }
 
 /**
