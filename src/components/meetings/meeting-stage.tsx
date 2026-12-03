@@ -105,8 +105,8 @@ export function MeetingStage(p: Props) {
   return (
     <div className="space-y-3">
       {!p.sourceUrl && !p.mediaUrl ? null : mediaFailed && !p.embedUrl ? (
-        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
-          <span className="text-[13px] font-medium text-amber-900">Recording unavailable</span>
+        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-white px-4 py-3">
+          <span className="text-[13px] font-medium text-ink-900">Recording unavailable</span>
           <a href={p.sourceUrl} target="_blank" rel="noreferrer" className="btn-secondary btn-sm ml-auto"><IconExternal size={13} />Open the source</a>
         </div>
       ) : (
@@ -166,7 +166,7 @@ export function MeetingStage(p: Props) {
             Transcript
             {cues.length ? <span className="ml-2 font-normal text-ink-600"><span className="font-medium text-ink-900">{cues.length}</span> segments{format ? ` · ${format.toUpperCase()}` : ''}</span> : null}
           </span>
-          <span className="flex items-center gap-3 text-[12px] text-ink-500">{canSeek && cues.length ? <span role="button" tabIndex={0} aria-pressed={follow} onClick={(e) => { e.stopPropagation(); setFollow((v) => !v); }} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); setFollow((v) => !v); } }} className={clsx('rounded-md px-2 py-0.5 text-[11.5px] font-medium', follow ? 'bg-brand-100 text-brand-800' : 'bg-canvas text-ink-500')}>{follow ? 'Following playback' : 'Follow playback'}</span> : null}{open ? 'Hide' : 'Show'}</span>
+          <span className="flex items-center gap-3 text-[12px] text-ink-500">{canSeek && cues.length ? <span role="button" tabIndex={0} aria-pressed={follow} onClick={(e) => { e.stopPropagation(); setFollow((v) => !v); }} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); setFollow((v) => !v); } }} className={clsx('text-[12px] font-medium underline-offset-2 hover:underline', follow ? 'text-ink-900' : 'text-ink-500')}>{follow ? 'Following playback' : 'Follow playback'}</span> : null}{open ? 'Hide' : 'Show'}</span>
         </button>
 
         {open ? (

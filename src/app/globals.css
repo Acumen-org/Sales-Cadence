@@ -157,17 +157,18 @@
 
   /* ---------- chips, badges, dots ---------- */
   .chip {
-    @apply inline-flex items-center gap-1.5 rounded-lg bg-brand-50 px-3 py-2 text-[12px] font-medium text-brand-700;
+    @apply inline-flex items-center gap-1.5 rounded-lg border border-line bg-white px-3 py-1.5 text-[12px] font-medium text-ink-700;
   }
   .chip-muted {
     @apply inline-flex items-center gap-1.5 rounded-lg bg-transparent py-2 px-3 text-[12px] font-medium text-ink-500 transition hover:bg-canvas hover:text-ink-900;
   }
+  /* A status is a word (owner, 2 Dec 2026): no fill, no border. Side by side, a middle dot parts them. */
   .badge {
-    @apply inline-flex max-w-full items-center gap-1.5 whitespace-nowrap rounded-md border px-2 py-0.5 text-[11.5px] font-medium leading-[18px];
-    letter-spacing: 0.005em;
+    @apply inline-flex max-w-full items-center whitespace-nowrap text-[12px] font-medium leading-[18px];
   }
-  .dot {
-    @apply inline-block h-[7px] w-[7px] shrink-0 rounded-full;
+  .badge + .badge::before {
+    content: '\00b7';
+    @apply mr-1.5 font-normal text-ink-300;
   }
 
   /* ---------- tables ---------- */

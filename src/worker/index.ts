@@ -4,6 +4,7 @@ import { backfillTeamsTranscripts } from '../lib/meetings/teams-transcript';
 import { MEETINGS_CHANGED_KEY, checkMeetingsInCrm } from '../lib/meetings/crm-check';
 import { backfillSharePointPlayers } from '../lib/meetings/sharepoint-player';
 import { runLibraryCopies } from '../lib/meetings/library';
+import { runBaserowImport } from '../lib/baserow/import';
 import { retryFailedWrites, sweepUnwrittenSyncs } from '../lib/engine/sync-retry';
 import { pruneActivityEvents, sweepUnprocessedEvents } from '../lib/engine/ingest';
 import { prisma } from '../lib/db';
@@ -236,6 +237,17 @@ async function libraryCopies(now:number){
  try{const r=await runLibraryCopies(now);if(r&&(r.started||r.copied||r.failed))log('meeting recordings library',r);}catch(error){log('meeting recordings library failed',error);}
 }
 /**
+ * Every 5 minutes: meetings from the Baserow table an n8n workflow fills (src/lib/baserow/import.ts; owner, 2 Dec 2026).
+ * Off until Settings > Meetings and email turns it on. What Baserow does wrong (a timeout, a refused token, a missing
+ * table) is kept as the connection's last error for Settings, never thrown; a line is logged only when a row moved or
+ * the error changed.
+ */
+let baserowAt=0;
+async function baserowMeetings(now:number){
+ if(now<baserowAt)return;baserowAt=now+300_000;
+ try{const r=await runBaserowImport({now:new Date(now)});if(r.ran&&r.changed)log('meetings from Baserow',{read:r.read,imported:r.imported,duplicates:r.duplicates,skipped:r.skipped,held:r.held,waiting:r.waiting,error:r.error});}catch(error){log('meetings from Baserow failed',error);}
+}
+/**
  * N18: the CRM sync, the meeting checks and the meeting rewrites run in a loop of their own beside the
  * tick, as the nightly does, so a long one (a full listing, a rewrite of every meeting) never holds
  * up the scheduler, the write retries, moves, call import or mailbox reading.
@@ -268,6 +280,7 @@ async function tick(){
    await sharePointPlayers(now);
    await teamsTranscripts(now);
    await libraryCopies(now);
+   await baserowMeetings(now);
    await phoneE164Backfill();
    await coldOutreachBackfill();
    await meetingApprovalBackfill();

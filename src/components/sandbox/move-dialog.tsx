@@ -110,7 +110,7 @@ export function MoveDialog({ ids, onClose, owners = [], pods = [], contactHref =
         <div className="flex flex-wrap items-center gap-2"><span className="font-medium text-ink-900">{i.name}</span>{i.signal ? <Badge tone="green">{i.signal}</Badge> : null}{i.bouncedOn !== null ? <Badge tone="amber">Email bounced</Badge> : null}</div>
         {i.group === 'left_out' ? <div className="text-ink-600">{i.reason}</div> : null}
         {i.group === 'needs' ? <div className="space-y-1">
-          {i.missing.map((m) => <div key={m.key + m.text} className="flex flex-wrap items-center gap-2 text-amber-800">
+          {i.missing.map((m) => <div key={m.key + m.text} className="flex flex-wrap items-center gap-2 text-ink-900">
             <span>{m.text}</span>
             {m.key === 'owner' && owners.length ? (fixing === `${i.contactId}:owner`
               ? <span className="inline-flex items-center gap-1"><select aria-label={`New owner for ${i.name}`} className="!py-0.5 text-[12px]" defaultValue="" onChange={(e) => e.target.value && fix(assignContactsAction, { ids: i.contactId, userId: e.target.value, [`owner:${i.contactId}`]: i.ownerId ?? '' })}><option value="" disabled>Give it to</option>{owners.filter((o) => !i.podId || o.podIds.includes(i.podId)).map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select></span>
@@ -121,18 +121,18 @@ export function MoveDialog({ ids, onClose, owners = [], pods = [], contactHref =
             {m.key !== 'owner' && m.key !== 'pod' ? <Link href={contactHref(i.contactId)} className="text-[12px] text-brand-700 underline">Fix on the contact</Link> : null}
           </div>)}
         </div> : null}
-        {i.group === 'in_crm' && i.crmPerson ? <div className="rounded-lg border border-sky-200/70 bg-sky-50 px-2.5 py-2 text-sky-900">
+        {i.group === 'in_crm' && i.crmPerson ? <div className="rounded-lg border border-line bg-white px-2.5 py-2 text-sky-900">
           {createNew.has(i.contactId) ? <div>Creates a new person in the CRM instead of adding history to {i.crmPerson.name}. <button type="button" className="text-[12px] underline" onClick={() => { const n = new Set(createNew); n.delete(i.contactId); setCreateNew(n); }}>Same person after all</button></div> : <>
             <div>Adds history to {i.crmPerson.name}, who is in the CRM.</div>
             <div className="text-[12px] text-sky-800">{[i.crmPerson.company, i.crmPerson.ownerName ? `Owner ${i.crmPerson.ownerName}` : null, i.crmPerson.podName, i.crmPerson.nextAction ? `Next Action: ${i.crmPerson.nextAction}${i.crmPerson.nextActionDueDate ? `, ${i.crmPerson.nextActionDueDate.slice(0, 10)}` : ''}` : 'No Next Action', `matched on ${i.crmPerson.matchedOn}`].filter(Boolean).join(' · ')}</div>
-            {!i.crmPerson.ownerName || !i.crmPerson.podName ? <div className="text-[12px] text-amber-800">{i.crmPerson.name} has no {!i.crmPerson.ownerName ? 'owner' : 'pod'} in the CRM: the history lands on an unassigned record.</div> : null}
+            {!i.crmPerson.ownerName || !i.crmPerson.podName ? <div className="text-[12px] text-ink-900">{i.crmPerson.name} has no {!i.crmPerson.ownerName ? 'owner' : 'pod'} in the CRM: the history lands on an unassigned record.</div> : null}
             <button type="button" className="text-[12px] underline" onClick={() => setCreateNew(new Set([...createNew, i.contactId]))}>Not the same person: create new</button>
           </>}
         </div> : null}
         {(i.group === 'ready' || i.group === 'no_conversation') && i.crmPerson?.sharedLine ? <label className="flex items-center gap-2 text-[12px] text-ink-700"><input type="checkbox" checked={attachShared.has(i.contactId)} onChange={() => { const n = new Set(attachShared); if (n.has(i.contactId)) n.delete(i.contactId); else n.add(i.contactId); setAttachShared(n); }} />Shares an office line with {i.crmPerson.name} in the CRM. Same person: add the history to {i.crmPerson.name} instead</label> : null}
         {i.plan.length ? <div className="text-ink-600">{i.plan.join(' · ')}</div> : null}
         {i.firm.action === 'choose' && tickable ? <select aria-label={`Firm for ${i.name}`} className="!py-1 text-[12px]" value={firm[i.contactId] ?? ''} onChange={(e) => setFirm({ ...firm, [i.contactId]: e.target.value })}><option value="" disabled>Choose the firm in the CRM</option>{i.firm.candidates.map((c) => <option key={c.id} value={c.id}>{c.name}{c.domain ? ` (${c.domain})` : ''}</option>)}</select> : null}
-        {tickable && i.warnings.length ? <div className="text-[12px] text-amber-800">{i.warnings.map((w) => w.text).join(' · ')}</div> : null}
+        {tickable && i.warnings.length ? <div className="text-[12px] text-ink-900">{i.warnings.map((w) => w.text).join(' · ')}</div> : null}
       </div>
     </li>;
   };
@@ -153,7 +153,7 @@ export function MoveDialog({ ids, onClose, owners = [], pods = [], contactHref =
             <ul className="divide-y divide-line rounded-lg border border-line">{list.map(row)}</ul>
           </section>;
         }) : null}
-        {quiet.length ? <label className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[13px] text-amber-900"><input type="checkbox" className="mt-0.5" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />{quiet.length === 1 ? `${quiet[0].name} has had no conversation yet. Move them anyway.` : `${quiet.length} contacts have had no conversation yet. Move them anyway.`}</label> : null}
+        {quiet.length ? <label className="flex items-start gap-2 rounded-lg border border-line bg-white px-3 py-2 text-[13px] text-ink-900"><input type="checkbox" className="mt-0.5" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />{quiet.length === 1 ? `${quiet[0].name} has had no conversation yet. Move them anyway.` : `${quiet.length} contacts have had no conversation yet. Move them anyway.`}</label> : null}
         {withoutStep.length ? <fieldset className="space-y-2 rounded-lg border border-line p-3">
           <legend className="px-1 text-[13px] font-medium text-ink-900">Next step</legend>
           <p className="text-[12px] text-ink-500">{chosen.length - withoutStep.length ? `${chosen.length - withoutStep.length} keep their own next step. ` : ''}{withoutStep.length === 1 ? `${withoutStep[0].name} has none, so gets this one` : `${withoutStep.length} have none, so get this one`}. It shows in Tasks for the contact&apos;s owner and goes to the CRM as the Next Action.</p>
@@ -162,7 +162,7 @@ export function MoveDialog({ ids, onClose, owners = [], pods = [], contactHref =
             <label className="block text-xs text-ink-500">How<select value={step.action} onChange={(e) => setStep({ ...step, action: e.target.value as MoveNextStep['action'] })} className="mt-1"><option value="CALL">Call</option><option value="EMAIL">Email</option><option value="LINKEDIN_MESSAGE">LinkedIn message</option><option value="LINKEDIN_CONNECT">LinkedIn connect</option></select></label>
             <label className="block text-xs text-ink-500">When<input type="date" value={step.dueDate} min={today} onChange={(e) => setStep({ ...step, dueDate: e.target.value })} className="mt-1" /></label>
           </div>
-          {step.action === 'EMAIL' && withoutStep.some((i) => i.bouncedOn !== null) ? <p className="text-[12px] text-amber-800">An email bounced for {withoutStep.filter((i) => i.bouncedOn !== null).map((i) => i.name).join(', ')}: choose another way, or they are left out.</p> : null}
+          {step.action === 'EMAIL' && withoutStep.some((i) => i.bouncedOn !== null) ? <p className="text-[12px] text-ink-900">An email bounced for {withoutStep.filter((i) => i.bouncedOn !== null).map((i) => i.name).join(', ')}: choose another way, or they are left out.</p> : null}
         </fieldset> : null}
       </div>
       <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line px-5 py-3">

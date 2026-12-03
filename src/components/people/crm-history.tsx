@@ -64,7 +64,7 @@ export async function CrmHistory({ personId, timezone, baseHref, notesAfter, ema
 
   return <div className="space-y-3">
     {show !== 'notes' ? <div id="crmEmails"><Card title="Emails" actions={emails?.items.length ? <span className="text-[12px] text-ink-500">{[`${emails.items.length} email${emails.items.length === 1 ? '' : 's'}`, threads.length < emails.items.length ? `${threads.length} conversations` : null, received ? `${received} received` : null, emails.items.length - received ? `${emails.items.length - received} sent` : null].filter(Boolean).join(' · ')}</span> : null}>
-      {!emails ? <div role="status" className="p-4 text-sm text-amber-800">Email history is temporarily unavailable.</div> : !emails.items.length ? <EmptyState title="No emails yet" hint="Emails the CRM's mailbox sync saw with this person show here." /> : <div className="space-y-3 p-4">{threads.map((t) => {
+      {!emails ? <div role="status" className="p-4 text-sm text-ink-900">Email history is temporarily unavailable.</div> : !emails.items.length ? <EmptyState title="No emails yet" hint="Emails the CRM's mailbox sync saw with this person show here." /> : <div className="space-y-3 p-4">{threads.map((t) => {
         const last = t.messages[t.messages.length - 1];
         const people = [...new Set(t.messages.flatMap((m) => m.participants.filter((p) => p.role === 'from' || p.role === 'to').map((p) => p.displayName || p.handle)))];
         return <article key={t.id} className="overflow-hidden rounded-xl border border-line bg-white">
@@ -100,7 +100,7 @@ export async function CrmHistory({ personId, timezone, baseHref, notesAfter, ema
       {emails && (emailsAfter || emails.hasNextPage) ? <div className="flex justify-between gap-2 border-t border-line p-3">{emailsAfter ? <Link href={pageHref('crmEmails')} className="btn-secondary btn-sm">Latest emails</Link> : <span />}{emails.hasNextPage && emails.endCursor ? <Link href={pageHref('crmEmails', emails.endCursor)} className="btn-secondary btn-sm">Older emails</Link> : null}</div> : null}
     </Card></div> : null}
     {show !== 'emails' ? <div id="crmNotes"><Card title="Notes" actions={notes?.items.length ? <span className="text-[12px] text-ink-500">From the CRM</span> : null}>
-      {!notes ? <div role="status" className="p-4 text-sm text-amber-800">CRM notes are temporarily unavailable.</div> : !notes.items.length ? <EmptyState title="No notes yet" /> : <div className="space-y-3 p-4">{notes.items.map((note) => {
+      {!notes ? <div role="status" className="p-4 text-sm text-ink-900">CRM notes are temporarily unavailable.</div> : !notes.items.length ? <EmptyState title="No notes yet" /> : <div className="space-y-3 p-4">{notes.items.map((note) => {
         const mine = (note.title ?? '').startsWith(settings.matching.cadencePrefix);
         const { body, fields } = cleanNote(presentNoteBody(note.bodyMarkdown));
         const long = (body ?? '').length > NOTE_OPEN_UNDER;

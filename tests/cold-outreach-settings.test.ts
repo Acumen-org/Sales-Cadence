@@ -267,7 +267,10 @@ describe('Settings > Cold outreach (S10, PLAN 4.7)', () => {
     const { default: SettingsPage } = await import('@/app/(app)/settings/page');
     await expect(SettingsPage({ searchParams: Promise.resolve({ tab: 'sandbox' }) })).rejects.toThrow('REDIRECT /settings?tab=cold-outreach');
     const page = await SettingsPage({ searchParams: Promise.resolve({ tab: 'cold-outreach' }) });
-    const tabs = elements(page).find((e) => Array.isArray(e.props.tabs))?.props.tabs as { key: string; label: string }[];
+    // Settings pages are a grouped list down the side (owner, 2 Dec 2026); every page is in one group.
+    const groups = elements(page).find((e) => Array.isArray(e.props.groups))?.props.groups as { label: string; items: { key: string; label: string }[] }[];
+    const tabs = groups.flatMap((g) => g.items);
+    expect(new Set(tabs.map((t) => t.key)).size).toBe(14);
     expect(tabs.map((t) => t.label)).toEqual(expect.arrayContaining(['CRM', 'Cold outreach']));
     expect(tabs.map((t) => t.label).join(' ')).not.toMatch(/Twenty|Sandbox/);
     expect(elements(page).find((e) => typeof e.type === 'function' && e.type.name === 'ColdOutreachTab')?.props).toEqual(expect.objectContaining({ admin: true }));

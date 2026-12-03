@@ -222,12 +222,12 @@ export function MeetingForm({ fos, initial, mode }: { fos: { id: string; name: s
         {joinLink ? <p role="alert" className="text-[13px] text-red-700">That is a link to join the meeting, not its recording. Paste the recording link from OneDrive.</p> : null}
 
         {existing ? (
-          <div role="status" className="flex items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[13px] text-amber-900">
+          <div role="status" className="flex items-center gap-3 rounded-xl border border-line bg-white px-4 py-3 text-[13px] text-ink-900">
             <span className="flex-1">This meeting is already in Cadence.</span>
             <Link href={`/meetings/${existing}`} className="btn-secondary btn-sm">Open it</Link>
           </div>
         ) : parsed && !invalid ? (
-          <div className={clsx('flex items-center gap-5 rounded-xl border p-3', plays ? 'border-emerald-200 bg-emerald-50/40' : 'border-line bg-canvas/50')} aria-live="polite" aria-busy={reading}>
+          <div className={clsx('flex items-center gap-5 rounded-xl border p-3', plays ? 'border-line bg-white' : 'border-line bg-canvas/50')} aria-live="polite" aria-busy={reading}>
             {reading && !plays ? (
               <div className="aspect-video w-[300px] shrink-0 animate-pulse rounded-lg bg-ink-100" />
             ) : plays ? (
@@ -239,7 +239,7 @@ export function MeetingForm({ fos, initial, mode }: { fos: { id: string; name: s
               {reading && !plays ? (
                 <div className="text-[15px] text-ink-600">Reading the link…</div>
               ) : plays ? (
-                <div className="flex items-center gap-2 text-[15px] font-medium text-emerald-800"><span className="grid h-6 w-6 place-items-center rounded-full bg-emerald-600 text-white"><IconCheck size={13} /></span>Plays in Cadence</div>
+                <div className="flex items-center gap-2 text-[15px] font-medium text-ink-900"><IconCheck size={16} className="text-brand-700" />Plays in Cadence</div>
               ) : (
                 <div className="flex items-center gap-2 text-[15px] font-medium text-ink-800">{parsed.isJoinLink ? 'Meeting link, no recording' : `Opens in ${OPENS_IN[parsed.provider] ?? 'a new tab'}`}{sharePointWithoutPlayer ? <EmbedGuide /> : null}</div>
               )}
@@ -274,9 +274,9 @@ export function MeetingForm({ fos, initial, mode }: { fos: { id: string; name: s
           {PRODUCTS.map((product) => {
             const on = products.includes(product);
             return (
-              <label key={product} className={clsx('flex cursor-pointer items-center gap-2 rounded-full border px-3.5 py-1.5 text-[13px] transition', on ? 'border-brand-300 bg-brand-50 text-brand-800' : 'border-line bg-white text-ink-700 hover:border-ink-300')}>
+              <label key={product} className={clsx('flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-1.5 text-[13px] transition', on ? 'border-ink-900 bg-white text-ink-900' : 'border-line bg-white text-ink-700 hover:border-ink-300')}>
                 <input type="checkbox" name="products" value={product} checked={on} onChange={() => setProducts((list) => (on ? list.filter((p) => p !== product) : PRODUCTS.filter((p) => p === product || list.includes(p))))} className="sr-only" />
-                <span className={clsx('grid h-4 w-4 place-items-center rounded-full border', on ? 'border-brand-600 bg-brand-600 text-white' : 'border-ink-300')}>{on ? <IconCheck size={10} /> : null}</span>
+                <span className={clsx('grid h-4 w-4 place-items-center rounded border', on ? 'border-brand-600 bg-brand-600 text-white' : 'border-ink-300')}>{on ? <IconCheck size={10} /> : null}</span>
                 {optionLabel(product)}
               </label>
             );

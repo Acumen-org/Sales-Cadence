@@ -133,7 +133,7 @@ export function CampaignForm({ sequences, pods, products, defaultStartDate, defa
               </Field>
             </div>
             {/* The window's capacity: live numbers, red when the audience does not fit. */}
-            <div role="status" className={`rounded-lg px-3 py-2.5 text-[12.5px] ${planError || plan?.tooShort || overCapacity ? 'border border-red-200 bg-red-50/70 text-red-800' : 'bg-canvas text-ink-700'}`}>
+            <div role="status" className={`rounded-lg px-3 py-2.5 text-[12.5px] ${planError || plan?.tooShort || overCapacity ? 'border border-line bg-white text-red-800' : 'bg-canvas text-ink-700'}`}>
               {planError ? planError : !plan ? <span className="text-ink-400">Working out the window…</span> : plan.tooShort ? (
                 <>This sequence spans <span className="font-medium">{plan.durationDays}</span> days; the campaign runs {fields.startDate} to {fields.endDate}.{plan.endDateThatFits ? <> Ending on <button type="button" className="font-medium underline" onClick={() => set({ endDate: plan.endDateThatFits! })}>{plan.endDateThatFits}</button> would fit.</> : null}</>
               ) : (

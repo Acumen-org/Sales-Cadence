@@ -147,7 +147,7 @@ function CrmToolbar({ pods, fos, products, tiers, types, q, pod, fo, product, so
       <button type="button" onClick={() => update({ mip: mip ? null : '1' })} aria-pressed={mip} className={`btn-secondary !text-[12.5px] ${mip ? '!border-brand-300 !bg-brand-50 !text-brand-800' : ''}`} title="Most-important people">MIP</button>
       <button type="button" onClick={() => setShowMore(!showMore)} aria-expanded={showMore} aria-controls={panelId} className={`btn-secondary !text-[12.5px] ${showMore || moreCount ? '!border-brand-300 !bg-brand-50 !text-brand-800' : ''}`}>
         <IconFilter size={14} /> Filters
-        {moreCount ? <span className="rounded-full bg-brand-600 px-1.5 text-[11px] font-semibold leading-[17px] text-white">{moreCount}</span> : null}
+        {moreCount ? <span className="tabular-nums text-ink-500">{moreCount}</span> : null}
       </button>
       <SortControl value={sort} dir={dir} options={SORTS} defaultValue="name" label="Sort people" />
 

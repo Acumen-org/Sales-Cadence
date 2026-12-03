@@ -174,6 +174,7 @@ const TITLES: Record<string, string> = {
   teams_transcript_fetch: 'Teams transcript asked of Microsoft',
   recording_looked_up: 'Recording looked up in Microsoft 365',
   recording_copied: 'Recording copied to the company library',
+  start_from_now: 'Meetings from Baserow: starting point moved to now',
   queued_existing: 'Existing recordings queued for the company library',
   mip_stars_set: 'Most-important-person stars changed',
   suppression_widened: 'Old opt-outs covered on every key',

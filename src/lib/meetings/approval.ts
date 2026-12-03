@@ -190,12 +190,13 @@ export async function mayOpenDeclined(a: Actor, m: { bookedById: string | null; 
 /**
  * What a save sets on the meeting's approval, worked out before it is written. A meeting asks when it
  * is saved without a link for the first time (new, or its link taken off); a meeting already without
- * a link keeps its approval, so one saved before approvals began is never asked about.
+ * a link keeps its approval, so one saved before approvals began is never asked about. `user` is who
+ * saves it; null when nobody does (an import), which never approves a meeting by adding it.
  */
 export async function approvalForSave(
   next: { sourceUrl: string; bookedById: string },
   before: { sourceUrl: string; approval: MeetingApproval | null; bookedById: string | null } | null,
-  user: Actor,
+  user: Actor | null,
   now = new Date(),
 ): Promise<{ data: { approval?: MeetingApproval | null; approvalById?: string | null; approvalAt?: Date | null }; ask: boolean; cleared: boolean }> {
   if (!lacksRecording(next.sourceUrl)) {
@@ -206,18 +207,22 @@ export async function approvalForSave(
     // Still waiting, but booked by someone else now: their Sales Leader is asked.
     return { data: {}, ask: before.approval === 'WAITING' && before.bookedById !== next.bookedById, cleared: false };
   }
-  if (canApproveMeeting(user, { bookedById: next.bookedById, bookerPodIds: await bookerPodIds(next.bookedById) })) {
+  if (user && canApproveMeeting(user, { bookedById: next.bookedById, bookerPodIds: await bookerPodIds(next.bookedById) })) {
     return { data: { approval: 'APPROVED', approvalById: user.id, approvalAt: now }, ask: false, cleared: false };
   }
   return { data: { approval: 'WAITING', approvalById: null, approvalAt: null }, ask: true, cleared: false };
 }
 
-/** Ask the approvers, after the save. Returns the words for the one who saved it. */
-export async function askForApproval(meetingId: string, from: { id: string }): Promise<string> {
+/**
+ * Ask the approvers, after the save. Returns the words for the one who saved it. `from` is the user
+ * who saved it, or the name of the system that did (an import): the bell then says that name.
+ */
+export async function askForApproval(meetingId: string, from: { id: string } | { label: string }): Promise<string> {
   const m = await prisma.meeting.findUnique({ where: { id: meetingId }, select: { title: true, occurredAt: true, bookedById: true, bookedBy: { select: { name: true } } } });
   if (!m) return '';
   const approvers = await meetingApprovers(m.bookedById);
-  await notify(approvers.ids.filter((id) => id !== from.id), { kind: 'meeting_approval', fromUserId: from.id, payload: { meetingId, title: m.title, day: meetingDay(m.occurredAt), bookedBy: m.bookedBy?.name ?? null, admins: approvers.admins } });
+  const fromId = 'id' in from ? from.id : null;
+  await notify(approvers.ids.filter((id) => id !== fromId), { kind: 'meeting_approval', fromUserId: fromId, payload: { meetingId, title: m.title, day: meetingDay(m.occurredAt), bookedBy: m.bookedBy?.name ?? null, admins: approvers.admins, ...('label' in from ? { from: from.label } : {}) } });
   return `It has no recording, so ${approverWords(approvers)} will approve it.`;
 }
 

@@ -39,7 +39,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
       {methods.microsoft ? (
         <form action="/api/auth/microsoft" method="get" className="mt-8 space-y-4">
           {next ? <input type="hidden" name="next" value={next} /> : null}
-          {refused ? <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{refused}</p> : null}
+          {refused ? <p role="alert" className="rounded-md bg-white px-3 py-2 text-sm text-red-700">{refused}</p> : null}
           <button type="submit" className="btn-primary w-full gap-2"><MicrosoftMark />Sign in with Microsoft</button>
           <label className="flex cursor-pointer items-center gap-2 text-[13px] text-ink-700">
             <input type="checkbox" name="remember" />

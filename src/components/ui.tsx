@@ -72,45 +72,34 @@ export function Card({ children, className, title, actions, flush }: { children:
 /* Badges, dots, avatars                                                      */
 /* -------------------------------------------------------------------------- */
 
+/**
+ * A status is a word, not a coloured pill (owner, 2 Dec 2026): no fill, no border, no dot. The tone
+ * only sets the ink: quiet for what is merely so, full ink for what matters, red for what stops work.
+ * Badges side by side are parted by a middle dot (globals.css, `.badge + .badge`).
+ */
 const BADGE_TONES = {
-  gray: 'border-ink-200/70 bg-[#f8faf9] text-ink-600',
-  blue: 'border-brand-200/60 bg-brand-50 text-brand-800',
-  green: 'border-emerald-200/60 bg-emerald-50 text-emerald-800',
-  amber: 'border-amber-200/70 bg-amber-50 text-amber-800',
-  red: 'border-red-200/70 bg-red-50 text-red-700',
-  purple: 'border-violet-200/60 bg-violet-50 text-violet-700',
-  sky: 'border-sky-200/60 bg-sky-50 text-sky-800',
+  gray: 'text-ink-500',
+  blue: 'text-ink-700',
+  green: 'text-ink-700',
+  amber: 'text-ink-900',
+  red: 'text-red-700',
+  purple: 'text-ink-700',
+  sky: 'text-ink-700',
 } as const;
 
 export type BadgeTone = keyof typeof BADGE_TONES;
 
-export function Badge({ children, tone = 'gray', className, dot }: { children: ReactNode; tone?: BadgeTone; className?: string; dot?: boolean }) {
+export function Badge({ children, tone = 'gray', className }: { children: ReactNode; tone?: BadgeTone; className?: string; /** Kept for callers; a status carries no dot. */ dot?: boolean }) {
   return (
     <span title={typeof children === 'string' ? children : undefined} className={clsx('badge', BADGE_TONES[tone], className)}>
-      {dot ? <span className={clsx('dot', DOT_TONES[tone])} /> : null}
       <span className="min-w-0 truncate">{children}</span>
     </span>
   );
 }
 
-const DOT_TONES: Record<BadgeTone, string> = {
-  gray: 'bg-ink-300',
-  blue: 'bg-brand-500',
-  green: 'bg-emerald-500',
-  amber: 'bg-amber-500',
-  red: 'bg-red-500',
-  purple: 'bg-violet-500',
-  sky: 'bg-sky-500',
-};
-
-/** Coloured dot + label, the way Outreach shows "17 Active". */
+/** A status in a sentence or a cell: the label, in its tone's ink. */
 export function StatusDot({ tone = 'green', children }: { tone?: BadgeTone; children: ReactNode }) {
-  return (
-    <span className="inline-flex items-center gap-2 text-[13.5px] text-ink-700">
-      <span className={clsx('dot', DOT_TONES[tone])} />
-      {children}
-    </span>
-  );
+  return <span className={clsx('text-[13.5px]', BADGE_TONES[tone])}>{children}</span>;
 }
 
 const AVATAR_TONES = [
@@ -335,7 +324,7 @@ export function Tabs({ tabs, current, inset = true, scroll }: { tabs: { key: str
           >
             {t.label}
             {typeof t.count === 'number' ? (
-              <span className={clsx('rounded-full px-1.5 text-[12px] font-medium tabular-nums leading-5 sm:px-2', active ? 'bg-brand-100 text-brand-800' : 'bg-canvas text-ink-900')}>{t.count}</span>
+              <span className={clsx('text-[12.5px] font-normal tabular-nums', active ? 'text-ink-600' : 'text-ink-400')}>{t.count}</span>
             ) : null}
           </Link>
         );
@@ -358,14 +347,13 @@ export function Stat({ label, value, hint, tone, icon }: { label: string; value:
   );
 }
 
+/**
+ * A note above or inside a page. White with a rule down its left edge, never a tinted box (owner,
+ * 2 Dec 2026): the rule is red for an error, dark for a warning, and the line colour otherwise.
+ */
 export function Notice({ tone = 'info', children }: { tone?: 'info' | 'warn' | 'error' | 'success'; children: ReactNode }) {
-  const cls = {
-    info: 'bg-brand-50 text-brand-800 border-brand-100',
-    warn: 'bg-amber-50 text-amber-800 border-amber-200',
-    error: 'bg-red-50 text-red-800 border-red-200',
-    success: 'bg-emerald-50 text-emerald-800 border-emerald-200',
-  }[tone];
-  return <div className={clsx('rounded-xl border px-3.5 py-2.5 text-[13px]', cls)}>{children}</div>;
+  const rule = { info: 'border-l-ink-300', warn: 'border-l-ink-900', error: 'border-l-red-600', success: 'border-l-brand-600' }[tone];
+  return <div className={clsx('rounded-md border border-l-[3px] border-line bg-white px-3.5 py-2.5 text-[13px] text-ink-800', rule)}>{children}</div>;
 }
 
 const FORM_CONTROLS = new Set(['input', 'select', 'textarea']);
