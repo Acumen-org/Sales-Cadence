@@ -340,7 +340,7 @@ export function Stat({ label, value, hint, tone, icon }: { label: string; value:
       <div className="min-w-0">
         <div className="text-[11px] font-medium text-ink-500">{label}</div>
         {/* A colour is a signal, so zero never gets one: a green 0 replies reads as a good result. */}
-        <div className={clsx('mt-3 text-[30px] font-semibold leading-tight tracking-[-0.04em] tabular-nums', value === 0 || value === '0' || value === '0%' ? 'text-ink-400' : tone === 'warn' ? 'text-amber-700' : tone === 'good' ? 'text-brand-700' : 'text-ink-900')}>{value}</div>
+        <div className={clsx('mt-3 text-[30px] font-semibold leading-tight tracking-[-0.04em] tabular-nums', value === 0 || value === '0' || value === '0%' ? 'text-ink-400' : tone === 'warn' ? 'text-ink-900' : tone === 'good' ? 'text-brand-700' : 'text-ink-900')}>{value}</div>
         {hint ? <div className="text-[12px] text-ink-500">{hint}</div> : null}
       </div>
     </div>

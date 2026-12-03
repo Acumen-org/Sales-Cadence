@@ -247,6 +247,20 @@ function parseGroupedText(text: string): TranscriptCue[] | null {
   return cues.length ? cues : null;
 }
 
+/**
+ * Whether a transcript carries times. One pasted as plain text does not (every line "starts" at
+ * zero): it can be read and searched, but it cannot follow a recording, and a timed one may take
+ * its place.
+ */
+export function isTimedTranscript(cues: TranscriptCue[]): boolean {
+  return cues.some((c) => c.start > 0 || c.end !== null);
+}
+
+/** The same, for a stored transcript. */
+export function transcriptHasTimes(raw: string | null | undefined, format?: string | null): boolean {
+  return Boolean(raw) && isTimedTranscript(parseTranscript(raw!, (format as TranscriptFormat | null) ?? undefined).cues);
+}
+
 /** A cue without an end lasts until the next turn, rather than capturing the whole recording. */
 export function activeCueIndex(cues: TranscriptCue[], time: number): number | null {
   for (let i = cues.length - 1; i >= 0; i--) {

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import clsx from 'clsx';
 import type { MeetingProvider } from '@prisma/client';
-import { activeCueIndex, formatCueTime, parseTranscript, type TranscriptCue, type TranscriptFormat } from '@/lib/meetings/transcript';
+import { activeCueIndex, formatCueTime, isTimedTranscript, parseTranscript, type TranscriptCue, type TranscriptFormat } from '@/lib/meetings/transcript';
 import { IconExternal, IconSearch } from '@/components/icons';
 
 type Props = {
@@ -95,7 +95,7 @@ export function MeetingStage(p: Props) {
 
   // A transcript pasted as plain text carries no times: it can be read and searched, but it cannot
   // follow the recording (every line would "start" at zero, and the last one would light up).
-  const timed = useMemo(() => cues.some((c) => c.start > 0 || c.end !== null), [cues]);
+  const timed = useMemo(() => isTimedTranscript(cues), [cues]);
   const canSeek = Boolean(p.mediaUrl) && !mediaFailed && timed;
 
   const seek = (seconds: number) => {
@@ -205,7 +205,7 @@ export function MeetingStage(p: Props) {
                 {filtered.length === 0 ? <li className="px-4 py-6 text-center text-[13px] text-ink-400">Nothing matches “{q}”.</li> : null}
               </ol>
               {!timed ? (
-                <p className="border-t border-line px-4 py-2 text-[11.5px] text-ink-600">This transcript has no times, so it cannot follow the recording. One fetched from Teams, or pasted from the meeting's .vtt file, does.</p>
+                <p className="border-t border-line px-4 py-2 text-[11.5px] text-ink-600">This transcript has no times, so it cannot follow the recording. One from Teams, or the meeting's .vtt file, does.</p>
               ) : !canSeek ? (
                 <p className="border-t border-line px-4 py-2 text-[11.5px] text-ink-600">Timestamps are for reference. Seeking needs a recording that plays here.</p>
               ) : null}

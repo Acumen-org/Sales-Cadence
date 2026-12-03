@@ -45,7 +45,7 @@ export function PlannedCampaignDetail({ campaign: c, manager, editor = manager, 
       <div className="relative flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
           <Link href={back.href} className="text-[12.5px] font-medium text-[#c1d4ca] hover:text-white">← {back.label}</Link>
-          <p className="mt-4 flex items-center gap-2 text-[10.5px] font-semibold uppercase tracking-[0.16em] text-[#d5e9ad]"><IconCampaigns size={13} /> {cold ? 'Cold campaign' : 'Campaign'}<span className={`rounded-full px-2 py-0.5 text-[10.5px] normal-case tracking-normal ${c.status === 'ACTIVE' ? 'bg-[#d5e9ad] text-[#203e35]' : 'bg-white/10 text-white'}`}>{campaignStatusLabel(c.status)}</span></p>
+          <p className="mt-4 flex items-center gap-2 text-[10.5px] font-semibold uppercase tracking-[0.16em] text-[#d5e9ad]"><IconCampaigns size={13} /> {cold ? 'Cold campaign' : 'Campaign'}<span className={`text-[11.5px] normal-case tracking-normal ${c.status === 'ACTIVE' ? 'text-[#d5e9ad]' : 'text-white/80'}`}>{campaignStatusLabel(c.status)}</span></p>
           <h1 className="mt-2 break-words text-[30px] font-semibold leading-tight tracking-[-0.03em]">{c.name}</h1>
           {c.eventId ? <p className="mt-1 text-[13px] text-[#c1d4ca]">{c.eventPhase === 'POST' ? 'Post-event' : 'Pre-event'} campaign: <span className="font-medium text-white">{c.eventName ?? 'chosen on the Sales Portal'}</span></p> : null}
         </div>

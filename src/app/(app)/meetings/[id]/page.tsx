@@ -16,7 +16,7 @@ import { FavouriteButton } from '@/components/meetings/favourite-button';
 import { formatInstant, formatLocalDate } from '@/lib/dates';
 import { meetingDay } from '@/lib/meetings/day';
 import { parseAnalysis } from '@/lib/meetings/analysis';
-import { parseTranscript, talkShare } from '@/lib/meetings/transcript';
+import { isTimedTranscript, parseTranscript, talkShare } from '@/lib/meetings/transcript';
 import { parseMeetingLink, platformLabel } from '@/lib/meetings/providers';
 import { addRecordingLinkAction, canManageMeetingAction, deleteMeetingAction, saveTranscriptAction } from '@/lib/actions/meetings';
 import { ActionButton, ActionForm } from '@/components/action-form';
@@ -67,7 +67,10 @@ export default async function MeetingPage({ params, searchParams }: { params: Pr
   // S27: an analysis "in progress" for over ten minutes was cut off (a restart): offered again.
   const analysisStale = meeting.analysisStatus === 'PENDING' && meeting.updatedAt.getTime() < Date.now() - 10 * 60_000;
   // Who spoke how much, from the transcript as it stands - the same normalised cues the reader sees.
-  const liveTalk = meeting.transcript ? talkShare(parseTranscript(meeting.transcript, (meeting.transcriptFormat as never) ?? undefined).cues) : [];
+  const cues = meeting.transcript ? parseTranscript(meeting.transcript, (meeting.transcriptFormat as never) ?? undefined).cues : [];
+  const liveTalk = talkShare(cues);
+  // A transcript with no times cannot follow the recording, so it may be replaced by one that has them.
+  const untimed = Boolean(meeting.transcript) && !isTimedTranscript(cues);
   // A declined meeting is read only until it is added back.
   const mayEdit = !declined && (await canManageMeetingAction(id));
   const { rules } = await getSettings();
@@ -182,15 +185,16 @@ export default async function MeetingPage({ params, searchParams }: { params: Pr
             transcriptFormat={meeting.transcriptFormat}
           />
 
-          {mayEdit && !meeting.transcript ? (
-            <Card title="Add a transcript">
+          {mayEdit && (!meeting.transcript || untimed) ? (
+            <Card title={untimed ? 'Replace the transcript' : 'Add a transcript'}>
               <ActionForm action={saveTranscriptAction} className="space-y-3 p-4">
                 <input type="hidden" name="meetingId" value={meeting.id} />
-                <Field label="Transcript">
-                  <TranscriptInput name="transcript" label="Transcript" rows={8} />
+                {untimed ? <p className="text-[13px] text-ink-600">The transcript above has no times, so it cannot follow the recording. Paste the meeting&apos;s .vtt file from Teams here and it will. The analysis is cleared and can be run again.</p> : null}
+                <Field label={untimed ? 'Transcript with times' : 'Transcript'}>
+                  <TranscriptInput name="transcript" label={untimed ? 'Transcript with times' : 'Transcript'} rows={8} />
                 </Field>
                 <button type="submit" className="btn-primary">
-                  Save transcript
+                  {untimed ? 'Replace transcript' : 'Save transcript'}
                 </button>
               </ActionForm>
             </Card>
