@@ -1718,6 +1718,7 @@ The owner, after the first pass: "Account and people are still slow." Measured o
 - **Accounts' change check reads the ends of indexes**: the newest touch, enrollment, meeting, campaign, and the newest CRM change or deletion of a person (`twentyUpdatedAt`, `deletedAt`, both indexed by migration `20261204120000_person_change_indexes`). Not `syncedAt`, which every sync pass moves and would have thrown the kept figures away with it.
 - Both pages note each of their reads in the recent page times, and the Accounts probe says when the kept figures were used.
 - **More explanations, each from the code:** the "Number" heading on Meetings, "Next in the CRM" on People, "In campaign" and "Replies" on Accounts. Tasks' List / Task flow switch looks like every other switch.
+- **Measured after that deploy, and one more read fixed.** People: 0.02 to 0.08 s before its list (was 1.6 s) and 0.13 to 0.15 s for the list (was 0.66 s). Accounts' list: 0.1 to 0.3 s (was 0.4 to 1.1 s), its change check 8 to 22 ms (was 85 to 410 ms). What was left on Accounts was one tile: "People without an account" took 0.5 to 1.1 s, because its filter names all 4,700 listable companies as "not in". `countPeopleWithoutAccount` counts people per company in one grouped read and sorts them in memory; `counts-agree` checks it gives the filter's own number.
 
 ## Products tab; From and To on tier changes; All campaigns; one focus ring on a filter (owner, 4 December 2026)
 

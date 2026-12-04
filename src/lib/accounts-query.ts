@@ -364,6 +364,23 @@ export async function peopleWithoutAccountWhere(): Promise<Prisma.PersonCacheWhe
   return { OR: [{ companyId: null }, { companyId: { notIn: listable } }] };
 }
 
+/**
+ * How many of these people are under no account: the same people `peopleWithoutAccountWhere` picks,
+ * counted without it (4 Dec 2026). That filter names every listable company, 4,700 ids, as "not in",
+ * and counting with it took 0.5 to 1.1 s on production: most of what was left of the Accounts page.
+ * Here the people are counted per company in one grouped read and the sorting is done in memory.
+ */
+export async function countPeopleWithoutAccount(and: Prisma.PersonCacheWhereInput[]): Promise<number> {
+  const [{ kinds, blocked }, companies, groups] = await Promise.all([
+    directoryRules(),
+    prisma.companyCache.findMany({ where: { deletedAt: null }, select: { id: true } }),
+    prisma.personCache.groupBy({ by: ['companyId'], where: { AND: and }, _count: { _all: true } }),
+  ]);
+  const excluded = new Set(blocked);
+  const listable = new Set(companies.filter((c) => !kinds.internal.has(c.id) && !excluded.has(c.id) && !kinds.notAccount.has(c.id)).map((c) => c.id));
+  return groups.reduce((n, g) => (g.companyId && listable.has(g.companyId) ? n : n + g._count._all), 0);
+}
+
 // ---------------------------------------------------------------------------
 // Account detail
 // ---------------------------------------------------------------------------
