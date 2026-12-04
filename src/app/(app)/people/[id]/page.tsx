@@ -37,7 +37,7 @@ import { ActionIcon, IconExternal } from '@/components/icons';
 import { optionLabel, optionLabels } from '@/lib/twenty/labels';
 import { isUnmappedDndValue } from '@/lib/twenty/normalize';
 import { defaultTwentySchema } from '@/lib/twenty/twenty-schema';
-import { Avatar, Badge, Card, contactWarnings, crmStanding, enrollmentTone, enrollmentStatusLabel, KeyValue, Notice, RecordFields, RecordHeader, Surface, Tabs, TierBadge } from '@/components/ui';
+import { Avatar, Badge, Card, contactWarnings, crmStanding, enrollmentTone, enrollmentStatusLabel, KeyValue, Notice, PersonName, RecordFields, RecordHeader, Surface, Tabs, TierBadge } from '@/components/ui';
 import { campaignStatusLabel } from '@/lib/campaign-status';
 import { linkedinSubjectView } from '@/lib/linkedin/subject-view';
 import { LinkedInCard } from '@/components/linkedin/linkedin-card';
@@ -213,7 +213,7 @@ export default async function PersonPage({ params, searchParams }: { params: Pro
                   return <div className="divide-y divide-line">
                     {days.map((day) => <div key={day} className="px-4 py-3">
                       <div className={`text-[11.5px] font-medium ${day < today ? 'text-red-700' : day === today ? 'text-brand-700' : 'text-ink-500'}`}>{day < today ? `Overdue · ${formatLocalDate(day, 'long')}` : day === today ? 'Today' : formatLocalDate(day, 'long')}</div>
-                      <ul className="mt-2 space-y-1.5">{due.filter((t) => t.on === day).map((t) => <li key={t.id} className="flex flex-wrap items-center gap-3 text-[13px]"><ActionIcon action={t.action} size={14} /><Link href={`/tasks?task=${t.id}&mode=flow&tab=${day < today ? 'overdue' : day === today ? 'today' : 'upcoming'}&pod=&fo=`} className="font-medium text-ink-900 hover:text-brand-700">{t.label}</Link><span className="text-ink-500">step {t.stepIndex + 1} · {t.fo.name}</span></li>)}</ul>
+                      <ul className="mt-2 space-y-1.5">{due.filter((t) => t.on === day).map((t) => <li key={t.id} className="flex flex-wrap items-center gap-3 text-[13px]"><ActionIcon action={t.action} size={14} /><Link href={`/tasks?task=${t.id}&mode=flow&tab=${day < today ? 'overdue' : day === today ? 'today' : 'upcoming'}&pod=&fo=`} className="font-medium text-ink-900 hover:text-brand-700">{t.label}</Link><span className="inline-flex items-center gap-1 text-ink-500">step {t.stepIndex + 1} · <PersonName name={t.fo.name} size={18} /></span></li>)}</ul>
                     </div>)}
                   </div>;
                 })()}
@@ -245,7 +245,7 @@ export default async function PersonPage({ params, searchParams }: { params: Pro
                     >
                       <div className="border-b border-line bg-canvas/50 p-4"><RecordFields className="lg:grid-cols-4" items={[
                         { label: 'Campaign', value: e.campaign ? <Link href={`/campaigns/${e.campaign.id}`} className="text-brand-700 hover:underline">{e.campaign.name}</Link> : 'Direct enrollment' },
-                        { label: 'FO', value: e.fo.name },
+                        { label: 'FO', value: <PersonName name={e.fo.name} /> },
                         { label: 'Started', value: formatLocalDate(e.startDate, 'long') },
                         { label: 'Campaign status', value: e.campaign ? campaignStatusLabel(e.campaign.status) : null },
                       ]} /></div>
@@ -293,7 +293,7 @@ export default async function PersonPage({ params, searchParams }: { params: Pro
                         <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[12.5px] text-ink-600">
                           <span>{ACTION_LABELS[openNext.action]}</span>
                           <span className={openNext.dueDate < today ? 'font-medium text-red-700' : undefined}>Due {formatLocalDate(openNext.dueDate, 'long')}{openNext.dueDate < today ? ' (overdue)' : ''}</span>
-                          <span>{openNext.fo.name}</span>
+                          <PersonName name={openNext.fo.name} size={18} />
                           {openNext.repeat !== 'NONE' ? <span>{REPEAT_LABELS[openNext.repeat]}</span> : null}
                         </div>
                       </div>
@@ -381,7 +381,7 @@ type ProfilePerson = NonNullable<Awaited<ReturnType<typeof prisma.personCache.fi
  */
 function CrmProfile({ person, ownerName, podName, timezone, mayAddMeeting }: { person: ProfilePerson; ownerName: string | null; podName: string | null; timezone: string; mayAddMeeting: boolean }) {
   const profile = filled([
-    { label: 'Owner', value: ownerName },
+    { label: 'Owner', value: ownerName ? <PersonName name={ownerName} /> : null },
     { label: 'Pod', value: podName },
     { label: 'Tier', value: person.tier ? optionLabel(person.tier) : null },
     { label: 'Contact type', value: optionLabels(person.contactType, ' / ') },

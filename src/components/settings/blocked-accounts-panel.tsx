@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { blockAccountAction, searchAccountsToBlock, unblockAccountAction } from '@/lib/actions/blocked-accounts';
 import { IconLock, IconSearch } from '@/components/icons';
-import { Card, Empty, EmptyState } from '@/components/ui';
+import { Card, Empty, EmptyState, PersonName } from '@/components/ui';
 import { useConfirm } from '@/components/confirm-dialog';
 import { blockAccountConfirm, unblockAccountConfirm } from '@/lib/confirms';
 
@@ -122,7 +122,7 @@ export function BlockedAccountsPanel({ rows }: { rows: BlockedRow[] }) {
                       {row.domain ? <div className="text-xs text-ink-500">{row.domain}</div> : null}
                     </td>
                     <td className="text-[12.5px] text-ink-700">{row.reason || <Empty />}</td>
-                    <td className="text-[12.5px] text-ink-700">{row.byName || <Empty />}</td>
+                    <td className="text-[12.5px] text-ink-700">{row.byName ? <PersonName name={row.byName} size={18} /> : <Empty />}</td>
                     <td className="whitespace-nowrap text-[12.5px] text-ink-500">{row.at}</td>
                     <td className="text-right">
                       <button

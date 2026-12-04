@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { formatLocalDate } from '@/lib/dates';
 import type { LinkedInSubjectView } from '@/lib/linkedin/subject-view';
 import { IconExternal } from '@/components/icons';
-import { Badge, Card } from '@/components/ui';
+import { Badge, Card, PersonName } from '@/components/ui';
 
 const TONE = { PENDING: 'amber', ACCEPTED: 'green', WITHDRAWN: 'gray' } as const;
 const WORD = { PENDING: 'Request sent', ACCEPTED: 'Connected', WITHDRAWN: 'Withdrawn' } as const;
@@ -31,7 +31,7 @@ export function LinkedInCard({ view, hasLink, addLink }: { view: LinkedInSubject
           {a.tasks.map((t) => <li key={t.id} className="flex flex-wrap items-center gap-x-2 text-[12.5px]">
             <span className="font-medium text-ink-800">{t.label}</span>
             {t.dueDate ? <span className={t.overdue ? 'text-red-700' : 'text-ink-500'}>due {formatLocalDate(t.dueDate)}{t.overdue ? ' (overdue)' : ''}</span> : null}
-            {t.owner ? <span className="text-ink-500">· {t.owner}</span> : null}
+            {t.owner ? <span className="inline-flex items-center gap-1 text-ink-500">· <PersonName name={t.owner} size={18} /></span> : null}
           </li>)}
         </ul> : null}
       </li>)}

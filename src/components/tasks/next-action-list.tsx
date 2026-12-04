@@ -6,7 +6,7 @@ import { REPEAT_LABELS } from '@/lib/next-actions';
 import { refOf, subjectHref } from '@/lib/subject';
 import type { NextActionListRow } from '@/lib/tasks-query';
 import { ActionIcon, IconRefresh } from '@/components/icons';
-import { Avatar, Badge, Notice, RecordFields, Surface } from '@/components/ui';
+import { Avatar, Badge, Notice, PersonName, RecordFields, Surface } from '@/components/ui';
 import { SubjectBadges } from '@/components/subject-badges';
 import type { Cue } from '@/lib/sandbox/cues';
 import { NextActionControls } from './next-action-controls';
@@ -48,7 +48,7 @@ export function NextActionList({ items, selectedId, today, showFo, href, setBy =
           <span className="min-w-0 flex-1">
             <span className="flex items-center gap-2"><span className="min-w-0 flex-1 truncate text-[13px] font-medium text-ink-900">{name}</span><span className={`shrink-0 text-[12px] ${n.state === 'OPEN' && n.dueDate < today ? 'text-red-700' : 'text-ink-500'}`}>{n.state === 'OPEN' ? dueLabel(n.dueDate, today) : 'Done'}</span></span>
             <span className="mt-0.5 flex items-start gap-1.5 text-[12.5px] text-ink-700"><span className="mt-0.5 shrink-0 text-ink-500"><ActionIcon action={n.kind === 'MEETING' ? 'MEETING' : n.action} size={12} /></span><span className="line-clamp-2 break-words">{n.label}</span>{n.repeat !== 'NONE' ? <span className="mt-0.5 shrink-0 text-ink-400" title={REPEAT_LABELS[n.repeat]}><IconRefresh size={11} /></span> : null}</span>
-            <span className="mt-0.5 block truncate text-[11.5px] text-ink-500">{[n.createdById && setBy[n.createdById] ? `Set by ${setBy[n.createdById]} on ${formatLocalDate(n.createdAt.toISOString().slice(0, 10) as never)}` : null, showFo && (!n.createdById || n.createdById !== n.foUserId) ? `for ${n.fo.name}` : null].filter(Boolean).join(' ')}</span>
+            <span className="mt-0.5 flex min-w-0 items-center gap-1 overflow-hidden whitespace-nowrap text-[11.5px] text-ink-500">{n.createdById && setBy[n.createdById] ? <>Set by <PersonName name={setBy[n.createdById]} size={18} className="min-w-0" /> on {formatLocalDate(n.createdAt.toISOString().slice(0, 10) as never)}</> : null}{showFo && (!n.createdById || n.createdById !== n.foUserId) ? <>for <PersonName name={n.fo.name} size={18} className="min-w-0" /></> : null}</span>
           </span>
         </Link>
       </li>;
@@ -100,7 +100,7 @@ export function NextActionPanel({ item: n, today, timezone, nextUrl, nextWorking
     </div>
     <header className="border-b border-line bg-gradient-to-r from-brand-50/70 to-white p-5">
       <div className="mb-4 flex items-center gap-3"><Avatar name={name} shape="circle" size={44} /><div>{ref ? <Link href={subjectHref(ref)} className="text-xl font-semibold tracking-tight hover:text-brand-700">{name}</Link> : <span className="text-xl font-semibold tracking-tight">{name}</span>}<div className="mt-1 text-sm text-ink-500">{who?.jobTitle ?? 'Title missing'}</div></div><div className="ml-auto flex flex-wrap items-center justify-end gap-1.5">{cold ? <Badge tone="sky">Cold contact</Badge> : null}{chips.length ? <SubjectBadges badge={null} chips={chips} /> : warning ? <Badge tone="amber">{warning}</Badge> : null}<Badge tone={done || n.state !== 'OPEN' ? 'gray' : overdue ? 'red' : n.dueDate === today ? 'green' : 'blue'}>{done ? 'Done' : n.state !== 'OPEN' ? (n.state === 'CANCELLED' ? 'Stopped' : 'Done') : overdue ? 'Overdue' : n.dueDate === today ? 'Due today' : 'Upcoming'}</Badge></div></div>
-      <RecordFields items={[{ label: 'Company', value: who?.companyName ?? null }, { label: 'How', value: how }, { label: 'Due', value: formatLocalDate(n.dueDate, 'long') }, { label: 'Assigned to', value: n.fo.name }, { label: 'Email', value: who?.email ?? null }, { label: 'Phone', value: who?.phone ?? null }, ...(n.lastDoneAt ? [{ label: 'Last done', value: formatInstant(n.lastDoneAt, timezone) }] : [])]} />
+      <RecordFields items={[{ label: 'Company', value: who?.companyName ?? null }, { label: 'How', value: how }, { label: 'Due', value: formatLocalDate(n.dueDate, 'long') }, { label: 'Assigned to', value: <PersonName name={n.fo.name} /> }, { label: 'Email', value: who?.email ?? null }, { label: 'Phone', value: who?.phone ?? null }, ...(n.lastDoneAt ? [{ label: 'Last done', value: formatInstant(n.lastDoneAt, timezone) }] : [])]} />
       {closeWords && n.action === 'EMAIL' && !meeting ? <p className="mt-3 text-[12px] text-ink-500">{closeWords}</p> : null}
     </header>
     {n.state === 'OPEN' && !done ? (mayWork

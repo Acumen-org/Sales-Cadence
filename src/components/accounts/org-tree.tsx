@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { Avatar, Badge, type BadgeTone, Count } from '@/components/ui';
+import { Avatar, Badge, type BadgeTone, Count, PersonName } from '@/components/ui';
 
 export type TreePerson = {
   id: string;
@@ -40,7 +40,7 @@ export function OrgTree({ everyone }: { everyone: TreePerson[] }) {
         </div>
         {/* One quiet line: how often they were reached, when last, and by whom. */}
         <div className="mt-2 border-t border-line pt-2 text-[12px] text-ink-500">
-          {p.touches ? <><Count value={p.touches} className="!font-normal text-ink-700" /> touch{p.touches === 1 ? '' : 'es'}{p.lastTouch ? ` · last ${p.lastTouch}` : ''}</> : 'Not contacted yet'}{p.enrollment ? ` · ${p.enrollment.foName}` : ''}
+          {p.touches ? <><Count value={p.touches} className="!font-normal text-ink-700" /> touch{p.touches === 1 ? '' : 'es'}{p.lastTouch ? ` · last ${p.lastTouch}` : ''}</> : 'Not contacted yet'}{p.enrollment ? <> · <PersonName name={p.enrollment.foName} size={18} /></> : null}
         </div>
       </article>)}</div>
     </section>)}

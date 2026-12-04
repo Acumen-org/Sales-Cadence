@@ -3,7 +3,7 @@
 import { Fragment, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { createApiKeyAction, revokeApiKeyAction } from '@/lib/actions/api-keys';
-import { Badge, Card, EmptyState } from '@/components/ui';
+import { Badge, Card, EmptyState, PersonName } from '@/components/ui';
 import { IconLock } from '@/components/icons';
 import { useConfirm } from '@/components/confirm-dialog';
 import { revokeApiKeyConfirm } from '@/lib/confirms';
@@ -133,7 +133,7 @@ export function ApiKeysPanel({ rows, scopes, defaultDays, maxDays, appUrl }: { r
                       <td><Badge tone={STATE_TONE[row.state]}>{row.state}</Badge></td>
                       <td className="text-xs">{row.expires}</td>
                       <td className="text-xs">{row.lastUsed}{row.lastUsedIp ? <div className="text-ink-500">{row.lastUsedIp}</div> : null}</td>
-                      <td className="text-xs">{row.created}<div className="text-ink-500">{row.createdBy}</div></td>
+                      <td className="text-xs">{row.created}<div className="text-ink-500">{row.createdBy ? <PersonName name={row.createdBy} size={18} /> : null}</div></td>
                       <td className="whitespace-nowrap text-right">
                         <button type="button" className="btn-secondary btn-sm" onClick={() => setOpen(open === row.id ? null : row.id)} aria-expanded={open === row.id}>Requests</button>
                         {row.state === 'live' ? <button type="button" disabled={pending} className="btn-secondary btn-sm ml-1 !border-line !text-red-700 hover:!bg-white" onClick={() => revoke(row)}>Revoke</button> : null}
