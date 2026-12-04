@@ -94,14 +94,7 @@ export const REPORT_VIEW_STYLES = `
   .rx-stats { display: grid; gap: 14px; }
   .rx-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .rx-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .rx-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .rx-tools { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px; }
-  .rx-prod { display: grid; gap: 4px; align-content: start; padding: 18px 20px; overflow: visible; }
-  .rx-prod-name { display: flex; align-items: center; margin-bottom: 6px; font-size: 15px; font-weight: 600; color: #192b29; }
-  .rx-unit { margin-left: 8px; font-size: 13px; font-weight: 500; letter-spacing: 0; color: #65736e; }
-  .rx-facts { display: grid; gap: 8px; margin: 12px 0 0; padding: 12px 0 0; border-top: 1px solid #eef1ed; list-style: none; font-size: 13px; color: #40514d; }
-  .rx-facts li { display: flex; justify-content: space-between; gap: 12px; }
-  .rx-facts b { font-weight: 500; color: #192b29; font-variant-numeric: tabular-nums; }
   .rx-stat { display: grid; gap: 4px; align-content: start; padding: 16px 20px; overflow: visible; }
   .rx-k { font-size: 12.5px; font-weight: 500; color: #65736e; }
   .rx-v { font-size: 30px; font-weight: 600; line-height: 1.1; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; color: #192b29; }
@@ -226,7 +219,6 @@ export const REPORT_VIEW_STYLES = `
   }
   @media (max-width: 700px) {
     .rx-5, .rx-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .rx-3 { grid-template-columns: minmax(0, 1fr); }
   }
 `;
 

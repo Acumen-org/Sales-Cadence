@@ -66,7 +66,8 @@ test('Reports: a click shows at once while a slow server reads, and quick clicks
 test('Reports: Products shows each product, and Tier changes lists the moves From one tier To another', async ({ page }) => {
   await signIn(page, 'admin@cadence.local', 'admin12345');
   await page.goto('/reports?tab=products&pod=&fo=');
-  for (const name of ['PHH', 'Acubooth', 'Glynac']) await expect(page.locator('.rx-prod-name', { hasText: name })).toBeVisible();
+  const results = page.locator('section', { hasText: 'Results by product' });
+  for (const name of ['PHH', 'Acubooth', 'Glynac']) await expect(results.getByRole('cell', { name, exact: true })).toBeVisible();
   await expect(page.getByText('Interest in each product', { exact: true })).toBeVisible();
 
   await page.goto('/reports?tab=tier-changes&pod=&fo=');

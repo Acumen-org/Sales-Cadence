@@ -470,10 +470,16 @@ export function CampaignsView({ data, params, nav }: { data: CampaignsData; para
 
 /* ------------------------------------------------------------------ Products */
 
+const CONTACTED = '#24735e';
+const NOT_CONTACTED = '#b3ddcc';
+
 /**
  * Products (owner, 4 Dec 2026: "one tab dedicated to product level data ... well presented and only
- * the important stuff"). One card per product: meetings held and how that moved, then what led to
- * them. Then the interest in each: who wants it, how many are Tier 1, and how many were reached.
+ * the important stuff"; 5 Dec: "look better and easier to follow and be bit more visual"). Two
+ * cards, a row per product in the same order in both, one bar per row on a scale its rows share:
+ * what each product brought (meetings held, then booked, replies and outreach), and who wants it
+ * (the interested contacts, split into contacted in the period and not). Each figure shows once.
+ * No share of a whole across products: outreach for two products counts for both.
  */
 export function ProductsView({ data }: { data: ProductsData }) {
   const keys = new Set<string>(PRODUCTS);
@@ -487,48 +493,53 @@ export function ProductsView({ data }: { data: ProductsData }) {
   const before = new Map(data.previous.byProduct.map((r) => [r.key, r]));
   const interest = new Map(data.interest.map((r) => [r.product, r]));
   const zero = { sent: 0, replies: 0, booked: 0, meetings: 0, replyRate: 0 };
-  // A card for each product the team sells, and for another only when it has results in the period;
-  // one known only from contacts' interest is in the table below (seen on production, 4 Dec 2026).
+  // A row for each product the team sells, and for another only when it has results in the period;
+  // one known only from contacts' interest is in the interest card alone (seen on production, 4 Dec 2026).
   const results = (p: string) => { const r = now.get(p); return Boolean(r && (r.sent || r.replies || r.booked || r.meetings)); };
-  const carded = products.filter((p) => (PRODUCTS as readonly string[]).includes(p) || results(p));
+  const worked = products.filter((p) => (PRODUCTS as readonly string[]).includes(p) || results(p));
+  const mostHeld = Math.max(1, ...worked.map((p) => now.get(p)?.meetings ?? 0));
+  const mostInterested = Math.max(1, ...data.interest.map((r) => r.interested));
   return (
     <div className="rx">
-      <div className={`rx-stats ${carded.length >= 5 ? 'rx-5' : carded.length === 4 ? 'rx-4' : 'rx-3'}`}>
-        {carded.map((p, i) => {
-          const r = now.get(p) ?? zero;
-          const b = before.get(p);
-          return (
-            <section key={p} className="rx-card rx-prod">
-              <div className="rx-prod-name">{productLabel(p)}{i === 0 ? <Tip label="product figures">Outreach, replies and meetings booked count for the products of the campaign they belong to, so outreach for two products counts for both. A meeting held counts for the products it was tagged with.</Tip> : null}</div>
-              <div className="rx-v">{fmt(r.meetings)}<span className="rx-unit">{r.meetings === 1 ? 'meeting held' : 'meetings held'}</span></div>
-              <div className="rx-s"><Moved now={r.meetings} before={b?.meetings ?? 0} /></div>
-              <ul className="rx-facts">
-                <li><span>Meetings booked</span><b>{fmt(r.booked)}</b></li>
-                <li><span>Replies</span><b>{fmt(r.replies)}{r.sent ? <span className="rx-mut"> · {pct(r.replyRate)}</span> : null}</b></li>
-                <li><span>Outreach sent</span><b>{fmt(r.sent)}</b></li>
-                <li><span>Interested contacts</span><b>{fmt(interest.get(p)?.interested ?? 0)}</b></li>
-              </ul>
-            </section>
-          );
-        })}
-      </div>
+      <Card title="Results by product" tip={<Tip label="product figures">A meeting held counts for the products it was tagged with. A meeting booked counts for the products discussed on the call that booked it, else for its campaign&apos;s. Outreach and replies count for the products of their campaign, so outreach for two products counts for both.</Tip>}>
+        <div className="rx-scroll"><table className="rx-table rx-even">
+          <thead><tr><th className="rx-w">Product</th><th className="rx-wide">Meetings held</th><th className="rx-n">Against before</th><th className="rx-n">Meetings booked</th><th className="rx-n">Replies</th><th className="rx-n">Reply rate</th><th className="rx-n">Outreach sent</th></tr></thead>
+          <tbody>{worked.map((p) => {
+            const r = now.get(p) ?? zero;
+            return (
+              <tr key={p}>
+                <td className="rx-name">{productLabel(p)}</td>
+                <td><RowBar max={mostHeld} parts={[{ value: r.meetings, colour: CONTACTED, label: 'Meetings held' }]} /></td>
+                <td className="rx-n"><Moved now={r.meetings} before={before.get(p)?.meetings ?? 0} /></td>
+                <td className="rx-n"><Num n={r.booked} /></td>
+                <td className="rx-n"><Num n={r.replies} /></td>
+                <td className="rx-n">{r.sent ? pct(r.replyRate) : <span className="rx-zero">–</span>}</td>
+                <td className="rx-n"><Num n={r.sent} /></td>
+              </tr>
+            );
+          })}</tbody>
+        </table></div>
+      </Card>
       <Card title="Interest in each product" tip={<Tip label="interest">CRM contacts whose product interest names the product today, owned by the pod and FO chosen above. Contacted means at least one piece of outreach went out to them in the period. Discussed on calls counts the calls whose form named the product.</Tip>}>
         {data.interest.length || data.discussed.size ? (
-          <div className="rx-scroll"><table className="rx-table">
-            <thead><tr><th>Product</th><th className="rx-n">Interested contacts</th><th className="rx-n">Tier 1</th><th className="rx-n rx-w">Contacted in the period</th><th className="rx-n">Discussed on calls</th></tr></thead>
-            <tbody>{products.map((p) => {
-              const r = interest.get(p);
-              return (
-                <tr key={p}>
-                  <td className="rx-name">{productLabel(p)}</td>
-                  <td className="rx-n"><Num n={r?.interested ?? 0} /></td>
-                  <td className="rx-n"><Num n={r?.tier1 ?? 0} /></td>
-                  <td className="rx-n">{r ? <><Share n={r.contacted} of={r.interested} /><span className="rx-was">was {pct(share(r.contactedBefore, r.interested))}</span></> : <span className="rx-zero">–</span>}</td>
-                  <td className="rx-n"><Num n={data.discussed.get(p) ?? 0} /></td>
-                </tr>
-              );
-            })}</tbody>
-          </table></div>
+          <>
+            <div className="rx-pad-x"><Legend items={[{ label: 'Contacted in the period', colour: CONTACTED }, { label: 'Not contacted', colour: NOT_CONTACTED }]} /></div>
+            <div className="rx-scroll"><table className="rx-table rx-even">
+              <thead><tr><th className="rx-w">Product</th><th className="rx-wide">Interested contacts</th><th className="rx-n">Contacted</th><th className="rx-n">Tier 1</th><th className="rx-n">Discussed on calls</th></tr></thead>
+              <tbody>{products.map((p) => {
+                const r = interest.get(p);
+                return (
+                  <tr key={p}>
+                    <td className="rx-name">{productLabel(p)}</td>
+                    <td>{r ? <RowBar max={mostInterested} parts={[{ value: r.contacted, colour: CONTACTED, label: 'Contacted in the period' }, { value: r.interested - r.contacted, colour: NOT_CONTACTED, label: 'Not contacted' }]} /> : <RowBar max={0} parts={[]} shown="0" />}</td>
+                    <td className="rx-n">{r?.interested ? <span title={`${fmt(r.contacted)} of ${fmt(r.interested)}, was ${pct(share(r.contactedBefore, r.interested))} in the period before`}>{pct(share(r.contacted, r.interested))}</span> : <span className="rx-zero">–</span>}</td>
+                    <td className="rx-n"><Num n={r?.tier1 ?? 0} /></td>
+                    <td className="rx-n"><Num n={data.discussed.get(p) ?? 0} /></td>
+                  </tr>
+                );
+              })}</tbody>
+            </table></div>
+          </>
         ) : <Empty>No CRM contact names a product interest for this choice, and no call discussed one.</Empty>}
       </Card>
     </div>
