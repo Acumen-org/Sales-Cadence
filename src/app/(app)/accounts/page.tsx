@@ -22,6 +22,12 @@ import { PillList } from '@/components/pill-list';
 import { SortableHeader } from '@/components/sort-control';
 import { Badge, Count, Empty, EmptyState, IdentityCell, Surface, Toolbar, ViewHeader, Figures } from '@/components/ui';
 
+/** The domain under an account's name, as people say it: "aamcompany.com", not "https://aamcompany.com/". Nothing when it is the name. */
+function shortDomain(domain: string | null, name: string): string | null {
+  const short = (domain ?? '').trim().replace(/^https?:\/\//i, '').replace(/^www\./i, '').replace(/\/+$/, '');
+  return short && short.toLowerCase() !== name.trim().toLowerCase() ? short : null;
+}
+
 export default async function AccountsPage({ searchParams }: { searchParams: Promise<{ q?: string; scope?: string; pod?: string; fo?: string; product?: string; campaign?: string; sort?: string; dir?: string; page?: string }> }) {
   const started = performance.now();
   const user = await requireUser();
@@ -108,7 +114,7 @@ export default async function AccountsPage({ searchParams }: { searchParams: Pro
                 {rows.map((a) => (
                   <tr key={a.id}>
                     <td className="cell-name">
-                      <IdentityCell name={a.name} href={`/accounts/${a.id}`} sub={a.domain && a.domain.toLowerCase() !== a.name.toLowerCase() ? a.domain : null} />
+                      <IdentityCell name={a.name} href={`/accounts/${a.id}`} sub={shortDomain(a.domain, a.name)} />
                     </td>
                     {[a.pods, a.fos, a.products].map((items, index) =>
                       <td key={index} data-label={['Pods', 'FOs', 'Product'][index]} className={index === 1 ? undefined : 'hidden xl:table-cell'}>
