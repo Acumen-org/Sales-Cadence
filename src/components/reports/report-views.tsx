@@ -82,7 +82,8 @@ export function Stat({ label, value, change }: { label: string; value: string; c
 function Card({ title, tip, aside, children }: { title: ReactNode; tip?: ReactNode; aside?: ReactNode; children: ReactNode }) {
   return (
     <section className="rx-card">
-      <div className="rx-head"><h3 className="rx-title">{title}{tip}</h3>{aside ? <div className="rx-aside">{aside}</div> : null}</div>
+      {/* The title in a span of its own, so a heading reads as its words, without its i's text. */}
+      <div className="rx-head"><h3 className="rx-title"><span>{title}</span>{tip}</h3>{aside ? <div className="rx-aside">{aside}</div> : null}</div>
       {children}
     </section>
   );
@@ -281,7 +282,7 @@ export function TierChangesView({ data, params, podName, nav }: { data: TierChan
       </div>
       <section className="rx-card rx-duo">
         <div>
-          <div className="rx-head"><h3 className="rx-title">From what to what<Tip label="this table">Each row is the tier contacts had, each column the tier they moved to. Click a number to list those contacts below.</Tip></h3></div>
+          <div className="rx-head"><h3 className="rx-title"><span>From what to what</span><Tip label="this table">Each row is the tier contacts had, each column the tier they moved to. Click a number to list those contacts below.</Tip></h3></div>
           <div className="rx-scroll"><table className="rx-table rx-even rx-matrix">
             <thead><tr><th>From</th>{TIERS.map((t) => <th key={t} className="rx-n">To {optionLabel(t)}</th>)}</tr></thead>
             <tbody>{TIERS.map((from) => (

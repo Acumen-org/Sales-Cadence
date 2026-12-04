@@ -104,9 +104,9 @@ export const REPORT_VIEW_STYLES = `
   .rx-mut { color: #65736e; }
   .rx-zero { color: #a4afa8; }
   .rx-red { color: #b91c1c; font-weight: 500; }
-  .rx-t1 { color: #7e22ce; font-weight: 500; }
-  .rx-t2 { color: #0369a1; font-weight: 500; }
-  .rx-t3 { color: #40514d; font-weight: 500; }
+  .rx-t1 { color: #7e22ce; font-weight: 500; white-space: nowrap; }
+  .rx-t2 { color: #0369a1; font-weight: 500; white-space: nowrap; }
+  .rx-t3 { color: #40514d; font-weight: 500; white-space: nowrap; }
   .rx-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; padding: 18px 20px 14px; }
   .rx-title { margin: 0; display: inline-flex; align-items: center; font-size: 15px; font-weight: 600; letter-spacing: -0.015em; color: #192b29; }
   .rx-aside { font-size: 12.5px; color: #65736e; }

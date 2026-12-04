@@ -46,7 +46,8 @@ export function ReportFilters({ params, periods, pods, fos, showTier, showAudien
   const visibleFos = params.pod ? fos.filter((f) => f.podIds.includes(params.pod) || f.id === params.fo) : fos;
   const narrowed = Boolean(params.pod || params.fo || (showAudience && params.audience !== 'all'));
   return (
-    <div className="surface sticky top-2 z-30 p-3 lg:top-[18px]">
+    // Pinned where there is room for it; on a phone it would cover half the screen.
+    <div className="surface z-30 p-3 lg:sticky lg:top-[18px]">
       <div className="flex flex-wrap items-center gap-2.5">
         <nav aria-label="Period" className="inline-flex max-w-full gap-1 overflow-x-auto rounded-[14px] bg-[#eceeea] p-1 scroll-thin">
           {periods.map((p) => (
