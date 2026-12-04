@@ -24,7 +24,7 @@ import { PillList } from '@/components/pill-list';
 import { FavouriteButton } from '@/components/meetings/favourite-button';
 import { platformLabel } from '@/lib/meetings/providers';
 import { IconCalendar, IconPlus } from '@/components/icons';
-import { Badge, Empty, EmptyState, IdentityCell, Notice, Surface, Toolbar, ViewHeader } from '@/components/ui';
+import { Badge, Empty, EmptyState, IdentityCell, Notice, PersonName, Surface, Toolbar, ViewHeader } from '@/components/ui';
 
 const PAGE_SIZE = 50;
 
@@ -198,7 +198,7 @@ export default async function MeetingsPage({ searchParams }: { searchParams: Pro
                       </div>
                     </td>
                     <td data-label="Content"><div className="flex flex-wrap gap-1">{m.transcript ? <Badge tone="blue">Transcript</Badge> : null}{hasAiAnalysis(m.analysis, m.analysisModel, m.analysisStatus) ? <Badge tone="green">Analysis</Badge> : null}{!m.transcript && !hasAiAnalysis(m.analysis, m.analysisModel, m.analysisStatus) ? <Empty /> : null}</div></td>
-                    <td data-label="Booked by" className="break-words text-[12.5px]">{m.bookedBy?.name ?? <Empty />}</td>
+                    <td data-label="Booked by" className="break-words text-[12.5px]">{m.bookedBy?.name ? <PersonName name={m.bookedBy.name} size={18} /> : <Empty />}</td>
                   </tr>
                 ))}
               </tbody>

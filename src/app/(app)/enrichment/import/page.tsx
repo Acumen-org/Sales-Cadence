@@ -6,7 +6,7 @@ import { prisma } from '@/lib/db';
 import { canEnrich } from '@/lib/enrichment';
 import { formatInstant } from '@/lib/dates';
 import { workspaceTimezone } from '@/lib/workspace';
-import { Empty, Surface, ViewHeader } from '@/components/ui';
+import { Empty, PersonName, Surface, ViewHeader } from '@/components/ui';
 import { EnrichmentImportForm } from '@/components/enrichment/import-form';
 
 /** How a row's status reads in a one-line summary of an upload. */
@@ -25,6 +25,7 @@ export default async function ImportEnrichmentPage({ searchParams }: { searchPar
     prisma.enrichmentRow.groupBy({ by: ['batchId', 'status'], where: { batchId: { in: batches.map((b) => b.id) } }, _count: { _all: true } }),
     prisma.user.findMany({ where: { id: { in: [...new Set(batches.map((b) => b.createdById))] } }, select: { id: true, name: true } }),
   ]);
+  const authorOf = (id: string) => authors.find((a) => a.id === id)?.name ?? null;
   const summary = (id: string) => STATUS_WORDS.flatMap(([status, words]) => { const n = counts.find((c) => c.batchId === id && c.status === status)?._count._all ?? 0; return n ? [`${n.toLocaleString('en-US')} ${words}`] : []; }).join(' · ');
   return <div className="space-y-4 px-6 pb-8 pt-2">
     <Link href="/enrichment" className="btn-ghost btn-sm">Back to data readiness</Link>
@@ -38,7 +39,7 @@ export default async function ImportEnrichmentPage({ searchParams }: { searchPar
           <td className="text-ink-700">{b.entity === 'company' ? 'Accounts' : 'People'}</td>
           <td className="num tabular-nums">{b._count.rows.toLocaleString('en-US')}</td>
           <td className="text-[12.5px] text-ink-700">{summary(b.id) || <Empty />}</td>
-          <td className="whitespace-nowrap text-[12.5px] text-ink-600">{formatInstant(b.createdAt, workspaceTimezone())} · {authors.find((a) => a.id === b.createdById)?.name ?? 'Someone'}</td>
+          <td className="whitespace-nowrap text-[12.5px] text-ink-600">{formatInstant(b.createdAt, workspaceTimezone())} · {authorOf(b.createdById) ? <PersonName name={authorOf(b.createdById)!} size={18} /> : 'Someone'}</td>
         </tr>)}</tbody>
       </table></div> : <p className="px-5 pb-5 text-sm text-ink-500">Nothing uploaded yet. Export the records to enrich, fill in the file, and upload it here.</p>}
     </Surface>

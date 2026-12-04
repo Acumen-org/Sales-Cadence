@@ -106,42 +106,41 @@ test('Home counts cold work with CRM work: a cold step due today is in To reach 
   await expect(page.getByText('Send the PHH deck').first()).toBeVisible();
 });
 
-test('Reports: the audience switch keeps the period and view, the Calls view follows it, and the export is per audience', async ({ page }) => {
+test('Reports: the outreach choice keeps the period and the tab, the Calls tab follows it, and the export is per outreach', async ({ page }) => {
   await signIn(page, 'admin@cadence.local', 'admin12345');
   await page.goto('/reports?audience=all');
-  const which = page.getByRole('navigation', { name: 'Which outreach' });
-  await expect(which.getByRole('link', { name: 'All outreach', exact: true })).toHaveAttribute('aria-current', 'true');
-  await expect(which.getByRole('link', { name: 'CRM', exact: true })).toBeVisible();
-  // A period chosen first is kept when the audience changes (B042).
-  await page.getByRole('navigation', { name: 'Period' }).getByRole('link', { name: 'Last month', exact: true }).click();
-  await expect(page).toHaveURL(/from=/);
+  const outreach = page.getByLabel('Outreach', { exact: true });
+  await expect(outreach).toHaveValue('all');
+  // A period chosen first is kept when the outreach changes (B042).
+  await page.getByRole('navigation', { name: 'Period' }).getByRole('link', { name: '1 month', exact: true }).click();
+  await expect(page.getByRole('navigation', { name: 'Period' }).getByRole('link', { name: '1 month', exact: true })).toHaveAttribute('aria-current', 'true');
   const period = new URL(page.url()).searchParams;
-  await which.getByRole('link', { name: 'Cold outreach', exact: true }).click();
+  await outreach.selectOption('cold');
   await expect(page).toHaveURL(/audience=cold/);
   for (const k of ['from', 'to']) expect(new URL(page.url()).searchParams.get(k)).toBe(period.get(k));
-  // The cold view adds the funnel; every tile is there.
-  await expect(page.getByText('Sent', { exact: true }).first()).toBeVisible();
-  await expect(page.getByText('Moved to CRM').first()).toBeVisible();
+  await expect(page.getByText('Outreach sent', { exact: true }).first()).toBeVisible();
 
-  // The Calls view keeps the audience, and switching the audience keeps the Calls view.
+  // The Calls tab keeps the outreach, and changing the outreach keeps the Calls tab.
   await page.locator('main').getByRole('link', { name: 'Calls', exact: true }).first().click();
-  await expect(page).toHaveURL(/view=calls/);
+  await expect(page).toHaveURL(/tab=calls/);
   await expect(page).toHaveURL(/audience=cold/);
-  await which.getByRole('link', { name: 'All outreach', exact: true }).click();
-  await expect(page).toHaveURL(/view=calls/);
-  // All outreach is the default view, so the address leaves the audience out.
-  await expect(which.getByRole('link', { name: 'All outreach', exact: true })).toHaveAttribute('aria-current', 'true');
+  await page.getByLabel('Outreach', { exact: true }).selectOption('all');
+  await expect(page).toHaveURL(/tab=calls/);
+  // All outreach is the default, so the address leaves it out.
   await expect(page).not.toHaveURL(/audience=cold/);
 
-  // The export follows the audience and the view.
+  // Cold outreach has a tab of its own, with its funnel.
+  await page.locator('main').getByRole('link', { name: 'Cold outreach', exact: true }).first().click();
+  await expect(page.getByText('Moved to CRM').first()).toBeVisible();
+
+  // The export: one file with every tab, for the outreach chosen.
   for (const [audience, words, file] of [['all', 'All outreach', 'all-outreach'], ['crm', 'CRM', 'crm'], ['cold', 'Cold outreach', 'cold-outreach']] as const) {
     const res = await page.request.get(`/reports/export?audience=${audience}`);
     expect(res.status()).toBe(200);
     const html = await res.text();
     expect(html).toContain(`<h1>Cadence report, ${words},`);
+    expect(html).toContain('<h2>Tier activity</h2>');
     expect(res.headers()['content-disposition'] ?? '').toContain(`cadence-report-${file}-`);
-    const calls = await page.request.get(`/reports/export?audience=${audience}&view=calls`);
-    expect(await calls.text()).toContain(`<h1>Cadence calls report, ${words},`);
   }
   const body = await page.locator('main').innerText();
   expect(body).not.toMatch(/\bsandbox\b|\btwenty\b/i);

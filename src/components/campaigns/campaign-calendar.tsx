@@ -4,6 +4,7 @@ import { calendarDateLabel, calendarMonths, dateRangeLabel, monthGrid, shortDate
 import { addDays, diffDays } from '@/lib/dates';
 import { ActionIcon, IconChevronLeft, IconChevronRight, IconClose } from '@/components/icons';
 import { Modal } from '@/components/modal';
+import { PersonName } from '@/components/ui';
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const monthName = (month: string, short = false) => new Intl.DateTimeFormat('en-US', { month: short ? 'short' : 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${month}-01T12:00:00Z`));
@@ -12,7 +13,7 @@ const people = (n: number) => `${n} ${n === 1 ? 'person' : 'people'}`;
 const FOS_PER_DAY = 7;
 const fitsInADay = (n: number) => n <= FOS_PER_DAY + 1;
 function FoRow({ name, n, onClick }: { name: string; n: number; onClick: () => void }) {
-  return <button type="button" title={`Show ${name}'s calendar`} onClick={onClick} className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1 text-left text-[13px] text-ink-800 hover:bg-white"><span className="truncate">{name}</span><span className="tabular-nums text-ink-600">{n}</span></button>;
+  return <button type="button" title={`Show ${name}'s calendar`} onClick={onClick} className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1 text-left text-[13px] text-ink-800 hover:bg-white"><PersonName name={name} size={18} className="min-w-0" /><span className="tabular-nums text-ink-600">{n}</span></button>;
 }
 const mondayOf = (day: string) => addDays(day, -((weekday(day) + 6) % 7));
 /** A campaign of up to six weeks is one page; longer ones page by month. */

@@ -9,7 +9,7 @@ import { meetingDay } from '@/lib/meetings/day';
 import { ordinal } from '@/lib/meetings/numbering';
 import { workspaceTimezone } from '@/lib/workspace';
 import { PageFrame } from '@/components/page-frame';
-import { Badge, Card, Empty, KeyValue, RecordHeader } from '@/components/ui';
+import { Badge, Card, Empty, KeyValue, PersonName, RecordHeader } from '@/components/ui';
 import { CloseCheckForm, ReopenCheckButton, SetNumberForm } from '@/components/meetings/number-check-forms';
 
 const nth = (n: number) => `${ordinal(n)} meeting`;
@@ -59,7 +59,7 @@ export default async function NumberCheckPage({ params }: { params: Promise<{ id
                   <tr key={r.id} className={clsx(r.meeting.id === check.meetingId && 'bg-white')}>
                     <td className="whitespace-nowrap text-[12.5px]">{formatLocalDate(meetingDay(r.meeting.occurredAt), 'short')}</td>
                     <td className="text-[12.5px]"><Link href={`/meetings/${r.meeting.id}`} className="text-brand-700 hover:underline">{r.meeting.title}</Link></td>
-                    <td className="text-[12.5px]">{r.meeting.bookedBy?.name ?? <Empty />}</td>
+                    <td className="text-[12.5px]">{r.meeting.bookedBy?.name ? <PersonName name={r.meeting.bookedBy.name} size={18} /> : <Empty />}</td>
                     <td className="whitespace-nowrap text-[12.5px] tabular-nums">{r.meetingNumber ? nth(r.meetingNumber) : <Empty />}{r.numberSetTo !== null ? <Badge tone="sky" className="ml-1.5">Set by Biz Ops</Badge> : null}</td>
                     {checker && check.open ? <td><SetNumberForm attendeeId={r.id} current={r.meetingNumber} setTo={r.numberSetTo} label={`${r.meeting.title} on ${formatLocalDate(meetingDay(r.meeting.occurredAt), 'short')}`} /></td> : null}
                   </tr>
@@ -73,7 +73,7 @@ export default async function NumberCheckPage({ params }: { params: Promise<{ id
           <Card title="Raised">
             <div className="p-4">
               <KeyValue items={[
-                { k: 'By', v: `${check.raisedBy?.name ?? 'Someone'}, ${formatInstant(check.createdAt, tz)}` },
+                { k: 'By', v: check.raisedBy?.name ? <PersonName name={check.raisedBy.name}>{`${check.raisedBy.name}, ${formatInstant(check.createdAt, tz)}`}</PersonName> : `Someone, ${formatInstant(check.createdAt, tz)}` },
                 { k: 'Meeting', v: check.meeting ? <Link href={`/meetings/${check.meeting.id}`} className="text-brand-700 hover:underline">{check.meeting.title}</Link> : `Not saved (${formatLocalDate(check.meetingDay, 'short')})` },
                 { k: 'Shown', v: nth(check.shownNumber) },
                 { k: 'Should be', v: check.expectedNumber ? nth(check.expectedNumber) : <Empty /> },
@@ -87,7 +87,7 @@ export default async function NumberCheckPage({ params }: { params: Promise<{ id
             <Card title="Closed" actions={checker ? <ReopenCheckButton ticketId={check.id} /> : null}>
               <div className="p-4">
                 <KeyValue items={[
-                  { k: 'By', v: `${check.resolvedBy?.name ?? 'Biz Ops'}${check.resolvedAt ? `, ${formatInstant(check.resolvedAt, tz)}` : ''}` },
+                  { k: 'By', v: check.resolvedBy?.name ? <PersonName name={check.resolvedBy.name}>{`${check.resolvedBy.name}${check.resolvedAt ? `, ${formatInstant(check.resolvedAt, tz)}` : ''}`}</PersonName> : `Biz Ops${check.resolvedAt ? `, ${formatInstant(check.resolvedAt, tz)}` : ''}` },
                   { k: 'What they found', v: check.resolution ?? <Empty /> },
                 ]} />
               </div>

@@ -186,10 +186,10 @@ test('the rep\'s path: push and claim, a studio campaign, its step in both task 
   await expect(page.getByRole('link', { name: new RegExp(NAME.last) })).toHaveCount(0);
 
   // 7. Reports in all three views.
-  for (const [audience, words] of [['all', 'All outreach'], ['crm', 'CRM'], ['cold', 'Cold outreach']] as const) {
+  for (const audience of ['all', 'crm', 'cold'] as const) {
     await page.goto(`/reports?audience=${audience}`);
-    await expect(page.getByRole('link', { name: words, exact: true }).first()).toBeVisible();
-    await expect(page.getByText('Sent', { exact: true }).first()).toBeVisible();
+    await expect(page.getByLabel('Outreach', { exact: true })).toHaveValue(audience);
+    await expect(page.getByText('Outreach sent', { exact: true }).first()).toBeVisible();
   }
   expect(errors).toEqual([]);
 });

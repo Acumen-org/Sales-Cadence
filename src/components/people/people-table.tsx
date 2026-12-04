@@ -4,7 +4,7 @@ import { tagFilter, tagTone } from '@/lib/crm-tags';
 import { useFilterNavigation } from '@/components/filter-navigation';
 import Link from 'next/link';
 import { useEffect, useState, type ReactNode } from 'react';
-import { Badge, IdentityCell, type BadgeTone, TierBadge, Empty } from '@/components/ui';
+import { Badge, IdentityCell, PersonName, type BadgeTone, TierBadge, Empty } from '@/components/ui';
 import { optionLabel, optionLabels } from '@/lib/twenty/labels';
 import { PillList } from '@/components/pill-list';
 import { AddToCampaign, RemoveFromCampaigns } from '@/components/campaigns/add-to-campaign';
@@ -293,7 +293,7 @@ function ColdPeopleTable({ rows, canSelect, bulk }: ColdProps) {
                   <IdentityCell name={r.name} href={r.href} shape="circle" size={28} sub={r.sub} wrap />
                 </td>
                 {has('owner') ? <td className={`${COLD_CELL} ${WRAP_BADGES} break-words text-[12.5px]`}>
-                  {r.unclaimed ? <><Badge tone="amber">Unclaimed</Badge>{r.ownerLeft && r.owner ? <div className="mt-1 text-[12px] text-ink-500">{r.owner} left</div> : null}</> : r.owner ? <span className="text-ink-700">{r.owner}</span> : <span className="text-ink-300">-</span>}
+                  {r.unclaimed ? <><Badge tone="amber">Unclaimed</Badge>{r.ownerLeft && r.owner ? <div className="mt-1 text-[12px] text-ink-500">{r.owner} left</div> : null}</> : r.owner ? <PersonName name={r.owner} className="text-ink-700" /> : <span className="text-ink-300">-</span>}
                 </td> : null}
                 <td className={`${COLD_CELL} ${WRAP_BADGES}`}>
                   <SubjectBadges badge={r.badge} chips={r.chips} limit={2} />

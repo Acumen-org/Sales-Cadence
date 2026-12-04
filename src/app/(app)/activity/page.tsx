@@ -10,7 +10,7 @@ import { formatInstant, formatLocalDate, toLocalDate, todayIn } from '@/lib/date
 import { reportingRange, reportingTimezone } from '@/lib/reports-query';
 import { ActivityToolbar } from '@/components/activity/activity-toolbar';
 import { ActionIcon } from '@/components/icons';
-import { Badge, DataValue, EmptyState, EventDetail, Notice, Surface, Toolbar, ViewHeader } from '@/components/ui';
+import { Badge, DataValue, EmptyState, EventDetail, Notice, PersonName, Surface, Toolbar, ViewHeader } from '@/components/ui';
 
 type Search = { actor?: string; pod?: string; channel?: string; kind?: string; q?: string; before?: string; from?: string; to?: string; audience?: string };
 
@@ -55,6 +55,8 @@ async function ActivityContent({ searchParams }: { searchParams: Promise<Search>
     }),
     prisma.pod.findMany({ where: visiblePods === null ? {} : { id: { in: visiblePods } }, select: { id: true, name: true }, orderBy: { name: 'asc' } }),
   ]);
+  // A teammate's initials go only beside an actor who is a Cadence user, never beside a sync or a sender's handle.
+  const userIds = new Set(users.map((u) => u.id));
   const groups: Array<{ day: string; items: typeof page.items }> = [];
   for (const item of page.items) {
     const day = toLocalDate(item.at, reportingTimezone());
@@ -96,7 +98,7 @@ async function ActivityContent({ searchParams }: { searchParams: Promise<Search>
                   <div className="min-w-0 space-y-2">
                     <p className="break-words text-[14px] font-medium text-ink-900">{item.title}</p>
                     {item.subjectName ? <div className="flex flex-wrap items-center gap-x-3 gap-y-1">{item.subjectHref ? <Link href={item.subjectHref} className="text-[14px] font-medium text-brand-700 hover:underline">{item.subjectName}</Link> : <DataValue>{item.subjectName}</DataValue>}{item.companyName ? <DataValue>{item.companyName}</DataValue> : null}</div> : null}
-                    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[12px]"><span className="inline-flex items-center gap-2 text-ink-500">By <DataValue>{item.actorName ?? 'System'}</DataValue></span><EventDetail fields={item.fields} /></div>
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[12px]"><span className="inline-flex items-center gap-2 text-ink-500">By <DataValue>{item.actorName && item.actorId && userIds.has(item.actorId) ? <PersonName name={item.actorName} size={18} /> : item.actorName ?? 'System'}</DataValue></span><EventDetail fields={item.fields} /></div>
                   </div>
                   <div className="col-start-2 flex flex-wrap items-start gap-1.5 sm:col-start-auto sm:justify-end">{item.audience === 'cold' ? <Badge tone="sky">Cold outreach</Badge> : null}<Badge tone={item.tone === 'in' ? 'green' : 'gray'}>{item.kind === 'touch' ? item.icon === 'EMAIL' ? 'Email' : item.icon === 'CALL' ? 'Call' : item.icon === 'LINKEDIN' ? 'LinkedIn' : item.icon === 'MEETING' ? 'Meeting' : KIND_LABELS[item.kind] : KIND_LABELS[item.kind]}</Badge></div>
                 </li>

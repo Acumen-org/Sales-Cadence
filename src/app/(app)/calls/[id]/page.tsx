@@ -12,7 +12,7 @@ import { callOutcomes } from '@/lib/engine/outcomes';
 import { nextStepWords } from '@/lib/sandbox/history-notes';
 import { coldRef, personRef, subjectHref } from '@/lib/subject';
 import { optionLabels } from '@/lib/twenty/labels';
-import { Badge, Notice, RecordFields, Surface, ViewHeader } from '@/components/ui';
+import { Badge, Notice, PersonName, RecordFields, Surface, ViewHeader } from '@/components/ui';
 import { CloseFormButton, HandFormForm } from '@/components/calls/form-tools';
 
 const FLAG_WORDS: Record<string, string> = { long_voicemail: 'Long voicemail', no_conversation: 'Line connected, no conversation', called_opted_out: 'Called someone opted out' };
@@ -57,7 +57,7 @@ export default async function CallPage({ params }: { params: Promise<{ id: strin
       <div className="p-4">
         <RecordFields items={[
           { label: 'With', value: who },
-          { label: 'Rep', value: call.user?.name ?? null },
+          { label: 'Rep', value: call.user?.name ? <PersonName name={call.user.name} /> : null },
           { label: 'From', value: hears ? call.fromNumber : hidden },
           { label: 'To', value: hears ? call.toNumber : hidden },
           { label: 'Call status', value: call.twilioStatus },

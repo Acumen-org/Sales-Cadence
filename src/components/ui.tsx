@@ -5,6 +5,7 @@ import clsx from 'clsx';
 import { cloneElement, isValidElement, useId, type CSSProperties, type ReactElement, type ReactNode } from 'react';
 import { artFor, type Accent, type RecordArt } from '@/lib/accent';
 import { optionLabel, optionLabels } from '@/lib/twenty/labels';
+import { initialsOf, toneIndex } from '@/lib/avatar';
 import { enrollmentStatusLabel, enrollmentTone } from '@/lib/enrollment-labels';
 
 /* -------------------------------------------------------------------------- */
@@ -119,24 +120,11 @@ const AVATAR_TONES = [
 ];
 
 function toneFor(seed: string) {
-  let h = 0;
-  for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) % 1000;
-  return AVATAR_TONES[h % AVATAR_TONES.length];
+  return AVATAR_TONES[toneIndex(seed, AVATAR_TONES.length)];
 }
 
-export function initialsOf(name: string): string {
-  // Only word characters count, so "Company B - discovery (scheduled)" reads CD, not "C(".
-  const parts = name
-    .trim()
-    .split(/[\s.,/\\|_-]+/)
-    .map((w) => w.replace(/[^\p{L}\p{N}]/gu, ''))
-    .filter(Boolean);
-  if (!parts.length) return '?';
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
-}
+export { initialsOf };
 
-/** Initials avatar: rounded square for companies (like a logo tile), circle for people. */
 export function Avatar({ name, size = 32, shape = 'square', className, style }: { name: string; size?: number; shape?: 'square' | 'circle'; className?: string; style?: CSSProperties }) {
   return (
     <span
@@ -145,6 +133,20 @@ export function Avatar({ name, size = 32, shape = 'square', className, style }: 
       style={{ width: size, height: size, fontSize: Math.max(10, Math.round(size * 0.36)), ...style }}
     >
       {initialsOf(name)}
+    </span>
+  );
+}
+
+/**
+ * A teammate's name wherever it is written (owner, 4 Dec 2026: "apply these profile with colour and
+ * initial across the platform"): their initials in their own colour, then the name, on one line.
+ * The colour comes from the name, so a person is the same colour on every page.
+ */
+export function PersonName({ name, size = 20, className, children }: { name: string; size?: number; className?: string; /** What is written beside the initials, when it is more than the name (a link, "(removed)"). */ children?: ReactNode }) {
+  return (
+    <span className={clsx('inline-flex max-w-full items-center gap-1.5 align-middle', className)}>
+      <Avatar name={name} size={size} shape="circle" />
+      <span className="min-w-0 truncate">{children ?? name}</span>
     </span>
   );
 }

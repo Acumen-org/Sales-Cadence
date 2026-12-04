@@ -14,7 +14,7 @@ import { lastMeetingsCrmAudit } from '@/lib/meetings/crm-audit';
 import { getSettings, getTwentySchema } from '@/lib/settings';
 import { getTwentyClient } from '@/lib/twenty';
 import { recentEvents } from '@/lib/engine/ingest';
-import { Badge, Card, KeyValue, Surface, ViewHeader, Empty, Count } from '@/components/ui';
+import { Badge, Card, KeyValue, PersonName, Surface, ViewHeader, Empty, Count } from '@/components/ui';
 import { UsersPanel } from '@/components/settings/users-panel';
 import { h00ksConfigured, h00ksStatus } from '@/lib/calls/h00ks';
 import { leaverHasWork, leaverWork } from '@/lib/outreach/ownership';
@@ -709,7 +709,7 @@ async function H00ksNumbers({ users, timezone }: { users: { id: string; name: st
         { k: 'Last copied', v: status.lastOkAt ? formatInstant(new Date(status.lastOkAt), timezone) : <Empty /> },
         ...(status.lastError ? [{ k: 'h00ks said', v: <span className="text-red-700">{status.lastError}</span> }] : []),
       ]} />
-      {holders.length ? <table className="w-full"><tbody className="divide-y divide-line">{holders.map((u) => <tr key={u.id}><td className="py-1.5 pr-4 tabular-nums">{u.callerNumber}</td><td className="py-1.5 text-ink-700">{u.name}</td></tr>)}</tbody></table> : <p className="text-ink-500">Nobody has a number yet.</p>}
+      {holders.length ? <table className="w-full"><tbody className="divide-y divide-line">{holders.map((u) => <tr key={u.id}><td className="py-1.5 pr-4 tabular-nums">{u.callerNumber}</td><td className="py-1.5 text-ink-700"><PersonName name={u.name} size={18} /></td></tr>)}</tbody></table> : <p className="text-ink-500">Nobody has a number yet.</p>}
       {status.unmatched.length ? <p className="border-t border-line pt-2 text-[12.5px] text-ink-900">h00ks gives a number to people with no Cadence user under that email: {status.unmatched.map((m) => `${m.name ?? m.email ?? 'someone'} (${m.email ?? 'no email'}, ${m.number})`).join('; ')}. Make the email the same in both to match them.</p> : null}
       {without.length ? <p className="border-t border-line pt-2 text-[12.5px] text-ink-600">Reps without a calling line: {without.map((u) => u.name).join(', ')}.</p> : null}
     </div>

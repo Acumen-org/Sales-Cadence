@@ -7,7 +7,7 @@ import type { Role } from '@prisma/client';
 import { prisma } from '@/lib/db';
 import type { SessionUser } from '@/lib/auth/current-user';
 import { buildReports, reportingRange, type Activity, type ReportingRange } from '@/lib/reports-query';
-import { loadReportBundle } from '@/lib/reports-bundle';
+import { loadCampaigns, loadReportFrame, loadTeam } from '@/lib/reports-bundle';
 import { callReport } from '@/lib/calls/analytics';
 import { buildHome } from '@/lib/home-query';
 import { replyCount, repliesByRep, type Period } from '@/lib/outreach/metrics';
@@ -201,11 +201,11 @@ describe('Reports: All outreach, CRM and Cold outreach', () => {
 
   it('B038: a leader\'s "All pods" sticks, in Reports and in the export, and the pod select shows what was applied', async () => {
     const leader = session(b.users.alisa, [b.pods.Alisa.id]);
-    expect((await loadReportBundle(leader, {})).podId).toBe(b.pods.Alisa.id);
-    const all = await loadReportBundle(leader, { pod: '' });
+    expect((await loadReportFrame(leader, {})).podId).toBe(b.pods.Alisa.id);
+    const all = await loadReportFrame(leader, { pod: '' });
     expect(all.podId).toBeNull();
     expect(all.scope).toBe('All outreach · All pods');
-    expect((await loadReportBundle(leader, { pod: 'not-a-pod' })).podId).toBeNull();
+    expect((await loadReportFrame(leader, { pod: 'not-a-pod' })).podId).toBeNull();
   });
 
   it('B040: every figure takes the pod at the time of the work, not the rep\'s pod today', async () => {
@@ -218,13 +218,14 @@ describe('Reports: All outreach, CRM and Cold outreach', () => {
     expect(calls.totals.dials).toBe(1);
   });
 
-  it('B042: changing the pod, the FO or the dates keeps the view and the audience', () => {
-    const base = { tab: 'pods', from: '2026-11-02', to: '2026-11-08', pod: 'p1', fo: 'u1', view: 'calls' as const, audience: 'cold' as const };
+  it('B042: changing the pod, the FO or the dates keeps the tab and the audience', () => {
+    const base = { tab: 'calls' as const, from: '2026-11-02', to: '2026-11-08', custom: true, pod: 'p1', fo: 'u1', audience: 'cold' as const, tier: '1', kind: 'all', move: '', more: false, rank: 'rate' };
     const url = new URL(reportsHref(base, { pod: '', fo: '' }), 'http://x');
-    expect(Object.fromEntries(url.searchParams)).toEqual({ tab: 'pods', from: '2026-11-02', to: '2026-11-08', pod: '', fo: '', view: 'calls', audience: 'cold' });
+    expect(Object.fromEntries(url.searchParams)).toEqual({ tab: 'calls', from: '2026-11-02', to: '2026-11-08', custom: '1', pod: '', fo: '', audience: 'cold' });
     expect(new URL(reportsHref(base, { from: '2026-10-01' }, '/reports/export'), 'http://x').searchParams.get('audience')).toBe('cold');
-    // The defaults stay out of the address.
-    expect(reportsHref({ ...base, view: 'outreach', audience: 'all' })).not.toMatch(/view=|audience=/);
+    // The defaults stay out of the address, and a tab's own choices stay on that tab.
+    expect(reportsHref({ ...base, tab: 'overview', audience: 'all', custom: false })).not.toMatch(/tab=|audience=|custom=/);
+    expect(reportsHref({ ...base, tab: 'team', tier: '2', kind: 'up', more: true })).not.toMatch(/tier=|kind=|more=/);
   });
 
   it('B124, B126, B122: the Calls view names who each call was with, says its status and direction, pages, and connects count calls out only', async () => {
@@ -277,15 +278,16 @@ describe('Reports: All outreach, CRM and Cold outreach', () => {
     expect(renderToStaticMarkup(createElement(CallsDocument, { data: alisaPod, timezone: 'UTC', compared: null }))).toContain('No rep yet: shown in every filter');
   });
 
-  it('B125: the export follows the audience and the view', async () => {
+  it('B125: the export follows the audience, and holds every tab and every call', async () => {
     await weekOfWork();
     const cold = await exportReport(new Request('http://x/reports/export?from=2026-11-02&to=2026-11-08&pod=&fo=&audience=cold'));
     const coldHtml = await cold.text();
     expect(coldHtml).toContain('Cadence report, Cold outreach');
     expect(coldHtml).toContain('Cold outreach funnel');
     const calls = await (await exportReport(new Request('http://x/reports/export?from=2026-11-02&to=2026-11-08&pod=&fo=&view=calls'))).text();
-    expect(calls).toContain('Cadence calls report, All outreach');
+    expect(calls).toContain('Cadence report, All outreach');
     expect(calls).toContain('CRM, Cold outreach and not matched yet');
+    for (const tab of ['Overview', 'Tier activity', 'Tier changes', 'Team', 'Campaigns', 'LinkedIn', 'Cold outreach', 'Calls', 'Every figure']) expect(calls).toContain(`<h2>${tab}</h2>`);
     expect(calls).not.toContain('<script');
   });
 
@@ -341,9 +343,9 @@ describe('Reports: All outreach, CRM and Cold outreach', () => {
     const c = await readyContact(b.users.karson.id, b.pods.Alisa.id);
     await call({ userId: b.users.karson.id, sandboxContactId: c.id, startedAt: '2026-11-03T15:00:00Z', talkSec: 60 });
     await prisma.user.update({ where: { id: b.users.karson.id }, data: { active: false } });
-    const bundle = await loadReportBundle(admin, { from: '2026-11-02', to: '2026-11-08' });
-    expect(bundle.users).toContainEqual({ id: b.users.karson.id, name: 'Karson Reed (removed)' });
-    expect(bundle.reports.byFo.find((r) => r.key === b.users.karson.id)?.label).toBe('Karson Reed (removed)');
+    const frame = await loadReportFrame(admin, { from: '2026-11-02', to: '2026-11-08' });
+    expect(frame.fos).toContainEqual(expect.objectContaining({ id: b.users.karson.id, name: 'Karson Reed (removed)' }));
+    expect((await loadTeam(admin, frame)).reports.byFo.find((r) => r.key === b.users.karson.id)?.label).toBe('Karson Reed (removed)');
     const calls = await callReport({ from: WEEK.fromInstant, to: WEEK.toInstant });
     expect(calls.byRep.find((r) => r.userId === b.users.karson.id)?.name).toBe('Karson Reed (removed)');
   });
@@ -379,9 +381,9 @@ describe('Reports: All outreach, CRM and Cold outreach', () => {
     await prisma.task.create({ data: { enrollmentId: e.id, foUserId: b.users.alisa.id, stepIndex: 0, stepId: 's', stepDay: 1, actionIndex: 0, actionId: 'a', action: 'EMAIL', label: 'Email 1', dueDate: '2026-11-03', dueAt: at('2026-11-03T15:00:00Z'), plannedDate: '2026-11-03', state: 'DONE', completedAt: at('2026-11-03T15:00:00Z') } });
     const { all } = await views(admin);
     expect(all.byCampaign.find((r) => r.key === campaign.id)).toEqual(expect.objectContaining({ label: 'Cold Q4', cold: true, sent: 1 }));
-    const bundle = await loadReportBundle(admin, { from: '2026-11-02', to: '2026-11-08' });
-    expect(bundle.campaigns.find((x) => x.id === campaign.id)?.cold).toBe(true);
-    expect((await loadReportBundle(admin, { from: '2026-11-02', to: '2026-11-08', audience: 'crm' })).campaigns.find((x) => x.id === campaign.id)).toBeUndefined();
+    const running = async (audience?: string) => (await loadCampaigns(admin, await loadReportFrame(admin, { tab: 'campaigns', from: '2026-11-02', to: '2026-11-08', audience }))).running;
+    expect((await running()).find((x) => x.id === campaign.id)?.cold).toBe(true);
+    expect((await running('crm')).find((x) => x.id === campaign.id)).toBeUndefined();
   });
 });
 

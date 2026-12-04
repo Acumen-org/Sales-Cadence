@@ -78,7 +78,7 @@ function topRounded(x: number, y: number, w: number, h: number, r: number) {
  * Outreach over time, one column per day or week, stacked by channel. The top segment carries the
  * rounded end; segments are parted by a 2px surface gap; each column has one tooltip with its parts.
  */
-export function ColumnChart({ buckets, unit }: { buckets: SeriesBucket[]; unit: 'day' | 'week' | 'month' }) {
+export function ColumnChart({ buckets, unit, legend = true }: { buckets: SeriesBucket[]; unit: 'day' | 'week' | 'month'; /** false when the card draws its own key, with the totals. */ legend?: boolean }) {
   const W = 640, H = 220, left = 34, right = 6, top = 10, bottom = 26;
   const plotW = W - left - right, plotH = H - top - bottom;
   const max = niceMax(Math.max(0, ...buckets.map((b) => b.sent)));
@@ -95,7 +95,7 @@ export function ColumnChart({ buckets, unit }: { buckets: SeriesBucket[]; unit: 
   const when = (b: SeriesBucket) => (unit === 'day' || b.from === b.to ? b.label : unit === 'week' ? `Week of ${b.label}` : b.label);
   return (
     <div>
-      <div className="rp-legend">{series.map((s) => <span key={s.key} className="rp-key"><span className="rp-swatch" style={{ background: CHANNEL_COLOURS[s.key] }} />{s.label}</span>)}</div>
+      {legend ? <div className="rp-legend">{series.map((s) => <span key={s.key} className="rp-key"><span className="rp-swatch" style={{ background: CHANNEL_COLOURS[s.key] }} />{s.label}</span>)}</div> : null}
       <svg viewBox={`0 0 ${W} ${H}`} className="rp-svg" role="img" aria-label={`Outreach sent per ${unit}, by channel`}>
         {ticks.map((t) => (
           <g key={t}>

@@ -45,6 +45,7 @@ const BY_SECTION: Record<string, Teach[]> = {
     { text: 'See someone else\'s contacts', sub: 'Change whose contacts are shown.', target: 'select[aria-label="Filter by owner"]' },
   ],
   reports: [
+    { text: 'See one pod or one FO', sub: 'Pick it in the filters at the top; every tab follows.', target: 'select[aria-label="Pod"]' },
     { text: 'Send the report on', sub: 'Export it as a document.', target: '[data-teach="export-report"]' },
   ],
 };
