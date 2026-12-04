@@ -62,3 +62,22 @@ test('Reports: a click shows at once while a slow server reads, and quick clicks
   expect(new URL(page.url()).searchParams.get('pod')).toBe(value);
   expect(errors).toEqual([]);
 });
+
+test('Reports: Products shows each product, and Tier changes lists the moves From one tier To another', async ({ page }) => {
+  await signIn(page, 'admin@cadence.local', 'admin12345');
+  await page.goto('/reports?tab=products&pod=&fo=');
+  for (const name of ['PHH', 'Acubooth', 'Glynac']) await expect(page.locator('.rx-prod-name', { hasText: name })).toBeVisible();
+  await expect(page.getByText('Interest in each product', { exact: true })).toBeVisible();
+
+  await page.goto('/reports?tab=tier-changes&pod=&fo=');
+  const list = page.locator('section', { hasText: 'Contacts whose tier changed' });
+  // Picked one after the other at once: both are kept.
+  await page.getByLabel('From tier').selectOption('4');
+  await page.getByLabel('To tier').selectOption('1');
+  await expect(page).toHaveURL(/move=4-1/);
+  await expect(busy(page)).toHaveCount(0);
+  await expect(list.getByText('No contacts moved from Tier 4 to Tier 1 in this period.')).toBeVisible();
+  await list.getByRole('link', { name: 'Clear', exact: true }).click();
+  await expect(page).not.toHaveURL(/move=/);
+  await expect(page.getByLabel('From tier')).toHaveValue('');
+});

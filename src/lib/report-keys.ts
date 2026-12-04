@@ -14,6 +14,14 @@ export const PRODUCT_ORDER = ['PHH', 'ACUBOOTH', 'GLYNAC', 'TOLLBOOTH'];
 export const NO_PRODUCT = 'none';
 export const SEVERAL_PRODUCTS = 'several';
 export const productRank = (p: string) => { const i = PRODUCT_ORDER.indexOf(p); return i < 0 ? PRODUCT_ORDER.length : i; };
+/**
+ * A tier move as the address carries it: "1-3" (Tier 1 to Tier 3), "1-" (from Tier 1, to any tier) or
+ * "-3" (to Tier 3, from any). Null for any tier on that side (owner, 4 Dec 2026: a From and a To).
+ */
+export function parseMove(move: string): { from: number | null; to: number | null } {
+  const m = /^([1-4]?)-([1-4]?)$/.exec(move);
+  return { from: m?.[1] ? Number(m[1]) : null, to: m?.[2] ? Number(m[2]) : null };
+}
 export const productLabel = (key: string) => (key === NO_PRODUCT ? 'No product' : key === SEVERAL_PRODUCTS ? 'Several products' : optionLabel(key));
 
 /** Reports' tabs (owner, 4 Dec 2026: one question per tab, so each one lands). */
@@ -23,6 +31,7 @@ export const REPORT_TABS = [
   { key: 'tier-changes', label: 'Tier changes' },
   { key: 'team', label: 'Team' },
   { key: 'campaigns', label: 'Campaigns' },
+  { key: 'products', label: 'Products' },
   { key: 'calls', label: 'Calls' },
   { key: 'linkedin', label: 'LinkedIn' },
   { key: 'cold', label: 'Cold outreach' },
@@ -48,7 +57,7 @@ export const REPORT_PERIODS = [
 export const DEFAULT_REPORT_DAYS = 14;
 
 /** Which tabs the All outreach / CRM / Cold outreach choice applies to. */
-export const TABS_WITH_AUDIENCE: ReportTab[] = ['overview', 'team', 'campaigns', 'calls'];
+export const TABS_WITH_AUDIENCE: ReportTab[] = ['overview', 'team', 'campaigns', 'products', 'calls'];
 
 /**
  * What a Reports address carries: the tab, the period, whose work or contacts, which outreach, and

@@ -3,10 +3,13 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { prisma } from '@/lib/db';
 import { reportingRange } from '@/lib/reports-query';
-import { tierActivity, tierChanges, lastContacts } from '@/lib/reports-tiers';
+import { productInterest, tierActivity, tierChanges, lastContacts } from '@/lib/reports-tiers';
+import { productsDiscussed } from '@/lib/calls/analytics';
+import { parseMove } from '@/lib/report-keys';
 import { overdueByPerson } from '@/lib/overdue-by-person';
 import { REPORT_EXPORT_STYLES } from '@/lib/report-export-styles';
-import { TierActivityView, TierChangesView } from '@/components/reports/report-views';
+import { CampaignsView, ProductsView, TierActivityView, TierChangesView } from '@/components/reports/report-views';
+import { buildReports } from '@/lib/reports-query';
 import { resetDb, seedBasics, type Basics } from './helpers/db';
 
 /**
@@ -158,6 +161,82 @@ describe('tier history', () => {
     await prisma.touch.create({ data: { personId: p.id, channel: 'LINKEDIN', direction: 'OUTBOUND', occurredAt: new Date('2026-11-15T10:00:00Z'), summary: 'Message', externalId: 'touch:li' } });
     expect((await lastContacts([p.id])).get(p.id)).toEqual(new Date('2026-11-15T10:00:00Z'));
     expect((await lastContacts([p.id], new Date('2026-11-10T00:00:00Z'))).get(p.id)).toEqual(new Date('2026-11-01T10:00:00Z'));
+  });
+});
+
+describe('Tier changes: From and To', () => {
+  it('reads a move with either side left at any tier', () => {
+    expect(parseMove('1-3')).toEqual({ from: 1, to: 3 });
+    expect(parseMove('2-')).toEqual({ from: 2, to: null });
+    expect(parseMove('-4')).toEqual({ from: null, to: 4 });
+    expect(parseMove('')).toEqual({ from: null, to: null });
+  });
+
+  const row = (id: string, from: 'LEVEL_1' | 'LEVEL_2' | 'LEVEL_3' | 'LEVEL_4', to: 'LEVEL_1' | 'LEVEL_2' | 'LEVEL_3' | 'LEVEL_4') => ({ id, personId: id, name: `Person ${id}`, company: null, from, to, move: (Number(to.slice(-1)) < Number(from.slice(-1)) ? 'up' : 'down') as 'up' | 'down', at: new Date('2026-11-10T12:00:00Z'), podName: null, foName: null, contactedSince: null });
+  const data = { recordedSince: new Date('2026-10-01T00:00:00Z'), changes: [row('a', 'LEVEL_2', 'LEVEL_1'), row('b', 'LEVEL_2', 'LEVEL_3'), row('c', 'LEVEL_3', 'LEVEL_4')], counts: { up: 1, down: 2, intoTier1: 1, outOfTier1: 0 }, previousCounts: null, share: { changed: 3, contacts: 10, changedBefore: null }, tiers: [], groups: [], groupKind: null };
+  const nav = { href: () => '/reports', tasks: () => '/tasks', Link: ({ href, children }: { href: string; children: React.ReactNode }) => createElement('a', { href }, children) };
+  const list = (move: string, kind = 'all') => renderToStaticMarkup(createElement(TierChangesView, { data, params: { ...params, tab: 'tier-changes', move, kind }, podName: null, nav }));
+
+  it('lists only the contacts that moved from one tier to the other, and says so when there are none', () => {
+    const from2 = list('2-');
+    expect(from2).toContain('Person a');
+    expect(from2).toContain('Person b');
+    expect(from2).not.toContain('Person c');
+    expect(list('2-3')).not.toContain('Person a');
+    expect(list('-4')).toContain('Person c');
+    expect(list('4-1')).toContain('No contacts moved from Tier 4 to Tier 1 in this period.');
+    expect(list('2-', 'down')).not.toContain('Person a');
+    expect(list('3-', 'up')).toContain('No contacts moved up from Tier 3 in this period.');
+    expect(list('2-2')).toContain('From and To are the same tier');
+  });
+});
+
+describe('Reports: Products and every campaign', () => {
+  let b: Basics;
+  beforeEach(async () => {
+    await resetDb();
+    b = await seedBasics();
+  });
+
+  it('counts the interest in each product, the Tier 1 among it, who was contacted, and the calls that discussed it', async () => {
+    await prisma.personCache.updateMany({ data: { productInterest: [] } });
+    const [p1, p2, p3] = await prisma.personCache.findMany({ where: { podOwner: 'ALISA', deletedAt: null }, orderBy: { id: 'asc' }, take: 3 });
+    await prisma.personCache.update({ where: { id: p1.id }, data: { productInterest: ['PHH', 'GLYNAC'], tier: 'LEVEL_1' } });
+    await prisma.personCache.update({ where: { id: p2.id }, data: { productInterest: ['PHH'], tier: 'LEVEL_3' } });
+    await prisma.personCache.update({ where: { id: p3.id }, data: { productInterest: ['PHH'], deletedAt: new Date() } });
+    await prisma.touch.create({ data: { personId: p1.id, channel: 'EMAIL', direction: 'OUTBOUND', occurredAt: new Date('2026-11-12T15:00:00Z'), summary: 'Email', externalId: 'touch:p1' } });
+    const all = await productInterest({ scope: { podId: null, foUserId: null }, current: win(CURRENT), previous: win(BEFORE), now: NOW });
+    expect(all.find((r) => r.product === 'PHH')).toEqual({ product: 'PHH', interested: 2, tier1: 1, contacted: 1, contactedBefore: 0 });
+    expect(all.find((r) => r.product === 'GLYNAC')).toEqual({ product: 'GLYNAC', interested: 1, tier1: 1, contacted: 1, contactedBefore: 0 });
+    // Another pod's contacts are not this pod's interest.
+    expect(await productInterest({ scope: { podId: b.pods.Andrew.id, foUserId: null }, current: win(CURRENT), previous: win(BEFORE), now: NOW })).toEqual([]);
+
+    const call = await prisma.callLog.create({ data: { source: 'MANUAL', direction: 'OUTBOUND', status: 'COMPLETED', userId: b.users.alisa.id, personId: p1.id, startedAt: new Date('2026-11-12T16:00:00Z'), formDoneAt: new Date('2026-11-12T16:10:00Z') } });
+    await prisma.callForm.create({ data: { callId: call.id, userId: b.users.alisa.id, outcome: 'connected', nextStep: 'none', productsDiscussed: ['PHH', 'ACUBOOTH'], audience: 'CRM', submittedAt: new Date('2026-11-12T16:10:00Z') } });
+    const discussed = await productsDiscussed({ from: CURRENT.fromInstant, to: CURRENT.toInstant, audience: 'all' });
+    expect([...discussed.entries()].sort()).toEqual([['ACUBOOTH', 1], ['PHH', 1]]);
+    expect((await productsDiscussed({ from: CURRENT.fromInstant, to: CURRENT.toInstant, audience: 'cold' })).size).toBe(0);
+    expect((await productsDiscussed({ from: BEFORE.fromInstant, to: BEFORE.toInstant, audience: 'all' })).size).toBe(0);
+
+    const admin = await prisma.user.findUniqueOrThrow({ where: { id: b.users.ria.id } });
+    const user = { id: admin.id, email: admin.email, name: admin.name, role: admin.role, timezone: admin.timezone, twentyMemberId: admin.twentyMemberId, dailyCap: admin.dailyCap, podIds: [], pods: [] };
+    const reports = await buildReports(user, TODAY, { range: CURRENT });
+    const html = renderToStaticMarkup(createElement(ProductsView, { data: { reports, previous: reports, interest: all, discussed } }));
+    // The three products the team sells always have a card; one named only by interest or a call has one too.
+    for (const name of ['PHH', 'Acubooth', 'Glynac']) expect(html).toContain(`>${name}<`);
+    expect(html).toContain('Interested contacts');
+    expect(html).not.toContain('No product');
+  });
+
+  it('All campaigns lists every running campaign, even one with nothing in the period', async () => {
+    const admin = await prisma.user.findUniqueOrThrow({ where: { id: b.users.ria.id } });
+    const user = { id: admin.id, email: admin.email, name: admin.name, role: admin.role, timezone: admin.timezone, twentyMemberId: admin.twentyMemberId, dailyCap: admin.dailyCap, podIds: [], pods: [] };
+    const reports = await buildReports(user, TODAY, { range: CURRENT });
+    const running = [{ id: 'quiet', name: 'Quiet campaign', podName: 'Pod A', products: [], cold: false, paused: false, endDate: null, done: 0, planned: 4, replied: 0, meetings: 0, pace: null }];
+    const html = renderToStaticMarkup(createElement(CampaignsView, { data: { reports, running }, params: { ...params, tab: 'campaigns' }, nav: null }));
+    expect(html).toContain('All campaigns');
+    expect(html).not.toContain('Which campaigns work');
+    expect(html.match(/Quiet campaign/g)?.length).toBe(2); // running now, and in the list
   });
 });
 

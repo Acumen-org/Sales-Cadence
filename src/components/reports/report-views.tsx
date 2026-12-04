@@ -1,12 +1,12 @@
 import type { ComponentType, ReactNode } from 'react';
 import { formatInstant, formatLocalDate, diffDays, toLocalDate } from '@/lib/dates';
-import { workspaceTimezone } from '@/lib/workspace';
+import { PRODUCTS, workspaceTimezone } from '@/lib/workspace';
 import { avatarHex, initialsOf } from '@/lib/avatar';
 import { optionLabel } from '@/lib/twenty/labels';
-import { productLabel, PRODUCT_ORDER, type ReportParams } from '@/lib/report-keys';
+import { NO_PRODUCT, parseMove, productLabel, productRank, SEVERAL_PRODUCTS, type ReportParams } from '@/lib/report-keys';
 import type { GroupRow, Reports } from '@/lib/reports-query';
 import { TIERS, tierNumber, type Tier, type TierActivity, type TierChangeCounts, type TierChanges } from '@/lib/reports-tiers';
-import type { CampaignsData, OverviewData, RunningCampaign, TeamData } from '@/lib/reports-bundle';
+import type { CampaignsData, OverviewData, ProductsData, RunningCampaign, TeamData } from '@/lib/reports-bundle';
 import type { PersonOverdue } from '@/lib/overdue-by-person';
 import { callStatusWords, CALLS_PAGE, type CallListRow, type CallReport } from '@/lib/calls/analytics';
 import { CHANNEL_COLOURS, ColumnChart, pct } from './charts';
@@ -260,18 +260,26 @@ export function TierActivityView({ data, params, podName, foName, periodWords, n
 
 /* ------------------------------------------------------------------ Tier changes */
 
-export function TierChangesView({ data, params, podName, nav }: { data: TierChanges; params: ReportParams; podName: string | null; nav: ReportNav }) {
+export function TierChangesView({ data, params, podName, nav, moveFilter }: { data: TierChanges; params: ReportParams; podName: string | null; nav: ReportNav; /** The page's From and To (an interactive control; the export has none). */ moveFilter?: ReactNode }) {
   const before: TierChangeCounts | null = data.previousCounts;
-  const shown = data.changes.filter((c) => (params.kind === 'all' || c.move === params.kind) && (!params.move || params.move === `${tierNumber(c.from)}-${tierNumber(c.to)}`));
+  // From and To (owner, 4 Dec 2026): either side may be any tier; Moved up or down narrows further.
+  const move = parseMove(params.move);
+  const fromTo = data.changes.filter((c) => (move.from === null || tierNumber(c.from) === move.from) && (move.to === null || tierNumber(c.to) === move.to));
+  const shown = fromTo.filter((c) => params.kind === 'all' || c.move === params.kind);
   const listed = params.more ? shown.slice(0, 500) : shown.slice(0, 12);
   const cell = (from: Tier, to: Tier) => data.changes.filter((c) => c.from === from && c.to === to).length;
   const most = Math.max(1, ...data.tiers.map((t) => Math.max(t.cameIn, t.wentOut)));
   const level = levelWords(nav, params, 'Changes', podName);
   const kinds: Array<{ key: string; label: string; n: number }> = [
-    { key: 'all', label: 'All', n: data.changes.length },
-    { key: 'up', label: 'Moved up', n: data.counts.up },
-    { key: 'down', label: 'Moved down', n: data.counts.down },
+    { key: 'all', label: 'All', n: fromTo.length },
+    { key: 'up', label: 'Moved up', n: fromTo.filter((c) => c.move === 'up').length },
+    { key: 'down', label: 'Moved down', n: fromTo.filter((c) => c.move === 'down').length },
   ];
+  // What the list was asked for, in words, for when it is empty.
+  const asked = [params.kind === 'up' ? 'moved up' : params.kind === 'down' ? 'moved down' : 'moved', move.from ? `from Tier ${move.from}` : null, move.to ? `to Tier ${move.to}` : null].filter(Boolean).join(' ');
+  const nothing = move.from !== null && move.from === move.to
+    ? 'From and To are the same tier, so there is nothing to list. Pick two different tiers.'
+    : params.move || params.kind !== 'all' ? `No contacts ${asked} in this period.` : 'No tier changes in this period.';
   return (
     <div className="rx">
       <p className="rx-note">Tier changes are recorded since <b>{day(data.recordedSince, 'year')}</b>.</p>
@@ -315,8 +323,7 @@ export function TierChangesView({ data, params, podName, nav }: { data: TierChan
           </table></div>
         </div>
       </section>
-      <Card title="Contacts whose tier changed" aside={nav ? <span className="rx-seg">{kinds.map((k) => <Go key={k.key} nav={nav} to={{ kind: k.key, move: '', more: false }} className={params.kind === k.key && !params.move ? 'rx-seg-on' : undefined}>{k.label}<span className="rx-seg-n">{fmt(k.n)}</span></Go>)}</span> : null}>
-        {params.move ? <div className="rx-foot rx-foot-top">Showing only Tier {params.move[0]} to Tier {params.move[2]}.<Go nav={nav} to={{ move: '' }} className="rx-btn">Show every move</Go></div> : null}
+      <Card title="Contacts whose tier changed" aside={nav ? <span className="rx-tools">{moveFilter}{params.move || params.kind !== 'all' ? <Go nav={nav} to={{ move: '', kind: 'all', more: false }} className="rx-btn">Clear</Go> : null}<span className="rx-seg">{kinds.map((k) => <Go key={k.key} nav={nav} to={{ kind: k.key, more: false }} className={params.kind === k.key ? 'rx-seg-on' : undefined}>{k.label}<span className="rx-seg-n">{fmt(k.n)}</span></Go>)}</span></span> : null}>
         {listed.length ? (
           <>
             <div className="rx-scroll"><table className="rx-table">
@@ -335,7 +342,7 @@ export function TierChangesView({ data, params, podName, nav }: { data: TierChan
             </table></div>
             <div className="rx-foot">Showing {fmt(listed.length)} of {fmt(shown.length)}{nav && shown.length > listed.length ? <Go nav={nav} to={{ more: true }} className="rx-btn">Show all</Go> : null}</div>
           </>
-        ) : <Empty>No tier changes of this kind in this period.</Empty>}
+        ) : <Empty>{nothing}</Empty>}
       </Card>
       {data.groupKind ? (
         <Card title={level.title} aside={level.aside} tip={<Tip label="tiers changed">Tiers changed is the share of the contacts with a tier whose tier changed in the period, each contact once.</Tip>}>
@@ -419,10 +426,12 @@ const RANKS = [
 
 export function CampaignsView({ data, params, nav }: { data: CampaignsData; params: ReportParams; nav: ReportNav }) {
   const rank = RANKS.find((r) => r.key === params.rank) ?? RANKS[0];
-  const campaigns = data.reports.byCampaign.filter((r) => r.sent || r.replies || r.meetings || r.booked).sort((a, b) => (a.key === 'none' ? 1 : 0) - (b.key === 'none' ? 1 : 0) || rank.value(b) - rank.value(a));
+  // Every campaign (owner, 4 Dec 2026: "It should be all the campaigns listed"): each one with work in
+  // the period, and each one running now even with none yet; outreach outside a campaign only if any.
+  const listed = new Map(data.reports.byCampaign.filter((r) => r.key !== 'none' || r.sent || r.replies || r.meetings || r.booked).map((r) => [r.key, r]));
+  for (const c of data.running) if (!listed.has(c.id)) listed.set(c.id, { key: c.id, label: c.name, cold: c.cold || undefined, sent: 0, emails: 0, calls: 0, answered: 0, linkedin: 0, reached: 0, replies: 0, meetings: 0, booked: 0, replyRate: 0, meetingRate: 0 });
+  const campaigns = [...listed.values()].sort((a, b) => (a.key === 'none' ? 1 : 0) - (b.key === 'none' ? 1 : 0) || rank.value(b) - rank.value(a));
   const topCampaign = Math.max(0.0001, ...campaigns.map(rank.value));
-  const products = data.reports.byProduct.filter((r) => r.key !== 'none' && (r.sent || r.replies || r.meetings || r.booked)).sort((a, b) => PRODUCT_ORDER.indexOf(a.key) - PRODUCT_ORDER.indexOf(b.key));
-  const topProduct = Math.max(0.0001, ...products.map(rank.value));
   return (
     <div className="rx">
       <Card title="Running now">
@@ -441,7 +450,7 @@ export function CampaignsView({ data, params, nav }: { data: CampaignsData; para
           </table></div>
         ) : <Empty>No campaign is running for this choice.</Empty>}
       </Card>
-      <Card title="Which campaigns work" aside={nav ? <span className="rx-seg">{RANKS.map((r) => <Go key={r.key} nav={nav} to={{ rank: r.key }} className={rank.key === r.key ? 'rx-seg-on' : undefined}>{r.label}</Go>)}</span> : <span>by {rank.label.toLowerCase()}</span>}>
+      <Card title="All campaigns" aside={nav ? <span className="rx-seg">{RANKS.map((r) => <Go key={r.key} nav={nav} to={{ rank: r.key }} className={rank.key === r.key ? 'rx-seg-on' : undefined}>{r.label}</Go>)}</span> : <span>by {rank.label.toLowerCase()}</span>}>
         {campaigns.length ? (
           <div className="rx-scroll"><table className="rx-table">
             <thead><tr><th>Campaign</th><th className="rx-wide">{rank.label}</th><th className="rx-n">Outreach sent</th><th className="rx-n">Replies</th><th className="rx-n">Meetings booked</th><th className="rx-n">Meetings held</th></tr></thead>
@@ -453,19 +462,70 @@ export function CampaignsView({ data, params, nav }: { data: CampaignsData; para
               </tr>
             ))}</tbody>
           </table></div>
-        ) : <Empty>No campaign outreach in this period</Empty>}
+        ) : <Empty>No campaign ran or sent outreach in this period.</Empty>}
       </Card>
-      <Card title="By product" aside={rank.label}>
-        {products.length ? (
-          <div className="rx-tiles">{products.map((r) => (
-            <div key={r.key} className="rx-tile">
-              <div className="rx-k">{r.label}</div>
-              <div className="rx-v rx-v-sm">{rank.show(r)}</div>
-              <span className="rx-track rx-track-lg"><span className="rx-fill" style={{ width: `${(rank.value(r) / topProduct) * 100}%` }} /></span>
-              <div className="rx-s rx-mut">{fmt(r.sent)} sent · {fmt(r.replies)} replies · {fmt(r.booked)} booked</div>
-            </div>
-          ))}</div>
-        ) : <Empty>No product outreach in this period</Empty>}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ Products */
+
+/**
+ * Products (owner, 4 Dec 2026: "one tab dedicated to product level data ... well presented and only
+ * the important stuff"). One card per product: meetings held and how that moved, then what led to
+ * them. Then the interest in each: who wants it, how many are Tier 1, and how many were reached.
+ */
+export function ProductsView({ data }: { data: ProductsData }) {
+  const keys = new Set<string>(PRODUCTS);
+  for (const r of data.reports.byProduct) keys.add(r.key);
+  for (const r of data.interest) keys.add(r.product);
+  for (const k of data.discussed.keys()) keys.add(k);
+  keys.delete(NO_PRODUCT);
+  keys.delete(SEVERAL_PRODUCTS);
+  const products = [...keys].sort((a, b) => productRank(a) - productRank(b) || a.localeCompare(b));
+  const now = new Map(data.reports.byProduct.map((r) => [r.key, r]));
+  const before = new Map(data.previous.byProduct.map((r) => [r.key, r]));
+  const interest = new Map(data.interest.map((r) => [r.product, r]));
+  const zero = { sent: 0, replies: 0, booked: 0, meetings: 0, replyRate: 0 };
+  return (
+    <div className="rx">
+      <div className={`rx-stats ${products.length >= 4 ? 'rx-4' : 'rx-3'}`}>
+        {products.map((p, i) => {
+          const r = now.get(p) ?? zero;
+          const b = before.get(p);
+          return (
+            <section key={p} className="rx-card rx-prod">
+              <div className="rx-prod-name">{productLabel(p)}{i === 0 ? <Tip label="product figures">Outreach, replies and meetings booked count for the products of the campaign they belong to, so outreach for two products counts for both. A meeting held counts for the products it was tagged with.</Tip> : null}</div>
+              <div className="rx-v">{fmt(r.meetings)}<span className="rx-unit">{r.meetings === 1 ? 'meeting held' : 'meetings held'}</span></div>
+              <div className="rx-s"><Moved now={r.meetings} before={b?.meetings ?? 0} /></div>
+              <ul className="rx-facts">
+                <li><span>Meetings booked</span><b>{fmt(r.booked)}</b></li>
+                <li><span>Replies</span><b>{fmt(r.replies)}{r.sent ? <span className="rx-mut"> · {pct(r.replyRate)}</span> : null}</b></li>
+                <li><span>Outreach sent</span><b>{fmt(r.sent)}</b></li>
+                <li><span>Interested contacts</span><b>{fmt(interest.get(p)?.interested ?? 0)}</b></li>
+              </ul>
+            </section>
+          );
+        })}
+      </div>
+      <Card title="Interest in each product" tip={<Tip label="interest">CRM contacts whose product interest names the product today, owned by the pod and FO chosen above. Contacted means at least one piece of outreach went out to them in the period. Discussed on calls counts the calls whose form named the product.</Tip>}>
+        {data.interest.length || data.discussed.size ? (
+          <div className="rx-scroll"><table className="rx-table">
+            <thead><tr><th>Product</th><th className="rx-n">Interested contacts</th><th className="rx-n">Tier 1</th><th className="rx-n rx-w">Contacted in the period</th><th className="rx-n">Discussed on calls</th></tr></thead>
+            <tbody>{products.map((p) => {
+              const r = interest.get(p);
+              return (
+                <tr key={p}>
+                  <td className="rx-name">{productLabel(p)}</td>
+                  <td className="rx-n"><Num n={r?.interested ?? 0} /></td>
+                  <td className="rx-n"><Num n={r?.tier1 ?? 0} /></td>
+                  <td className="rx-n">{r ? <><Share n={r.contacted} of={r.interested} /><span className="rx-was">was {pct(share(r.contactedBefore, r.interested))}</span></> : <span className="rx-zero">–</span>}</td>
+                  <td className="rx-n"><Num n={data.discussed.get(p) ?? 0} /></td>
+                </tr>
+              );
+            })}</tbody>
+          </table></div>
+        ) : <Empty>No CRM contact names a product interest for this choice, and no call discussed one.</Empty>}
       </Card>
     </div>
   );

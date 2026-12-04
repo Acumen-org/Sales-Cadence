@@ -3,7 +3,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { ReportDocument, type ReportDocumentProps } from '@/components/reports/report-document';
 import { REPORT_DOCUMENT_STYLES, REPORT_EXPORT_STYLES, REPORT_VIEW_STYLES } from '@/lib/report-export-styles';
-import { CallsView, CampaignsView, ColdView, LinkedInView, OverviewView, TeamView, TierActivityView, TierChangesView, type ReportNav } from '@/components/reports/report-views';
+import { CallsView, CampaignsView, ColdView, LinkedInView, OverviewView, ProductsView, TeamView, TierActivityView, TierChangesView, type ReportNav } from '@/components/reports/report-views';
 import type { TierActivity, TierChanges } from '@/lib/reports-tiers';
 import type { Reports } from '@/lib/reports-query';
 import { CallsDocument, type CallsDocumentProps } from '@/components/reports/calls-report';
@@ -120,6 +120,9 @@ const viewPages = [
     page(createElement(CallsView, { data: callsData, timezone: 'UTC', nav: n, links: n ? { call: (id: string) => `/calls/${id}`, page: () => '/reports' } : null })),
     page(createElement(CallsView, { data: { ...calls(0, 'crm'), byOutcome: [], bestHours: [] } as unknown as CallReport, timezone: 'UTC', nav: n, links: null })),
   ]),
+  page(createElement(TierChangesView, { data: changeData('pod', false), params: { ...params, move: '1-', kind: 'up' }, podName: null, nav, moveFilter: createElement('span', null, 'From To') })),
+  page(createElement(ProductsView, { data: { reports: report(2), previous: report(1), interest: [{ product: 'PHH', interested: 40, tier1: 6, contacted: 12, contactedBefore: 9 }, { product: 'TOLLBOOTH', interested: 3, tier1: 0, contacted: 0, contactedBefore: 0 }], discussed: new Map([['PHH', 4]]) } })),
+  page(createElement(ProductsView, { data: { reports: report(0), previous: report(0), interest: [], discussed: new Map() } })),
   page(createElement(LinkedInView, { reports: report(2) })),
   page(createElement(LinkedInView, { reports: report(0) })),
   page(createElement(ColdView, { reports: report(2, 'cold') })),
