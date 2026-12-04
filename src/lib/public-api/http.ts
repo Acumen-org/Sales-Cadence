@@ -9,6 +9,7 @@ import { buildReports, parseReportAudience, reportingRange, reportingTimezone } 
 import type { SessionUser } from '../auth/current-user';
 import { clientIp, findKey, ipAllowed, SCOPES, type KeyRow } from './keys';
 import { RESOURCES, toJson, type Resource } from './resources';
+import { outreachByPerson } from './outreach';
 
 /**
  * The read API, /api/v1 (Notes/public-api-2026-11-08/CONTRACT.md): a Bearer key, GET only, one
@@ -143,13 +144,38 @@ async function reports(q: URLSearchParams): Promise<Answer> {
   return { status: 200, body: { data: toJson({ timezone: tz, ...report }) }, rows: 1 };
 }
 
+/**
+ * One pod's outreach per person for a period (outreach.ts): the same "sent" as Reports, a line a
+ * person. For the Sales Portal's reports (owner, 4 Dec 2026).
+ */
+async function reportsOutreach(q: URLSearchParams): Promise<Answer> {
+  const known = new Set(['from', 'to', 'podId']);
+  for (const name of q.keys()) if (!known.has(name)) return failure(fail(422, 'unsupported_filter', `reports/outreach has no parameter “${name}”.`));
+  const podId = q.get('podId');
+  if (!podId) return failure(invalid('podId', 'Say which pod: podId is required.'));
+  for (const name of ['from', 'to']) {
+    const v = q.get(name);
+    if (v !== null && !/^\d{4}-\d{2}-\d{2}$/.test(v)) return failure(invalid(name, 'Give a date as YYYY-MM-DD.'));
+  }
+  const tz = reportingTimezone();
+  const range = reportingRange(q.get('from') ?? undefined, q.get('to') ?? undefined, todayIn(tz));
+  if (range.error) return failure(invalid('from', range.error));
+  const pod = await prisma.pod.findUnique({ where: { id: podId }, select: { id: true, name: true } });
+  if (!pod) return failure(invalid('podId', 'No pod has this id. GET /api/v1/pods lists them.'));
+  const people = await outreachByPerson(pod.id, { from: range.fromInstant, to: range.toInstant });
+  return { status: 200, body: { data: toJson({ timezone: tz, from: range.from, to: range.to, pod, people }) }, rows: people.length };
+}
+
 function discovery(key: KeyRow): Answer {
   const allowed = RESOURCES.filter((r) => key.scopes.includes(r.scope)).map((r) => ({
     name: r.path, path: `/api/v1/${r.path}`, scope: r.scope, updatedSince: true, changedField: r.changed,
     filters: Object.fromEntries(Object.entries(r.filters).map(([k, f]) => [k, f.describe])),
     ...(r.oneOnly ? { detailOnly: [r.oneOnly] } : {}),
   }));
-  if (key.scopes.includes('reports')) allowed.push({ name: 'reports', path: '/api/v1/reports', scope: 'reports', updatedSince: false, changedField: '', filters: { from: 'YYYY-MM-DD (default 28 days ago)', to: 'YYYY-MM-DD (default today)', audience: 'all, crm or cold', podId: 'Pod id', userId: 'User id of the rep' } });
+  if (key.scopes.includes('reports')) {
+    allowed.push({ name: 'reports', path: '/api/v1/reports', scope: 'reports', updatedSince: false, changedField: '', filters: { from: 'YYYY-MM-DD (default 28 days ago)', to: 'YYYY-MM-DD (default today)', audience: 'all, crm or cold', podId: 'Pod id', userId: 'User id of the rep' } });
+    allowed.push({ name: 'reports/outreach', path: '/api/v1/reports/outreach', scope: 'reports', updatedSince: false, changedField: '', filters: { podId: 'Pod id (required)', from: 'YYYY-MM-DD (default 28 days ago)', to: 'YYYY-MM-DD (default today)' } });
+  }
   return {
     status: 200,
     body: { app: 'cadence', version: '1', key: { name: key.name, scopes: key.scopes, expiresAt: key.expiresAt?.toISOString() ?? null }, scopes: SCOPES, resources: allowed },
@@ -162,9 +188,9 @@ function failure(f: Failure): Answer {
 }
 
 /** Which resource a path names, and the record id when it names one. */
-function route(path: string): { resource: Resource; id: string | null } | 'reports' | 'root' | null {
+function route(path: string): { resource: Resource; id: string | null } | 'reports' | 'reports/outreach' | 'root' | null {
   if (!path) return 'root';
-  if (path === 'reports') return 'reports';
+  if (path === 'reports' || path === 'reports/outreach') return path;
   for (const r of RESOURCES) {
     if (path === r.path) return { resource: r, id: null };
     if (path.startsWith(`${r.path}/`)) {
@@ -187,9 +213,10 @@ async function answer(req: Request, key: KeyRow, ip: string | null): Promise<Ans
   const target = route(path);
   if (target === null) return failure(fail(404, 'not_found', `No resource at /api/v1/${path}. GET /api/v1 lists them.`));
   if (target === 'root') return discovery(key);
-  const scope = target === 'reports' ? 'reports' : target.resource.scope;
+  const scope = typeof target === 'string' ? 'reports' : target.resource.scope;
   if (!key.scopes.includes(scope)) return failure(fail(403, 'forbidden', `This key does not have the “${scope}” scope.`));
   if (target === 'reports') return reports(url.searchParams);
+  if (target === 'reports/outreach') return reportsOutreach(url.searchParams);
   return target.id === null ? list(target.resource, url.searchParams) : one(target.resource, target.id, url.searchParams);
 }
 

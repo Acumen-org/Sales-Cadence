@@ -203,6 +203,46 @@ describe('read API', () => {
       expect((await call('/reports?audience=everyone', { key })).status).toBe(422);
       expect((await call('/reports?from=October', { key })).status).toBe(422);
     });
+
+    it('reads one pod’s outreach per person, counted as Reports counts sent', async () => {
+      const { key } = await makeKey(['reports']);
+      const pod = b.pods.Alisa.id;
+      const [first, second] = await prisma.personCache.findMany({ orderBy: { id: 'asc' }, take: 2 });
+      const at = (day: number, hour = 15) => new Date(Date.UTC(2026, 9, day, hour));
+      const dial = (personId: string, startedAt: Date, over: Record<string, unknown> = {}) =>
+        prisma.callLog.create({ data: { source: 'MANUAL', direction: 'OUTBOUND', status: 'COMPLETED', statusRank: 4, userId: b.users.alisa.id, personId, startedAt, audience: 'CRM', podId: pod, ...over } });
+      await dial(first.id, at(5));
+      await dial(first.id, at(9), { userId: b.users.karson.id });
+      await dial(second.id, at(6));
+      // Not this pod's, discarded, inbound, and outside the period: none of them counts.
+      await dial(second.id, at(7), { podId: b.pods.Leigh.id, userId: b.users.leigh.id });
+      await dial(second.id, at(7), { discardedAt: at(8), discardReason: 'Misdial' });
+      await dial(second.id, at(7), { direction: 'INBOUND' });
+      await dial(second.id, new Date(Date.UTC(2026, 10, 2, 15)));
+      // A next step done by email counts as an email.
+      await prisma.nextAction.create({ data: { personId: second.id, foUserId: b.users.alisa.id, label: 'Send the deck', action: 'EMAIL', dueDate: '2026-10-08', lastDoneAt: at(8), crmPending: false, audience: 'CRM' } });
+
+      const r = await call(`/reports/outreach?podId=${pod}&from=2026-10-01&to=2026-10-31`, { key });
+      expect(r.status).toBe(200);
+      expect(r.body.data).toEqual(expect.objectContaining({ from: '2026-10-01', to: '2026-10-31', pod: { id: pod, name: 'Pod Alisa' } }));
+      const people = r.body.data.people as Array<Record<string, unknown> & { reps: { email: string }[] }>;
+      const one = people.find((p) => p.personId === first.id)!;
+      const two = people.find((p) => p.personId === second.id)!;
+      expect(one).toEqual(expect.objectContaining({ coldContactId: null, name: `${first.firstName} ${first.lastName}`.trim(), emails: 0, calls: 2, linkedin: 0, sent: 2, lastAt: at(9).toISOString() }));
+      expect(one.reps.map((x) => x.email).sort()).toEqual(['alisa@cadence.local', 'karson@cadence.local']);
+      expect(two).toEqual(expect.objectContaining({ emails: 1, calls: 1, linkedin: 0, sent: 2, tier: second.tier }));
+      expect(people).toHaveLength(2);
+      // The same sent Reports shows for the pod and period.
+      const reports = await call(`/reports?from=2026-10-01&to=2026-10-31&podId=${pod}`, { key });
+      expect(people.reduce((n, p) => n + (p.sent as number), 0)).toBe(reports.body.data.totals.sent);
+
+      expect((await call('/reports/outreach?from=2026-10-01', { key })).status).toBe(422);
+      expect((await call('/reports/outreach?podId=no-such-pod', { key })).status).toBe(422);
+      expect((await call(`/reports/outreach?podId=${pod}&audience=all`, { key })).status).toBe(422);
+      expect((await call(`/reports/outreach?podId=${pod}`, { key: (await makeKey(['crm'])).key })).status).toBe(403);
+      const listed = (await call('', { key })).body.resources.map((x: { name: string }) => x.name);
+      expect(listed).toEqual(['reports', 'reports/outreach']);
+    });
   });
 
   describe('limits and logging', () => {

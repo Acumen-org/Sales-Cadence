@@ -1667,3 +1667,12 @@ Accounts took 1.3 to 3.8 s to open on production. `/api/health/timings?accounts=
 - **Green is for what went well.** On People "Active" was the green word and "Meeting booked" and "Finished (Replied)" were dark, from a table of tones written when blue and purple still printed in their own colours. Now a reply and a booked meeting are green (`membershipLabel`, `ENROLLMENT_TONES`), and a campaign that is simply running is dark type.
 - **Search** suggests New campaign only to someone who may start one (`canCreateCampaign`), and finds the two Settings pages it missed: Cold outreach and Cadence AI.
 - **Meetings**: a meeting with no account leaves the cell blank, as People and Accounts do.
+
+## The read API gives a pod's outreach per person (4 December 2026)
+
+The Sales Portal's two reports (the Mid-Week Sales Report and the Sales Sprint Report) list each prospect a pod contacted, by tier, with how many times (owner, 4 Dec 2026: the outreach comes from Cadence, not from Baserow).
+
+- **`GET /api/v1/reports/outreach?podId=&from=&to=`**, under the `reports` scope a key may already have. One line a person: emails, calls and LinkedIn done, their sum (`sent`), the last of them, the person's CRM tier and company, and the reps it is credited to with their email (the portal knows its people by email).
+- **It is the one "sent" rule and nothing else** (`sentRows`, All outreach, credited to the pod as Reports credits it), so the lines of a pod add up to the `sent` Reports shows for that pod and period; `tests/read-api.test.ts` holds the two against each other. The portal counting touches itself would have shown the sales leader a second number.
+- A cold contact and the CRM person it is are one line, under the CRM person (`personKeyOf`). A call matched to nobody is on no line.
+- `podId` is required: the answer is a pod's, and a key without it would read every pod's people in one call. Dates default as `/reports` does (28 days to today).
