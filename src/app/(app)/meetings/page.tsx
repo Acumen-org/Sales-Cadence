@@ -160,12 +160,13 @@ export default async function MeetingsPage({ searchParams }: { searchParams: Pro
         ) : (
           <div className="min-w-0">
             <table className="table table-dense table-meetings w-full table-fixed">
-              <colgroup><col className="w-10" /><col style={{width:'24%'}} /><col style={{width:'14%'}} /><col style={{width:'15%'}} /><col style={{width:'10%'}} /><col style={{width:'11%'}} /><col style={{width:'12%'}} /><col style={{width:'10%'}} /></colgroup>
+              <colgroup><col className="w-10" /><col style={{width:'22%'}} /><col style={{width:'11%'}} /><col style={{width:'11%'}} /><col style={{width:'14%'}} /><col style={{width:'9%'}} /><col style={{width:'10%'}} /><col style={{width:'10%'}} /><col style={{width:'9%'}} /></colgroup>
               <thead>
                 <tr>
                   <th aria-label="Favourite" />
                   <th>Meeting</th>
                   <th>Date</th>
+                  <th>Number</th>
                   <th>Account</th>
                   <th>Products</th>
                   <th>Attendees</th>
@@ -180,7 +181,9 @@ export default async function MeetingsPage({ searchParams }: { searchParams: Pro
                     <td data-label="Meeting">
                       <IdentityCell name={m.title} href={`/meetings/${m.id}`} sub={m.approval === 'WAITING' ? <span className="flex flex-wrap items-center gap-1.5">{platformLabel(m.provider, m.sourceUrl)}<Badge tone="amber">Waiting for approval</Badge></span> : platformLabel(m.provider, m.sourceUrl)} />
                     </td>
-                    <td data-label="When" className="text-[12.5px]"><time className="block font-medium text-ink-900">{formatLocalDate(meetingDay(m.occurredAt), 'long')}</time>{m.meetingNumber ? <MeetingNumberWord n={m.meetingNumber} className="mt-1 !text-[12.5px]" /> : m.approval === 'WAITING' ? <span className="mt-1 block text-[12px] text-ink-500">Numbered once approved</span> : m.attendees.some((a) => a.prospect) ?<Badge tone="gray" className="mt-1">Before {NUMBERING_STARTS_WORDS}, not counted</Badge> : <Badge tone="amber" className="mt-1">No prospect, no number</Badge>}</td>
+                    <td data-label="When" className="text-[12.5px]"><time className="block font-medium text-ink-900">{formatLocalDate(meetingDay(m.occurredAt), 'long')}</time></td>
+                    {/* Its own column (owner, 4 Dec 2026: under the date, "2nd meeting" could not be seen). */}
+                    <td data-label="Number" className="[&_.badge]:whitespace-normal">{m.meetingNumber ? <MeetingNumberWord n={m.meetingNumber} /> : m.approval === 'WAITING' ? <Badge tone="gray">Once approved</Badge> : m.attendees.some((a) => a.prospect) ? <span title={`Before ${NUMBERING_STARTS_WORDS}, not counted`}><Badge tone="gray">Not counted</Badge></span> : <span title="No prospect on this meeting, so it has no number"><Badge tone="amber">No prospect</Badge></span>}</td>
                     <td data-label="Account" className="break-words text-[12.5px]">
                       {m.companyId ? (
                         <Link href={`/accounts/${m.companyId}`} className="text-brand-700 hover:underline">
