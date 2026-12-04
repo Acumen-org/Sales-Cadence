@@ -499,11 +499,10 @@ export function ProductsView({ data }: { data: ProductsData }) {
           const b = before.get(p);
           return (
             <section key={p} className="rx-card rx-prod">
-              <div className="rx-prod-name">{productLabel(p)}{i === 0 ? <Tip label="product figures">Outreach, replies and meetings booked count for the products of the campaign they belong to, so outreach for two products counts for both. A meeting held counts for the products it was tagged with.</Tip> : null}</div>
+              <div className="rx-prod-name">{productLabel(p)}{i === 0 ? <Tip label="product figures">Outreach and replies count for the products of the campaign they belong to, so outreach for two products counts for both. A meeting held counts for the products it was tagged with.</Tip> : null}</div>
               <div className="rx-v">{fmt(r.meetings)}<span className="rx-unit">{r.meetings === 1 ? 'meeting held' : 'meetings held'}</span></div>
               <div className="rx-s"><Moved now={r.meetings} before={b?.meetings ?? 0} /></div>
               <ul className="rx-facts">
-                <li><span>Meetings booked</span><b>{fmt(r.booked)}</b></li>
                 <li><span>Replies</span><b>{fmt(r.replies)}{r.sent ? <span className="rx-mut"> · {pct(r.replyRate)}</span> : null}</b></li>
                 <li><span>Outreach sent</span><b>{fmt(r.sent)}</b></li>
                 <li><span>Interested contacts</span><b>{fmt(interest.get(p)?.interested ?? 0)}</b></li>
