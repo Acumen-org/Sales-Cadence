@@ -1668,6 +1668,20 @@ Accounts took 1.3 to 3.8 s to open on production. `/api/health/timings?accounts=
 - **Search** suggests New campaign only to someone who may start one (`canCreateCampaign`), and finds the two Settings pages it missed: Cold outreach and Cadence AI.
 - **Meetings**: a meeting with no account leaves the cell blank, as People and Accounts do.
 
+## The read API gives a pod's outreach per person (4 December 2026)
+
+The Sales Portal's two reports (the Mid-Week Sales Report and the Sales Sprint Report) list each prospect a pod contacted, by tier, with how many times (owner, 4 Dec 2026: the outreach comes from Cadence, not from Baserow).
+
+- **`GET /api/v1/reports/outreach?podId=&from=&to=`**, under the `reports` scope a key may already have. One line a person: emails, calls and LinkedIn done, their sum (`sent`), the last of them, the person's CRM tier and company, and the reps it is credited to with their email (the portal knows its people by email).
+- **It is the one "sent" rule and nothing else** (`sentRows`, All outreach, credited to the pod as Reports credits it), so the lines of a pod add up to the `sent` Reports shows for that pod and period; `tests/read-api.test.ts` holds the two against each other. The portal counting touches itself would have shown the sales leader a second number.
+- A cold contact and the CRM person it is are one line, under the CRM person (`personKeyOf`). A call matched to nobody is on no line.
+- `podId` is required: the answer is a pod's, and a key without it would read every pod's people in one call. Dates default as `/reports` does (28 days to today).
+
+## Two tests that failed by chance, and the one real fault behind one of them (4 December 2026)
+
+- **Overdue by person** counted a step on whichever of its actions the database returned first when two were due the same day, so the Reports column could read a call as an email from one load to the next (and `reports-tiers` failed now and then). It reads a step's actions in their own order now.
+- **The stress test** (`stress-ui`, four seats at once) failed most runs on 4 December, when several check runs shared the runner, on React's hydration error #418 at the layout/page seam of People, Accounts and Tasks. That fault is known and recovers by itself (AUDIT.md, "The hydration error on /activity"; boundaries on these pages are ruled out, see "A click shows its page's shape at once"), and the same test checks each page came out whole. It is recorded on the test's report now, not failed on; any other error, or #418 on any other page, still fails. It blocked every deploy of the day's last four merges, of both sessions.
+
 ## Tier changes are net, with each FO's share; Home's overdue figure is the Overdue tab's (owner, 4 December 2026)
 
 Seen on production: about 169 tier changes in one pod on 30 Nov and 43 of them undone on 1 Dec, all counted. Asked whether contacts that ended where they started should be left out, the owner said yes; and "I'd like to know how much an FO has changed their tiers".

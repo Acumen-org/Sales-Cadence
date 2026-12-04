@@ -20,6 +20,8 @@ export async function overdueByPerson(today: LocalDate, foUserIds?: string[]): P
     prisma.task.findMany({
       where: { AND: [workTaskWhere('all'), WORKABLE, who, { state: 'PENDING' }, { OR: [{ snoozedTo: null, dueDate: { lt: today } }, { snoozedTo: { not: null, lt: today } }] }] },
       select: { foUserId: true, enrollmentId: true, stepId: true, action: true, dueDate: true, snoozedTo: true },
+      // A step's actions in their own order, so two due the same day count as the first, every time.
+      orderBy: [{ enrollmentId: 'asc' }, { stepIndex: 'asc' }, { actionIndex: 'asc' }],
     }),
     prisma.nextAction.findMany({ where: { AND: [workWhere('all'), who, { state: 'OPEN', dueDate: { lt: today } }] }, select: { foUserId: true, action: true, dueDate: true } }),
     prisma.linkedInFollowUp.findMany({ where: { AND: [followUpScopeWhere({ audience: 'all' }), who, { state: 'OPEN', foUserId: { not: null }, dueDate: { lt: today } }] }, select: { foUserId: true, kind: true, dueDate: true } }),
