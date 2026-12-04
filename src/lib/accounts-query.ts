@@ -73,7 +73,8 @@ export type AccountSort = 'name' | 'people' | 'inSequence' | 'lastTouch' | 'repl
 export const ACCOUNT_SORTS: AccountSort[] = ['name', 'people', 'inSequence', 'lastTouch', 'replied'];
 /** Accounts with people first: a workspace holds thousands of companies Twenty created from an email domain, with nobody in them. */
 export const DEFAULT_ACCOUNT_SORT: AccountSort = 'people';
-export const ACCOUNTS_PAGE_SIZE = 100;
+/** Fifty a page (4 Dec 2026): a hundred took the slow server 1.4 s to send; accounts are found by search and filters, not by paging. */
+export const ACCOUNTS_PAGE_SIZE = 50;
 
 export type AccountFilters = {
   q?: string;
