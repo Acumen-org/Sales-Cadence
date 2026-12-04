@@ -15,6 +15,7 @@ import { SyncNowButton } from '@/components/settings/sync-now-button';
 import Link from 'next/link';
 import { ACCOUNT_SORTS, ACCOUNTS_PAGE_SIZE, DEFAULT_ACCOUNT_SORT, listAccounts, peopleWithoutAccountWhere, type AccountSort } from '@/lib/accounts-query';
 import { formatInstant } from '@/lib/dates';
+import { notePageTime } from '@/lib/page-times';
 import { IconCampaigns } from '@/components/icons';
 import { AccountsToolbar } from '@/components/accounts/accounts-toolbar';
 import { PillList } from '@/components/pill-list';
@@ -22,6 +23,7 @@ import { SortableHeader } from '@/components/sort-control';
 import { Badge, Count, Empty, EmptyState, IdentityCell, Stat, Surface, Toolbar, ViewHeader } from '@/components/ui';
 
 export default async function AccountsPage({ searchParams }: { searchParams: Promise<{ q?: string; scope?: string; pod?: string; fo?: string; product?: string; campaign?: string; sort?: string; dir?: string; page?: string }> }) {
+  const started = performance.now();
   const user = await requireUser();
   const sp = await searchParams;
   const q = (sp.q ?? '').trim();
@@ -39,6 +41,7 @@ export default async function AccountsPage({ searchParams }: { searchParams: Pro
   const whose: Prisma.PersonCacheWhereInput[] = [...(pod ? [{ podOwner: pod }] : []), ...(foUserId ? [foPeopleWhere(foUserId, (await prisma.user.findUnique({ where: { id: foUserId }, select: { twentyMemberId: true } }))?.twentyMemberId)] : [])];
   // R17: with a pod or FO filter, "with an account" counts those people at the accounts in view, so
   // narrowing the list can only lower it.
+  const reading = performance.now();
   const [list, podRows, withoutAccount] = await Promise.all([
     listAccounts(user, { q, pod, foUserId, product, campaign, sort, dir, page, ...(whose.length ? { peopleWhere: [await peopleScopeWhere(user), ...whose] } : {}) }),
     prisma.pod.findMany({ where: { archived: false, ...(visible === null ? {} : { id: { in: visible } }) }, orderBy: { name: 'asc' }, include: { users: { include: { user: { select: { id: true, name: true, active: true, role: true } } } } } }),
@@ -46,6 +49,7 @@ export default async function AccountsPage({ searchParams }: { searchParams: Pro
     // figures on Accounts and People add up in the open.
     prisma.personCache.count({ where: { AND: [await peopleScopeWhere(user), await peopleWithoutAccountWhere(), ...whose] } }),
   ]);
+  notePageTime('accounts', { before: reading - started, reads: performance.now() - reading });
   const fos = [...new Map(podRows.flatMap((x) => x.users.filter((up) => up.user.active && needsPod(up.user.role)).map((up) => [up.user.id, { id: up.user.id, name: up.user.name }] as const))).values()].sort((a, b) => a.name.localeCompare(b.name));
   const rows = list.rows;
   const pages = Math.max(1, Math.ceil(list.total / ACCOUNTS_PAGE_SIZE));
