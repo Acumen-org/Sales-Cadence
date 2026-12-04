@@ -54,7 +54,7 @@ test('task shortcuts stay inactive while help is open', async ({ page }) => {
   await page.keyboard.press('d');
   await page.keyboard.press('n');
   await page.keyboard.press('s');
-  await expect(page.getByRole('dialog', { name: 'Shortcuts and help' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'What can I do here?' })).toBeVisible();
   expect(page.url()).toBe(url);
   await page.keyboard.press('Escape');
   await expect(page.getByText('Skip this one step')).toHaveCount(0);

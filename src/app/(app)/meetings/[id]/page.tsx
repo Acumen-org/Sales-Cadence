@@ -95,7 +95,7 @@ export default async function MeetingPage({ params, searchParams }: { params: Pr
           badges={
             <>
               {n ? <MeetingNumberWord n={n} followUp /> : meeting.approval === 'WAITING' || declined ? null : prospects.length ?<Badge tone="gray">Before {NUMBERING_STARTS_WORDS}, not counted</Badge> : <Badge tone="amber">No prospect, no number</Badge>}
-              {externals.length ? <Badge tone="green">{externals.length} external</Badge> : <Badge tone="gray">{meeting.attendees.length ? 'Internal only' : 'No attendees'}</Badge>}
+              {externals.length ? <Badge tone="gray" className="!text-ink-800">{externals.length} external</Badge> : <Badge tone="gray">{meeting.attendees.length ? 'Internal only' : 'No attendees'}</Badge>}
               {meeting.transcript ? <Badge tone="blue">Transcript</Badge> : null}
               {approval?.state === 'WAITING' ? <Badge tone="amber">Waiting for approval</Badge> : approval?.state === 'DECLINED' ? <Badge tone="red">Declined</Badge> : null}
             </>

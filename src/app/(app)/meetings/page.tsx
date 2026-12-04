@@ -190,11 +190,11 @@ export default async function MeetingsPage({ searchParams }: { searchParams: Pro
                         m.companyName ?? <span className="text-ink-300">-</span>
                       )}
                     </td>
-                    <td data-label="Products" className="text-[12.5px]"><PillList max={1} noun="products" items={m.products.map(p => ({ label: optionLabel(p), node: <Badge tone="green">{optionLabel(p)}</Badge> }))} /></td>
+                    <td data-label="Products" className="text-[12.5px]"><PillList max={1} noun="products" items={m.products.map(p => ({ label: optionLabel(p), node: <span className="block truncate text-[12.5px] text-ink-800">{optionLabel(p)}</span> }))} /></td>
                     <td data-label="Attendees" className="text-[12.5px]">
                       <div className="flex items-center gap-1.5 whitespace-nowrap">
                         <span className="font-medium tabular-nums text-ink-900">{m._count.attendees}</span>
-                        {externalCount(m.attendees) ? <Badge tone="green">{externalCount(m.attendees)} external</Badge> : null}
+                        {externalCount(m.attendees) ? <span className="text-[12.5px] text-ink-600">{externalCount(m.attendees)} external</span> : null}
                       </div>
                     </td>
                     <td data-label="Content"><div className="flex flex-wrap gap-1">{m.transcript ? <Badge tone="blue">Transcript</Badge> : null}{hasAiAnalysis(m.analysis, m.analysisModel, m.analysisStatus) ? <Badge tone="green">Analysis</Badge> : null}{!m.transcript && !hasAiAnalysis(m.analysis, m.analysisModel, m.analysisStatus) ? <Empty /> : null}</div></td>

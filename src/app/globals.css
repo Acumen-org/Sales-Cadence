@@ -554,3 +554,7 @@ html[data-up] .logo-then-full-load > .logo-then-shape { opacity: 1; animation: n
 /* Below 1280px the two lists keep every heading on one line: tighter cells, never a word broken in two. */
 .table-stack th, .table-stack th button { white-space: nowrap; }
 @media (max-width: 1279px) { .table-stack th, .table-stack td { padding-left: 12px; padding-right: 12px; } }
+/* "Show me" in Help: a ring round the control for a moment (what-can-i-do.tsx). */
+.teach-flash { outline: 3px solid #24735e !important; outline-offset: 4px; animation: teach-ring 0.85s ease-in-out 3; }
+@keyframes teach-ring { 0%, 100% { outline-color: #24735e; } 50% { outline-color: rgb(36 115 94 / 0.25); } }
+@media (prefers-reduced-motion: reduce) { .teach-flash { animation: none; } }

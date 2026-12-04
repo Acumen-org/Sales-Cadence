@@ -104,9 +104,9 @@ test('the shortcut list is gone from under the buttons', async ({ page }) => {
   await expect(page.locator('main')).not.toContainText('Shortcuts:');
   // They still work, and the help button still lists them.
   await page.getByLabel('Help').click();
-  await expect(page.getByText('Task flow shortcuts')).toBeVisible();
+  await expect(page.getByText('Keys for tasks')).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(page.getByText('Task flow shortcuts')).toHaveCount(0);
+  await expect(page.getByText('Keys for tasks')).toHaveCount(0);
   await logout(page);
 });
 

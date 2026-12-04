@@ -1630,6 +1630,16 @@ The owner: "Can you remove the 'CRM workspace' thing in cadence. Also, remove th
 - **Accounts' figures.** Their labels are 13 px, medium, in the darker grey, so they read at a glance.
 - **Home's greeting is its title.** "Good day, Rahul." and the date sit in the top row beside search, where every other page has its name, so there is no empty band above it.
 
+## Search finds places and things to do; Help is "What can I do here?" (owner, 3 and 4 December 2026)
+
+Step four of the redesign, and the rest of step three. The owner: "There are a lot of powerful features in cadence that people can't find or don't know about so we will have to make it easily discoverable too", and on 4 December: "You are free to continue building the rest".
+
+- **Search** (Ctrl K) finds pages and actions as well as people, contacts and campaigns, in the words people use: "meeting" offers Add a meeting, Meetings and the approvals; "notif" offers My notifications by email; "one at a time" offers Start task flow. Before anything is typed it suggests five. The list is `PLACES` in `src/lib/find-places.ts`: only addresses that exist, and only what the reader may open (Reports, Tickets and Settings by the sidebar's own rules). A page found shows the sidebar's icon for it. What a hit is ("Person", "Page", "Action") is a word, not a bordered tag.
+- **Help** is "What can I do here?": two to four things this page offers, each with "Show me", which closes the window, scrolls to the control and rings it for a moment (`what-can-i-do.tsx`, `.teach-flash`). Only controls on the screen right now are listed, so a reader is never pointed at something they cannot use. On Tasks the keys follow. A few controls carry `data-teach` so "Show me" finds them by name.
+- **Small teachers, more of them.** People says "Tick people to add them to a campaign or give them a next step" until a row is ticked, as Tasks does. Accounts' "Accounts in a campaign" and "Engaged accounts" have an i, with what each counts, from the query itself.
+- **Two hidden features in plain sight** (the proposal's table): Enrichment's Export to enrich and Upload enriched file stay on the Scorecard tab too, and "My notifications" sits under your name in the sidebar, where you look for your own settings, not only inside the bell.
+- **Green means good, nothing else.** With the green tone now green ink, the products on meetings and accounts and the count of external people on a meeting went to dark type: they are facts, not good news, and a column of green dilutes the green that matters ("First meeting", "On", "Up to date").
+
 ## Reports in tabs, tier history, overdue by person (owner, 4 December 2026)
 
 The owner: Reports "shows too many stuff so nothing lands"; it needs tabs, and above all "what contacts got their tier changed from what to what in the past 2 weeks, 1 month, 3 months" and "the activity of tier 1", "pod level, and FO level". The owner chose the layout on a clickable proposal and commented it into shape before it was built.

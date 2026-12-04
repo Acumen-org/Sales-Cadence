@@ -65,7 +65,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <div className="-mx-1 min-w-0 [&>div]:!p-0"><Tabs inset={false} current={tab} tabs={REPORT_TABS.map((t) => ({ key: t.key, label: t.label, href: href({ tab: t.key, more: false }) }))} /></div>
         <span className="rx-tip-left ml-auto inline-flex items-center whitespace-nowrap text-[12.5px] text-ink-500">{formatLocalDate(frame.range.from)} to {formatLocalDate(frame.range.to)}<Tip label="the dates">Each figure is set against the period before: {formatLocalDate(frame.previousRange.from)} to {formatLocalDate(frame.previousRange.to)}.</Tip></span>
-        <a href={reportsHref(params, {}, '/reports/export')} target="_blank" rel="noreferrer" className="btn-secondary">Export report</a>
+        <a href={reportsHref(params, {}, '/reports/export')} target="_blank" rel="noreferrer" data-teach="export-report" className="btn-secondary">Export report</a>
       </div>
       {body}
     </PageFrame>

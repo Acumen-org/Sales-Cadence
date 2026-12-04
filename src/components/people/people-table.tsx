@@ -152,7 +152,7 @@ function CrmPeopleTable({ rows, canMove = true, nextActions }: Props) {
           <RemoveFromCampaigns people={inCampaigns} onDone={message => { setSelected(new Set()); setNotice(message ?? 'People removed from campaign.'); }} /></> : null}
           {nextActions?.canSet ? <NextActionButton personIds={chosen} today={nextActions.today} fos={nextActions.fos} canAssign={nextActions.canAssign} onDone={(message) => { setSelected(new Set()); setNotice(message); }} /> : null}
         </SelectionBar>
-      ) : null}
+      ) : canSelect && selectable.length ? <p className="px-4 pb-2 text-right text-[12px] text-ink-400 max-md:text-left">{canMove ? 'Tick people to add them to a campaign or give them a next step' : 'Tick people to give them a next step'}</p> : null}
       <div className="overflow-x-auto scroll-thin">
         <table className="table table-people table-stack w-full table-fixed">
           <thead>
