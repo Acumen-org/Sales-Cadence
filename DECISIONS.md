@@ -1653,3 +1653,11 @@ The owner: Reports "shows too many stuff so nothing lands"; it needs tabs, and a
 - **Overdue by person** (`src/lib/overdue-by-person.ts`) counts as each person's own Overdue tab does: a step once on its earliest open action, a next step once, a LinkedIn task once; a paused campaign holds its steps. Tasks > Overdue shows it to admins, Biz Ops and pod leaders; Home's red overdue figure opens that person's list; Reports shows it as "Overdue now".
 - **The export is one file with every tab**, then the calls of the period and every figure the page used to show (the CRM, Cold and "in both" lines, the channel table).
 - **The sidebar's open section keeps its colour under the pointer**; any other item takes a faint wash of it.
+
+## Accounts' figures are worked out once and shared (4 December 2026)
+
+Accounts took 1.3 to 3.8 s to open on production. `/api/health/timings?accounts=1` timed its reads there: 0.5 to 1.3 s in all, of which counting every account's touches 0.1 to 0.6 s and its people 0.16 to 0.42 s, with the in-campaign, meetings and upcoming counts another 0.2 s; the database itself answers a ping in under 1 ms.
+
+- **Those counts are the same whoever reads them**, so `accountAggregates` works them out for every account at once (no list of thousands of ids sent with each query) and keeps them on the server until something they count changes: the newest touch, enrollment, meeting, campaign or person copy (count and newest stamp, read in one query of a few milliseconds, as `companyKinds` already does for the company rules), or the directory's rules. Never longer than a minute, for a write that stamps nothing, such as a call's outcome written onto its touch. Unit tests read them fresh; `tests/accounts-shared-counts.test.ts` turns the sharing on and checks that an enrollment, a touch, a person and a meeting each show at once.
+- "Mine" is read for all of the reader's accounts, not filtered by the list's ids.
+- **People** spends about 1.5 s on production before it reads its list. The page now notes each step of that (`defaults`, `tags`, `scope`, `campaign choices`) in the recent page times, so the next change is made on numbers.

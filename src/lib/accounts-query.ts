@@ -1,7 +1,7 @@
 import { sortDirection, type SortDirection } from './sorting';
 import type { Prisma } from '@prisma/client';
 import { companySearchWhere } from './search-terms';
-import { directoryRules, externalWhereFrom } from './internal-organizations';
+import { directoryRules, externalWhereFrom, type DirectoryRules } from './internal-organizations';
 import { foPeopleWhere, peopleScopeWhere } from './people-scope';
 import { meetingReadWhere } from './meetings-query';
 import { prisma } from './db';
@@ -102,6 +102,78 @@ async function companiesThroughPeople(where: Prisma.PersonCacheWhereInput): Prom
   return rows.map((r) => r.companyId!);
 }
 
+type AccountAggregates = {
+  peopleBy: Map<string, number>;
+  /** People in a live campaign, plus people picked for one that has not started (R18). */
+  inCampaignBy: Map<string, number>;
+  repliesBy: Map<string, number>;
+  lastBy: Map<string, Date>;
+  meetingsBy: Map<string, number>;
+};
+const keptAggregates = globalThis as unknown as { __cadenceAccountAggregates?: { key: string; until: number; value: Promise<AccountAggregates> } };
+
+/**
+ * Every account's figures, worked out once and shared (4 Dec 2026). On production the list's reads
+ * took 0.5 to 1.3 s, most of it counting each account's people and touches, and those counts are
+ * the same whoever reads them. They are kept until something they count changes: the newest touch,
+ * enrollment, meeting, campaign or person copy (count and newest stamp, as `companyKinds` does), or
+ * the directory's rules; and never longer than a minute, for a write that stamps nothing (a call's
+ * outcome written onto its touch). Tests read them fresh every time.
+ */
+async function accountAggregates(rules: DirectoryRules, probe: AccountsProbe): Promise<AccountAggregates> {
+  const compute = () => computeAccountAggregates(rules, probe);
+  if (process.env.NODE_ENV === 'test') return compute();
+  const [stamp] = await probe('what changed', () => prisma.$queryRaw<Array<{ v: string }>>`
+    SELECT concat_ws('|',
+      coalesce((SELECT max("createdAt") FROM "Touch")::text, '-'),
+      coalesce((SELECT max("updatedAt") FROM "Enrollment")::text, '-'),
+      (SELECT count(*)::text || ':' || coalesce(max("updatedAt")::text, '-') FROM "Meeting"),
+      (SELECT count(*)::text || ':' || coalesce(max("updatedAt")::text, '-') FROM "Campaign"),
+      (SELECT count(*)::text || ':' || coalesce(max("syncedAt")::text, '-') FROM "PersonCache")) AS v`);
+  const key = JSON.stringify([stamp?.v ?? '', [...rules.team].sort(), [...rules.kinds.internal].sort(), [...rules.blocked].sort()]);
+  const hit = keptAggregates.__cadenceAccountAggregates;
+  if (hit && hit.key === key && hit.until > Date.now()) return hit.value;
+  const value = compute();
+  keptAggregates.__cadenceAccountAggregates = { key, until: Date.now() + 60_000, value };
+  value.catch(() => { if (keptAggregates.__cadenceAccountAggregates?.value === value) keptAggregates.__cadenceAccountAggregates = undefined; });
+  return value;
+}
+
+async function computeAccountAggregates(rules: DirectoryRules, probe: AccountsProbe): Promise<AccountAggregates> {
+  const notTeam = externalWhereFrom(rules);
+  const live = { status: { in: ['ACTIVE' as const, 'PAUSED' as const] } };
+  const upcoming = await probe('upcoming campaigns', () => prisma.campaign.findMany({ where: { status: { in: ['DRAFT', 'PENDING_APPROVAL', 'SCHEDULED'] } }, select: { personIds: true } }));
+  const upcomingIds = [...new Set(upcoming.flatMap((c) => c.personIds))];
+  const [peopleRows, enrollRows, touchRows, meetingRows, upcomingRows] = await Promise.all([
+    // People at an account are the directory's people: a colleague filed under a prospect's company in
+    // Twenty is not one of its prospects, and this is what lets "with an account" and "without" add up.
+    probe('people per account', () => prisma.personCache.groupBy({ by: ['companyId'], where: { AND: [notTeam, { companyId: { not: null }, deletedAt: null }] }, _count: { _all: true } })),
+    // R18: "in a campaign" counts the same people as the People column (external, not deleted), each once.
+    probe('in a campaign per account', () => prisma.personCache.groupBy({ by: ['companyId'], where: { AND: [notTeam, { companyId: { not: null }, deletedAt: null, enrollments: { some: live } }] }, _count: { _all: true } })),
+    // Last touch and replies in one pass over the touches. Replies: what came back from the account's
+    // people - inbound emails, calls and messages Twenty holds - with machine answers left out, and
+    // not from a deleted person. Not the state of a sequence.
+    probe('touches per account', () => prisma.$queryRaw<Array<{ companyId: string; last: Date; n: bigint }>>`
+      SELECT p."companyId" AS "companyId", MAX(t."occurredAt") AS last,
+        COUNT(*) FILTER (WHERE p."deletedAt" IS NULL AND ((t.direction = 'INBOUND' AND t.channel IN ('EMAIL', 'CALL', 'LINKEDIN') AND t.summary NOT LIKE 'Auto-reply:%') OR (t.channel = 'CALL' AND t.summary LIKE 'Answered call:%'))) AS n
+      FROM "Touch" t JOIN "PersonCache" p ON p.id = t."personId"
+      WHERE p."companyId" IS NOT NULL GROUP BY p."companyId"`),
+    probe('meetings per account', () => prisma.meeting.groupBy({ by: ['companyId'], where: { companyId: { not: null }, review: 'APPROVED' }, _count: { _all: true } })),
+    // Picked for a campaign that has not started, and in no live one: they count as in a campaign too.
+    upcomingIds.length ? probe('upcoming people', () => prisma.personCache.findMany({ where: { AND: [notTeam], id: { in: upcomingIds }, companyId: { not: null }, deletedAt: null, enrollments: { none: live } }, select: { companyId: true } })) : Promise.resolve([]),
+  ]);
+  const inCampaignBy = new Map<string, number>();
+  for (const r of enrollRows) if (r.companyId) inCampaignBy.set(r.companyId, r._count._all);
+  for (const r of upcomingRows) if (r.companyId) inCampaignBy.set(r.companyId, (inCampaignBy.get(r.companyId) ?? 0) + 1);
+  return {
+    peopleBy: new Map(peopleRows.flatMap((r) => (r.companyId ? [[r.companyId, r._count._all] as const] : []))),
+    inCampaignBy,
+    repliesBy: new Map(touchRows.flatMap((r) => (Number(r.n) ? [[r.companyId, Number(r.n)] as const] : []))),
+    lastBy: new Map(touchRows.map((r) => [r.companyId, r.last])),
+    meetingsBy: new Map(meetingRows.flatMap((r) => (r.companyId ? [[r.companyId, r._count._all] as const] : []))),
+  };
+}
+
 /** Times one read of the list, for /api/health/timings; the page itself passes nothing. */
 export type AccountsProbe = <T>(name: string, run: () => Promise<T>) => Promise<T>;
 
@@ -145,42 +217,17 @@ export async function listAccounts(user: SessionUser, opts: AccountFilters = {},
   const ids = companies.map((c) => c.id);
   if (!ids.length) return { rows: [], total: 0, mine: 0, people: 0, inSequence: 0, inCampaign: 0, engaged: 0, ...(opts.peopleWhere?.length ? { peopleInFilter: 0 } : {}) };
 
-  const upcoming = await probe('upcoming campaigns', () => prisma.campaign.findMany({ where: { status: { in: ['DRAFT', 'PENDING_APPROVAL', 'SCHEDULED'] } }, select: { personIds: true } }));
-  const upcomingIds = new Set(upcoming.flatMap((c) => c.personIds));
-  const upcomingByCompany = upcomingIds.size ? new Map<string, number>() : null;
-  if (upcomingByCompany) {
-    const rows = await probe('upcoming people', () => prisma.personCache.findMany({ where: { AND: [notTeam], id: { in: [...upcomingIds] }, companyId: { in: ids }, deletedAt: null, enrollments:{ none: { status: { in: ['ACTIVE', 'PAUSED'] } } } }, select: { companyId: true } }));
-    for (const r of rows) upcomingByCompany.set(r.companyId!, (upcomingByCompany.get(r.companyId!) ?? 0) + 1);
-  }
-  const [peopleRows, enrollRows, touchRows, meetingRows, members] = await Promise.all([
-    // People at an account are the directory's people: a colleague filed under a prospect's company in
-    // Twenty is not one of its prospects, and this is what lets "with an account" and "without" add up.
-    probe('people per account', () => prisma.personCache.groupBy({ by: ['companyId'], where: { AND: [notTeam, { companyId: { in: ids }, deletedAt: null }] }, _count: { _all: true } })),
-    // R18: "in a campaign" counts the same people as the People column (external, not deleted), each once.
-    probe('in a campaign per account', () => prisma.personCache.groupBy({ by: ['companyId'], where: { AND: [notTeam, { companyId: { in: ids }, deletedAt: null, enrollments: { some: { status: { in: ['ACTIVE', 'PAUSED'] } } } }] }, _count: { _all: true } })),
-    // Last touch and replies in one pass over the touches. Replies: what came back from the account's
-    // people - inbound emails, calls and messages Twenty holds - with machine answers left out, and
-    // not from a deleted person. Not the state of a sequence.
-    probe('touches per account', () => prisma.$queryRaw<Array<{ companyId: string; last: Date; n: bigint }>>`
-      SELECT p."companyId" AS "companyId", MAX(t."occurredAt") AS last,
-        COUNT(*) FILTER (WHERE p."deletedAt" IS NULL AND ((t.direction = 'INBOUND' AND t.channel IN ('EMAIL', 'CALL', 'LINKEDIN') AND t.summary NOT LIKE 'Auto-reply:%') OR (t.channel = 'CALL' AND t.summary LIKE 'Answered call:%'))) AS n
-      FROM "Touch" t JOIN "PersonCache" p ON p.id = t."personId"
-      WHERE p."companyId" = ANY(${ids}) GROUP BY p."companyId"`),
-    probe('meetings per account', () => prisma.meeting.groupBy({ by: ['companyId'], where: { companyId: { in: ids }, review: 'APPROVED' }, _count: { _all: true } })),
+  const [aggregates, members] = await Promise.all([
+    accountAggregates(rules, probe),
     probe('members', () => prisma.user.findMany({ where: { twentyMemberId: { not: null } }, select: { name: true, twentyMemberId: true, role: true } })),
   ]);
-  const repliesBy = new Map(touchRows.flatMap((r) => (Number(r.n) ? [[r.companyId, Number(r.n)] as const] : [])));
-
-  const peopleBy = new Map(peopleRows.map((r) => [r.companyId, r._count._all]));
-  const lastBy = new Map(touchRows.map((r) => [r.companyId, r.last]));
-  const meetingsBy = new Map(meetingRows.map((r) => [r.companyId, r._count._all]));
+  const { peopleBy, inCampaignBy, repliesBy, lastBy, meetingsBy } = aggregates;
   const memberName = new Map(members.map((m) => [m.twentyMemberId!, m.name]));
-  const enrollBy = new Map<string, { inSequence: number }>();
-  for (const r of enrollRows) if (r.companyId) enrollBy.set(r.companyId, { inSequence: r._count._all });
 
   // "Mine": I own the account in Twenty, or I work someone in it.
   const myPeople = await probe('my accounts', () => prisma.personCache.findMany({
-    where: { companyId: { in: ids }, OR: [{ ownerMemberId: user.twentyMemberId ?? '__none__' }, { enrollments: { some: { foUserId: user.id } } }] },
+    // Every account of mine, not only this list's: no list of thousands of ids for the database to plan around.
+    where: { companyId: { not: null }, OR: [{ ownerMemberId: user.twentyMemberId ?? '__none__' }, { enrollments: { some: { foUserId: user.id } } }] },
     select: { companyId: true },
     distinct: ['companyId'],
   }));
@@ -197,7 +244,7 @@ export async function listAccounts(user: SessionUser, opts: AccountFilters = {},
     ownerName: c.ownerMemberId ? memberName.get(c.ownerMemberId) ?? null : null,
     pods: [], fos: [], products: [],
     people: peopleBy.get(c.id) ?? 0,
-    inSequence: (enrollBy.get(c.id)?.inSequence ?? 0) + (upcomingByCompany?.get(c.id) ?? 0),
+    inSequence: inCampaignBy.get(c.id) ?? 0,
     replied: repliesBy.get(c.id) ?? 0,
     meetings: meetingsBy.get(c.id) ?? 0,
     lastTouchAt: lastBy.get(c.id) ?? null,
