@@ -13,7 +13,7 @@ import type { Prisma } from '@prisma/client';
 import { visiblePodIds } from '@/lib/auth/rbac';
 import { SyncNowButton } from '@/components/settings/sync-now-button';
 import Link from 'next/link';
-import { ACCOUNT_SORTS, ACCOUNTS_PAGE_SIZE, DEFAULT_ACCOUNT_SORT, listAccounts, peopleWithoutAccountWhere, type AccountSort } from '@/lib/accounts-query';
+import { ACCOUNT_SORTS, ACCOUNTS_PAGE_SIZE, DEFAULT_ACCOUNT_SORT, listAccounts, countPeopleWithoutAccount, type AccountSort } from '@/lib/accounts-query';
 import { formatInstant } from '@/lib/dates';
 import { notePageTime } from '@/lib/page-times';
 import { IconCampaigns } from '@/components/icons';
@@ -55,7 +55,7 @@ export default async function AccountsPage({ searchParams }: { searchParams: Pro
     prisma.pod.findMany({ where: { archived: false, ...(visible === null ? {} : { id: { in: visible } }) }, orderBy: { name: 'asc' }, include: { users: { include: { user: { select: { id: true, name: true, active: true, role: true } } } } } }),
     // The other half of the CRM: people under no account here. Counted here so the two people
     // figures on Accounts and People add up in the open.
-    timed('without account', prisma.personCache.count({ where: { AND: [await peopleScopeWhere(user), await peopleWithoutAccountWhere(), ...whose] } })),
+    timed('without account', countPeopleWithoutAccount([await peopleScopeWhere(user), ...whose])),
   ]);
   notePageTime('accounts', { before: reading - started, ...parts, reads: performance.now() - reading });
   const fos = [...new Map(podRows.flatMap((x) => x.users.filter((up) => up.user.active && needsPod(up.user.role)).map((up) => [up.user.id, { id: up.user.id, name: up.user.name }] as const))).values()].sort((a, b) => a.name.localeCompare(b.name));
