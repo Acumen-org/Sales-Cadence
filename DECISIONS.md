@@ -1699,6 +1699,7 @@ The owner: "Every single button and thing in reports section is slow or does not
 - **A tab's figures are kept on the server** (`kept` in `src/lib/reports-bundle.ts`) until anything Reports counts changes, a minute at most, as Accounts does: going back to a tab or period already seen answers at once. Tier figures are shared by every reader; the rest are kept per reader.
 - Each tab notes its server time (`reports:<tab>`) for `/api/health/timings`.
 - **Later the same day, measured after the deploy**: a click now shows in 14 to 170 ms, but a tab read for the first time still took 1.3 to 5 s and the change check cost 70 to 250 ms a click (it counted every contact). So the pieces tabs are made of are kept on their own (the period's report, Tier 1 activity, the tier changes, overdue, running campaigns) and shared by every reader who sees the same, which is everyone but a junior FO. Overview's pieces then serve Team, Campaigns, LinkedIn, Tier activity and Tier changes. The check reads the newest contact sync from a new index (`PersonCache_syncedAt_idx`) and is read once per page.
+
 ## A status is a word you can see; the scoreboard's shapes are put back (owner, 4 December 2026, second note)
 
 The owner, after the first pass: "The meeting scoreboard looks the same to me. 'Tick people to add them to a campaign or give them a next step' this is awkwardly put. 'First meeting' is visible now but you missed the point that similar things are still not visible. Second meeting is not visible still."
