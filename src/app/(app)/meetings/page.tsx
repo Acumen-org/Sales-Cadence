@@ -9,7 +9,8 @@ import { meetingsTabCounts } from '@/lib/meetings/approval';
 import { MeetingsTabs } from '@/components/meetings/meetings-tabs';
 import { ScoreboardPanel } from '@/components/meetings/scoreboard';
 import { scoreboard } from '@/lib/meetings/scoreboard';
-import { NUMBERING_STARTS_WORDS, ordinal } from '@/lib/meetings/numbering';
+import { NUMBERING_STARTS_WORDS } from '@/lib/meetings/numbering';
+import { MeetingNumberWord } from '@/components/meetings/meeting-number-word';
 import { canCreateMeeting, ROLES_NEEDING_POD } from '@/lib/auth/rbac';
 import { COUNTED_WHERE } from '@/lib/meetings/counted';
 import { attendeeIsExternal, meetingReadWhere } from '@/lib/meetings-query';
@@ -179,7 +180,7 @@ export default async function MeetingsPage({ searchParams }: { searchParams: Pro
                     <td data-label="Meeting">
                       <IdentityCell name={m.title} href={`/meetings/${m.id}`} sub={m.approval === 'WAITING' ? <span className="flex flex-wrap items-center gap-1.5">{platformLabel(m.provider, m.sourceUrl)}<Badge tone="amber">Waiting for approval</Badge></span> : platformLabel(m.provider, m.sourceUrl)} />
                     </td>
-                    <td data-label="When" className="text-[12.5px]"><time className="block font-medium text-ink-900">{formatLocalDate(meetingDay(m.occurredAt), 'long')}</time>{m.meetingNumber ? <Badge tone={m.meetingNumber === 1 ? 'green' : 'gray'} className="mt-1">{m.meetingNumber === 1 ? 'First meeting' : `${ordinal(m.meetingNumber)} meeting`}</Badge> : m.approval === 'WAITING' ? <span className="mt-1 block text-[12px] text-ink-500">Numbered once approved</span> : m.attendees.some((a) => a.prospect) ?<Badge tone="gray" className="mt-1">Before {NUMBERING_STARTS_WORDS}, not counted</Badge> : <Badge tone="amber" className="mt-1">No prospect, no number</Badge>}</td>
+                    <td data-label="When" className="text-[12.5px]"><time className="block font-medium text-ink-900">{formatLocalDate(meetingDay(m.occurredAt), 'long')}</time>{m.meetingNumber ? <MeetingNumberWord n={m.meetingNumber} className="mt-1 !text-[12.5px]" /> : m.approval === 'WAITING' ? <span className="mt-1 block text-[12px] text-ink-500">Numbered once approved</span> : m.attendees.some((a) => a.prospect) ?<Badge tone="gray" className="mt-1">Before {NUMBERING_STARTS_WORDS}, not counted</Badge> : <Badge tone="amber" className="mt-1">No prospect, no number</Badge>}</td>
                     <td data-label="Account" className="break-words text-[12.5px]">
                       {m.companyId ? (
                         <Link href={`/accounts/${m.companyId}`} className="text-brand-700 hover:underline">

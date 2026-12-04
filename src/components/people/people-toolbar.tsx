@@ -115,7 +115,7 @@ function CrmToolbar({ pods, fos, products, tiers, types, q, pod, fo, product, so
 
   return (
     <div className="flex flex-1 flex-wrap items-center gap-2">
-      <div className="relative w-full max-w-xs">
+      <div className="relative w-full max-w-[15rem]">
         <IconSearch size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-400" />
         <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Search name, company, email, phone" aria-label="Search people" className="!pl-9 !text-[12.5px]" />
       </div>
@@ -129,7 +129,7 @@ function CrmToolbar({ pods, fos, products, tiers, types, q, pod, fo, product, so
         ))}
       </select>
       {fos.length ? (
-        <select value={fo} onChange={(e) => update({ fo: e.target.value || null })} aria-label="Filter by FO" className="!w-auto !py-2 !text-[12.5px]">
+        <select value={fo} onChange={(e) => update({ fo: e.target.value || null })} aria-label="Filter by FO" className="!w-auto !max-w-[10rem] !py-2 !text-[12.5px]">
           <option value="">All FOs</option>
           {fos.map((f) => (
             <option key={f.id} value={f.id}>
@@ -139,7 +139,7 @@ function CrmToolbar({ pods, fos, products, tiers, types, q, pod, fo, product, so
         </select>
       ) : null}
       {/* Always in the first row, even with nothing to choose: the filter is part of the bar, not a surprise. */}
-      <select value={campaign} onChange={(e) => update({ campaign: e.target.value || null })} aria-label="Filter by campaign" className="!w-auto !max-w-[200px] !py-2 !text-[12.5px]" disabled={!campaigns.length}>
+      <select value={campaign} onChange={(e) => update({ campaign: e.target.value || null })} aria-label="Filter by campaign" className="!w-auto !max-w-[10rem] !py-2 !text-[12.5px]" disabled={!campaigns.length}>
         <option value="">{campaigns.length ? 'Any campaign' : 'No campaigns yet'}</option>
         {campaigns.some((c) => c.kind === 'running') ? <optgroup label="Active">{campaigns.filter((c) => c.kind === 'running').map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</optgroup> : null}
         {campaigns.some((c) => c.kind === 'upcoming') ? <optgroup label="Upcoming">{campaigns.filter((c) => c.kind === 'upcoming').map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</optgroup> : null}
@@ -149,7 +149,7 @@ function CrmToolbar({ pods, fos, products, tiers, types, q, pod, fo, product, so
         <IconFilter size={14} /> Filters
         {moreCount ? <span className="tabular-nums text-ink-500">{moreCount}</span> : null}
       </button>
-      <SortControl value={sort} dir={dir} options={SORTS} defaultValue="name" label="Sort people" />
+      <div className="ml-auto"><SortControl value={sort} dir={dir} options={SORTS} defaultValue="name" label="Sort people" /></div>
 
       {activeChips.length ? (
         <div className="flex w-full flex-wrap items-center gap-2">

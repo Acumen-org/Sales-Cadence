@@ -4,7 +4,7 @@ import { tagFilter, tagTone } from '@/lib/crm-tags';
 import { useFilterNavigation } from '@/components/filter-navigation';
 import Link from 'next/link';
 import { useEffect, useState, type ReactNode } from 'react';
-import { Badge, IdentityCell, type BadgeTone, TierBadge } from '@/components/ui';
+import { Badge, IdentityCell, type BadgeTone, TierBadge, Empty } from '@/components/ui';
 import { optionLabel, optionLabels } from '@/lib/twenty/labels';
 import { PillList } from '@/components/pill-list';
 import { AddToCampaign, RemoveFromCampaigns } from '@/components/campaigns/add-to-campaign';
@@ -111,6 +111,13 @@ export function PeopleTable(props: Props | ColdProps) {
   return props.variant === 'cold' ? <ColdPeopleTable {...props} /> : <CrmPeopleTable {...props} />;
 }
 
+type PeopleColumn = 'account' | 'campaign' | 'next' | 'tags' | 'mip' | 'pod';
+/** The campaign comes before the tags: where someone is in outreach is what the list is read for. */
+const PEOPLE_ORDER: PeopleColumn[] = ['account', 'campaign', 'next', 'tags', 'mip', 'pod'];
+const PEOPLE_SHARES: Record<'name' | PeopleColumn, number> = { name: 22, account: 16, campaign: 19, next: 17, tags: 13, mip: 7, pod: 10 };
+const PEOPLE_HEADINGS: Record<'name' | PeopleColumn, string> = { name: 'Name', account: 'Account', campaign: 'Campaign', next: 'Next in the CRM', tags: 'Tags in the CRM', mip: 'MIP', pod: 'Pod' };
+const WIDE_ONLY = new Set<'name' | PeopleColumn>(['tags', 'pod']);
+
 /** The directory: CRM tags, the campaign and the sequence by name, and a selection to add to a campaign. */
 function CrmPeopleTable({ rows, canMove = true, nextActions }: Props) {
   const { selected, setSelected, toggle } = useRowSelection(rows);
@@ -124,7 +131,17 @@ function CrmPeopleTable({ rows, canMove = true, nextActions }: Props) {
   const chosen = rows.filter(r => selected.has(r.id)).map(r => r.id);
   const chosenRows = rows.filter((r) => selected.has(r.id));
   const inCampaigns = chosenRows.filter((r) => r.inCampaign && r.campaign?.canRemove).map((r) => ({ id: r.id, campaignId: r.campaign!.id, campaignName: r.campaign!.name }));
-  const showNext = rows.some((p) => p.next?.action || p.next?.due);
+  // A column empty on every row of this page hides (as on Cold outreach), so a page of bare records
+  // is not a grid of blanks; tags and pod give their room back below 1280px.
+  const has: Record<PeopleColumn, boolean> = {
+    account: rows.some((p) => p.companyName),
+    campaign: rows.some((p) => p.campaign),
+    next: rows.some((p) => p.next?.action || p.next?.due),
+    tags: rows.some((p) => p.tier || p.listCategory || p.tags.length),
+    mip: rows.some((p) => p.mip),
+    pod: rows.some((p) => p.podName),
+  };
+  const cols: ('name' | PeopleColumn)[] = ['name', ...PEOPLE_ORDER.filter((c) => has[c])];
 
   return (
     <div>
@@ -137,45 +154,49 @@ function CrmPeopleTable({ rows, canMove = true, nextActions }: Props) {
         </SelectionBar>
       ) : null}
       <div className="overflow-x-auto scroll-thin">
-        <table className="table table-people w-full table-fixed">
-          {/* Fixed shares that add up to the table, so the list never scrolls sideways; the select column takes the remaining 4%. */}
-          <colgroup>
-            <col className="w-10" />
-            <col style={{ width: showNext ? '19%' : '21%' }} />
-            <col style={{ width: showNext ? '14%' : '15%' }} />
-            <col style={{ width: showNext ? '16%' : '18%' }} />
-            {showNext ? <col style={{ width: '11%' }} /> : null}
-            <col style={{ width: showNext ? '13%' : '15%' }} />
-            <col style={{ width: showNext ? '9%' : '11%' }} />
-            <col style={{ width: showNext ? '10%' : '12%' }} />
-          </colgroup>
+        <table className="table table-people table-stack w-full table-fixed">
           <thead>
             <tr>
-              <th className="w-9 pl-4 pr-0">
+              <th className="w-10 pl-4 pr-0">
                 {canSelect ? <input type="checkbox" checked={allSelected} onChange={toggleAll} disabled={!selectable.length} aria-label="Select people" /> : null}
               </th>
-              <th>Name</th>
-              <th>Account</th>
-              <th>Tags in the CRM</th>
-              {showNext ? <th>Next in the CRM</th> : null}
-              <th>Campaign</th>
-              <th>MIP</th>
-              <th>Pod</th>
+              {cols.map((c) => <th key={c} style={{ width: `${PEOPLE_SHARES[c]}%` }} className={WIDE_ONLY.has(c) ? 'hidden xl:table-cell' : undefined}>{PEOPLE_HEADINGS[c]}</th>)}
             </tr>
           </thead>
           <tbody>
             {rows.map((p) => (
               <tr key={p.id} className={selected.has(p.id) ? 'bg-brand-50/70' : undefined}>
-                <td className="pl-4 pr-0">
+                <td className="cell-select pl-4 pr-0">
                   {canSelect ? <input type="checkbox" checked={selected.has(p.id)} onChange={() => toggle(p.id)} disabled={p.dnd || p.optedOut} aria-label={`Select ${p.name}`} /> : null}
                 </td>
-                <td>
+                <td className="cell-name">
                   <IdentityCell name={p.name} href={`/people/${p.id}`} shape="circle" sub={p.jobTitle || null} />
                 </td>
-                <td data-label="Account" className="break-words text-[12.5px]">
-                  {p.companyId && p.companyName ? <Link href={`/accounts/${p.companyId}`} prefetch={false} className="text-brand-700 hover:underline">{p.companyName}</Link> : p.companyName ? <span className="text-ink-700">{p.companyName}</span> : <span className="text-ink-300">-</span>}
-                </td>
-                <td title={p.leadSource.length ? `Lead source: ${optionLabels(p.leadSource)}` : undefined}>
+                {has.account ? <td data-label="Account" className="break-words text-[12.5px]">
+                  {p.companyId && p.companyName ? <Link href={`/accounts/${p.companyId}`} prefetch={false} className="text-brand-700 hover:underline">{p.companyName}</Link> : p.companyName ? <span className="text-ink-700">{p.companyName}</span> : <Empty />}
+                </td> : null}
+                {has.campaign ? <td data-label="Campaign">
+                  {p.campaign ? (
+                    <>
+                      <div title={p.campaign.name} className="truncate text-[13px] font-medium leading-5 text-ink-900"><Link prefetch={false} href={`/campaigns/${p.campaign.id}`} className="hover:text-brand-700 hover:underline">{p.campaign.name}</Link></div>
+                      <div className="mt-0.5 flex items-center gap-2"><Badge tone={p.campaign.tone}>{p.campaign.label}</Badge></div>
+                    </>
+                  ) : <Empty />}
+                </td> : null}
+                {has.next ? <td data-label="Next in the CRM" className="text-[12px]">
+                  {p.next?.action || p.next?.due ? (
+                    <>
+                      {p.next.action ? <div className="truncate text-ink-800">{p.next.action}</div> : null}
+                      {p.next.due ? (
+                        <div className={p.next.overdue ? 'font-medium text-red-600' : ' text-ink-500'}>
+                          {p.next.due}
+                          {p.next.step ? ` · ${optionLabel(p.next.step)}` : ''}
+                        </div>
+                      ) : null}
+                    </>
+                  ) : <Empty />}
+                </td> : null}
+                {has.tags ? <td data-label="Tags in the CRM" className="hidden xl:table-cell" title={p.leadSource.length ? `Lead source: ${optionLabels(p.leadSource)}` : undefined}>
                   <PillList
                     items={[
                       ...(p.tier ? [{ label: optionLabel(p.tier), node: <Tag value={p.tier} field="tier" /> }] : []),
@@ -184,38 +205,13 @@ function CrmPeopleTable({ rows, canMove = true, nextActions }: Props) {
                     ]}
                     max={1}
                   />
-                </td>
-                {showNext ? <td className="text-[12px]">
-                  {p.next?.action || p.next?.due ? (
-                    <>
-                      <div className="truncate text-ink-700">{p.next.action ?? '-'}</div>
-                      {p.next.due ? (
-                        <div className={p.next.overdue ? 'font-medium text-red-600' : ' text-ink-500'}>
-                          {p.next.due}
-                          {p.next.step ? ` · ${optionLabel(p.next.step)}` : ''}
-                        </div>
-                      ) : null}
-                    </>
-                  ) : (
-                    <span className="text-ink-300">-</span>
-                  )}
                 </td> : null}
-                <td>
-                  {p.campaign ? (
-                    <>
-                      <div title={p.campaign.name} className="line-clamp-2 break-words text-[13px] font-medium leading-5 text-ink-900"><Link prefetch={false} href={`/campaigns/${p.campaign.id}`} className="hover:text-brand-700 hover:underline">{p.campaign.name}</Link></div>
-                      <div className="mt-1 flex items-center gap-2"><Badge tone={p.campaign.tone}>{p.campaign.label}</Badge></div>
-                    </>
-                  ) : (
-                    <span className="text-[12px] text-ink-300">-</span>
-                  )}
-                </td>
-                <td>
-                  {p.mip ? <MipStars personId={p.id} name={p.name} stars={p.stars} canRate={p.canRate} /> : <span className="text-[12px] text-ink-300">-</span>}
-                </td>
-                <td className="break-words text-[12.5px]">
-                  {p.podName ?? <span className="text-ink-300">-</span>}
-                </td>
+                {has.mip ? <td data-label="MIP">
+                  {p.mip ? <MipStars personId={p.id} name={p.name} stars={p.stars} canRate={p.canRate} /> : <Empty />}
+                </td> : null}
+                {has.pod ? <td data-label="Pod" className="hidden break-words text-[12.5px] xl:table-cell">
+                  {p.podName ?? <Empty />}
+                </td> : null}
               </tr>
             ))}
           </tbody>

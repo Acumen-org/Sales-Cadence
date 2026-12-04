@@ -22,12 +22,24 @@ export function sortKey(name: string | null | undefined): string | null {
   return key || null;
 }
 
+/**
+ * A person's place in name order (4 Dec 2026). Leading quotes, stars and dashes are not part of the
+ * name, so "'Carrie Duke'" sorts under C; a "name" that starts with a digit (a phone number, an id
+ * from an import) is not a name at all and sorts with the nameless, after everyone. On production
+ * those filled the first page of People. The migration 20261204000000_people_sort_letters_first
+ * runs the same rule in SQL.
+ */
+export function personSortKey(name: string | null | undefined): string | null {
+  const key = (sortKey(name) ?? '').replace(/^[^\p{L}\p{N}]+/u, '');
+  return /^\p{L}/u.test(key) ? key : null;
+}
+
 export function personToCacheData(p: TwentyPerson): Prisma.PersonCacheUncheckedCreateInput {
   return {
     id: p.id,
     firstName: p.firstName ?? '',
     lastName: p.lastName ?? '',
-    sortName: sortKey(`${p.firstName ?? ''} ${p.lastName ?? ''}`),
+    sortName: personSortKey(`${p.firstName ?? ''} ${p.lastName ?? ''}`),
     email: p.email,
     // Every comparison goes through these, never the address as Twenty holds it (B011).
     emailNorm: normalizeEmail(p.email),
