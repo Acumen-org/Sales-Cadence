@@ -149,6 +149,20 @@ export function Avatar({ name, size = 32, shape = 'square', className, style }: 
 }
 
 /**
+ * A teammate's name wherever it is written (owner, 4 Dec 2026: "apply these profile with colour and
+ * initial across the platform"): their initials in their own colour, then the name, on one line.
+ * The colour comes from the name, so a person is the same colour on every page.
+ */
+export function PersonName({ name, size = 20, className, children }: { name: string; size?: number; className?: string; /** What is written beside the initials, when it is more than the name (a link, "(removed)"). */ children?: ReactNode }) {
+  return (
+    <span className={clsx('inline-flex max-w-full items-center gap-1.5 align-middle', className)}>
+      <Avatar name={name} size={size} shape="circle" />
+      <span className="min-w-0 truncate">{children ?? name}</span>
+    </span>
+  );
+}
+
+/**
  * Two-line cell: avatar, primary name (optionally a link), and a muted second line. `wrap` lets both
  * lines wrap instead of being cut off, for a column too narrow for a long name or firm.
  */
