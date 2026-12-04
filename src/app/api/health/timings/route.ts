@@ -6,6 +6,7 @@ import { buildHome, type HomeProbe } from '@/lib/home-query';
 import { blockedCompanyIds } from '@/lib/blocked-accounts';
 import { companyKinds } from '@/lib/internal-organizations';
 import { recentPageTimes } from '@/lib/page-times';
+import { listAccounts } from '@/lib/accounts-query';
 
 export const dynamic = 'force-dynamic';
 
@@ -64,5 +65,16 @@ export async function GET(req: Request) {
     oneByOneTotal = ms(startSerial);
   }
 
-  return NextResponse.json({ recent, ping, rules, together, togetherTotal, oneByOne, oneByOneTotal }, { headers: { 'cache-control': 'private, no-store' } });
+  // `?accounts=1` (4 Dec 2026): Accounts' first page as the page reads it, each read timed. Accounts
+  // took 1.3 to 3.8 s to open on production. Times and a count only, nothing from the data.
+  let accounts: { times: Record<string, number>; total: number; rows: number } | null = null;
+  if (new URL(req.url).searchParams.get('accounts') === '1') {
+    const times: Record<string, number> = {};
+    const t = performance.now();
+    const list = await listAccounts(user, { page: 1 }, async (name, run) => { const s = performance.now(); try { return await run(); } finally { times[name] = ms(s); } });
+    times.total = ms(t);
+    accounts = { times, total: list.total, rows: list.rows.length };
+  }
+
+  return NextResponse.json({ recent, ping, rules, together, togetherTotal, oneByOne, oneByOneTotal, accounts }, { headers: { 'cache-control': 'private, no-store' } });
 }

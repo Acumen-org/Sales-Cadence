@@ -16,6 +16,7 @@ import { nextActionAccess } from '@/lib/next-actions';
 import { visiblePodIds } from '@/lib/auth/rbac';
 import { canRate, isMip, mipStarsFor, ratablePodOwners } from '@/lib/mip';
 import { prisma } from '@/lib/db';
+import { notePageTime } from '@/lib/page-times';
 import { formatLocalDate } from '@/lib/dates';
 import { cachedPersonName } from '@/lib/person-cache';
 import { getTwentyConnection } from '@/lib/settings';
@@ -35,6 +36,7 @@ const SORTS = ['name', 'company', 'tier', 'recent'] as const;
 type Sort = (typeof SORTS)[number];
 
 export default async function PeoplePage({ searchParams }: { searchParams: Promise<Search> }) {
+  const started = performance.now();
   const user = await requireUser();
   const sp = await searchParams;
   const q = (sp.q ?? '').trim();
@@ -100,6 +102,7 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
     });
   if (and.length) where.AND = and;
 
+  const reading = performance.now();
   const [people, total, pods, conn] = await Promise.all([
     prisma.personCache.findMany({
       where,
@@ -116,6 +119,7 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
     prisma.pod.findMany({ orderBy: { name: 'asc' }, include: { users: { include: { user: { select: { id: true, name: true, active: true, role: true } } } } } }),
     getTwentyConnection(),
   ]);
+  notePageTime('people', { before: reading - started, reads: performance.now() - reading });
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const pageHref = (n: number) => {
     const p = new URLSearchParams();
