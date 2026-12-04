@@ -68,6 +68,56 @@ export async function loadReportFrame(user: SessionUser, sp: ReportSearch): Prom
 }
 
 const windowOf = (r: { fromInstant: Date; toInstant: Date }) => ({ from: r.fromInstant, to: r.toInstant });
+
+const keptReports = globalThis as unknown as { __cadenceReports?: Map<string, { until: number; value: Promise<unknown> }> };
+
+/**
+ * Everything Reports counts, in one cheap read: the newest change of each kind (an index answers most).
+ * While it reads the same, figures already worked out are still true.
+ */
+async function reportStamp(): Promise<string> {
+  const [row] = await prisma.$queryRaw<Array<{ v: string }>>`
+    SELECT concat_ws('|',
+      coalesce((SELECT max("updatedAt") FROM "Task")::text, '-'),
+      coalesce((SELECT max("createdAt") FROM "Touch")::text, '-'),
+      coalesce((SELECT max("updatedAt") FROM "Enrollment")::text, '-'),
+      coalesce((SELECT max("updatedAt") FROM "NextAction")::text, '-'),
+      coalesce((SELECT max("updatedAt") FROM "CallLog")::text, '-'),
+      coalesce((SELECT max("updatedAt") FROM "SandboxContact")::text, '-'),
+      (SELECT count(*)::text || ':' || coalesce(max("updatedAt")::text, '-') FROM "Meeting"),
+      (SELECT count(*)::text || ':' || coalesce(max("updatedAt")::text, '-') FROM "Campaign"),
+      (SELECT count(*)::text || ':' || coalesce(max("updatedAt")::text, '-') FROM "LinkedInFollowUp"),
+      (SELECT count(*)::text || ':' || coalesce(max("updatedAt")::text, '-') FROM "LinkedInLink"),
+      (SELECT count(*)::text || ':' || coalesce(max("createdAt")::text, '-') FROM "TierChange"),
+      (SELECT count(*)::text || ':' || coalesce(max("syncedAt")::text, '-') FROM "PersonCache")) AS v`;
+  return row?.v ?? '';
+}
+
+/**
+ * A tab's figures, worked out once and kept (owner, 4 Dec 2026: Reports slow on every click). On
+ * production a tab took 0.3 to 1.8 s on the server, and going back to a tab or a period already seen
+ * read it all again. Kept until anything Reports counts changes, never longer than a minute (for a
+ * write that stamps nothing), at most a couple of dozen at once; two readers asking at once share one
+ * reading. Tests read fresh every time.
+ */
+async function kept<T>(key: unknown[], compute: () => Promise<T>): Promise<T> {
+  if (process.env.NODE_ENV === 'test') return compute();
+  const id = JSON.stringify([...key, await reportStamp()]);
+  const store = (keptReports.__cadenceReports ??= new Map());
+  const now = Date.now();
+  for (const [k, v] of store) if (v.until <= now) store.delete(k);
+  const hit = store.get(id);
+  if (hit) return hit.value as Promise<T>;
+  const value = compute();
+  store.set(id, { until: now + 60_000, value });
+  while (store.size > 24) store.delete(store.keys().next().value!);
+  value.catch(() => { if (store.get(id)?.value === value) store.delete(id); });
+  return value;
+}
+
+/** Who is reading, where the figures depend on it (what a reader may see), and what the frame asks for. */
+const readerKey = (user: SessionUser) => [user.id, user.role, [...user.podIds].sort().join(',')];
+const frameKey = (f: ReportFrame) => [f.today, f.range.from, f.range.to, f.podId, f.foUserId, f.audience];
 const filtersOf = (f: ReportFrame, audience: AudienceScope = f.audience) => ({ podId: f.podId, foUserId: f.foUserId, audience });
 
 /** Each person's overdue work now, and each pod's (its FOs' together). */
@@ -99,7 +149,8 @@ export type OverviewData = { reports: Reports; previous: Reports; tier1: TierAct
 export type TeamData = { reports: Reports; previous: Reports; overdue: Awaited<ReturnType<typeof overdueNow>> };
 export type CampaignsData = { reports: Reports; running: RunningCampaign[] };
 
-export const loadOverview = async (user: SessionUser, f: ReportFrame): Promise<OverviewData> => {
+export const loadOverview = (user: SessionUser, f: ReportFrame): Promise<OverviewData> => kept(['overview', ...readerKey(user), ...frameKey(f)], () => computeOverview(user, f));
+const computeOverview = async (user: SessionUser, f: ReportFrame): Promise<OverviewData> => {
   const scope = { podId: f.podId, foUserId: f.foUserId };
   const [reports, previous, tier1, changes, overdue] = await Promise.all([
     buildReports(user, f.today, { range: f.range, ...filtersOf(f) }),
@@ -111,13 +162,14 @@ export const loadOverview = async (user: SessionUser, f: ReportFrame): Promise<O
   return { reports, previous, tier1, changes: { up: changes.counts.up, down: changes.counts.down }, overdue };
 };
 
-export const loadTiers = (f: ReportFrame, tier: string, more: boolean) =>
-  tierActivity({ scope: { podId: f.podId, foUserId: f.foUserId }, tier: parseTier(tier), current: windowOf(f.range), previous: windowOf(f.previousRange), listLimit: more ? 500 : 8 });
+export const loadTiers = (f: ReportFrame, tier: string, more: boolean) => kept(['tiers', ...frameKey(f), tier, more], () =>
+  tierActivity({ scope: { podId: f.podId, foUserId: f.foUserId }, tier: parseTier(tier), current: windowOf(f.range), previous: windowOf(f.previousRange), listLimit: more ? 500 : 8 }));
 
-export const loadTierChanges = (f: ReportFrame): Promise<TierChanges> =>
-  tierChanges({ scope: { podId: f.podId, foUserId: f.foUserId }, current: windowOf(f.range), previous: windowOf(f.previousRange) });
+export const loadTierChanges = (f: ReportFrame): Promise<TierChanges> => kept(['tier-changes', ...frameKey(f)], () =>
+  tierChanges({ scope: { podId: f.podId, foUserId: f.foUserId }, current: windowOf(f.range), previous: windowOf(f.previousRange) }));
 
-export const loadTeam = async (user: SessionUser, f: ReportFrame): Promise<TeamData> => {
+export const loadTeam = (user: SessionUser, f: ReportFrame): Promise<TeamData> => kept(['team', ...readerKey(user), ...frameKey(f)], () => computeTeam(user, f));
+const computeTeam = async (user: SessionUser, f: ReportFrame): Promise<TeamData> => {
   const [reports, previous, overdue] = await Promise.all([
     buildReports(user, f.today, { range: f.range, ...filtersOf(f) }),
     buildReports(user, f.today, { range: f.previousRange, ...filtersOf(f) }),
@@ -126,18 +178,21 @@ export const loadTeam = async (user: SessionUser, f: ReportFrame): Promise<TeamD
   return { reports, previous, overdue };
 };
 
-export const loadCampaigns = async (user: SessionUser, f: ReportFrame): Promise<CampaignsData> => {
+export const loadCampaigns = (user: SessionUser, f: ReportFrame): Promise<CampaignsData> => kept(['campaigns', ...readerKey(user), ...frameKey(f)], () => computeCampaigns(user, f));
+const computeCampaigns = async (user: SessionUser, f: ReportFrame): Promise<CampaignsData> => {
   const [reports, running] = await Promise.all([buildReports(user, f.today, { range: f.range, ...filtersOf(f) }), runningCampaigns(user, f)]);
   return { reports, running };
 };
 
-export const loadCalls = (f: ReportFrame, opts: { page?: number; unmatchedPage?: number; allRows?: boolean } = {}): Promise<CallReport> => {
+export const loadCalls = (f: ReportFrame, opts: { page?: number; unmatchedPage?: number; allRows?: boolean } = {}): Promise<CallReport> =>
+  kept(['calls', ...frameKey(f), opts.page ?? 1, opts.unmatchedPage ?? 1, Boolean(opts.allRows)], () => computeCalls(f, opts));
+const computeCalls = (f: ReportFrame, opts: { page?: number; unmatchedPage?: number; allRows?: boolean }): Promise<CallReport> => {
   const tz = reportingTimezone();
   const at = (d: string) => startOfLocalDay(d, tz);
   return callReport({ from: at(f.range.from), to: at(addDays(f.range.to, 1)), podId: f.podId, foUserId: f.foUserId, audience: f.audience, previous: { from: at(f.previousRange.from), to: at(addDays(f.previousRange.to, 1)) }, page: opts.page, unmatchedPage: opts.unmatchedPage, allRows: opts.allRows });
 };
 
 /** LinkedIn and Cold outreach read the report for their own audience: all of it, or cold only. */
-export const loadAudienceReport = (user: SessionUser, f: ReportFrame, audience: AudienceScope) => buildReports(user, f.today, { range: f.range, ...filtersOf(f, audience) });
+export const loadAudienceReport = (user: SessionUser, f: ReportFrame, audience: AudienceScope) => kept(['audience', audience, ...readerKey(user), ...frameKey(f)], () => buildReports(user, f.today, { range: f.range, ...filtersOf(f, audience) }));
 
 export { tierNumber };

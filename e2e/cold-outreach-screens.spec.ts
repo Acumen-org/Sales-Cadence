@@ -114,7 +114,10 @@ test('Reports: the outreach choice keeps the period and the tab, the Calls tab f
   // A period chosen first is kept when the outreach changes (B042).
   await page.getByRole('navigation', { name: 'Period' }).getByRole('link', { name: '1 month', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Period' }).getByRole('link', { name: '1 month', exact: true })).toHaveAttribute('aria-current', 'true');
+  // The choice shows at once; the address changes once the month's figures are in.
+  await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
   const period = new URL(page.url()).searchParams;
+  expect(period.get('from')).not.toBeNull();
   await outreach.selectOption('cold');
   await expect(page).toHaveURL(/audience=cold/);
   for (const k of ['from', 'to']) expect(new URL(page.url()).searchParams.get(k)).toBe(period.get(k));

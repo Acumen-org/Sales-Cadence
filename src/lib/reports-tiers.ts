@@ -204,7 +204,9 @@ export type TierChanges = {
   previousCounts: TierChangeCounts | null;
   /** Each tier now, and what the period moved in and out of it. */
   tiers: Array<{ tier: Tier; contacts: number; cameIn: number; wentOut: number }>;
-  groups: Array<TierChangeCounts & { key: string; label: string; kind: 'pod' | 'fo' | 'total'; foId: string | null }>;
+  /** Of the contacts with a tier now, how many changed tier in the period (and in the period before, when on record). */
+  share: { changed: number; contacts: number; changedBefore: number | null };
+  groups: Array<TierChangeCounts & { key: string; label: string; kind: 'pod' | 'fo' | 'total'; foId: string | null; changed: number; contacts: number }>;
   groupKind: 'pod' | 'fo' | null;
 };
 
@@ -216,8 +218,29 @@ const countsOf = (rows: Array<{ from: Tier; to: Tier }>): TierChangeCounts => ({
 });
 
 /**
- * Tier changes in the period: each move between Tier 1 and Tier 4, newest first, with whether the
- * contact has been contacted since. A contact getting its first tier or losing its tier is left out.
+ * One move per contact in the period: from the tier it had before its first change to the tier after
+ * its last, dated by the last. A contact that ended where it started is left out (owner, 4 Dec 2026):
+ * a tier changed and changed back is not a change. Rows come newest first and stay so.
+ */
+export function netMoves<R extends { personId: string; from: Tier; to: Tier; move: TierMove }>(rows: R[]): R[] {
+  const first = new Map<string, Tier>();
+  for (const r of rows) first.set(r.personId, r.from); // the oldest row is seen last
+  const seen = new Set<string>();
+  const out: R[] = [];
+  for (const r of rows) {
+    if (seen.has(r.personId)) continue;
+    seen.add(r.personId);
+    const from = first.get(r.personId)!;
+    if (from === r.to) continue;
+    out.push({ ...r, from, move: tierNumber(r.to) < tierNumber(from) ? 'up' : 'down' });
+  }
+  return out;
+}
+
+/**
+ * Tier changes in the period: each contact's move between Tier 1 and Tier 4, newest first, with
+ * whether the contact has been contacted since. A contact getting its first tier or losing its tier
+ * is left out, and so is one that ended the period on the tier it started with.
  */
 export async function tierChanges(opts: { scope: Scope; current: Window; previous: Window }): Promise<TierChanges> {
   const [recordedSince, o, rules, contacts] = await Promise.all([tierHistorySince(), owners(), directoryRules(), tieredContacts(opts.scope)]);
@@ -236,7 +259,9 @@ export async function tierChanges(opts: { scope: Scope; current: Window; previou
     const from = r.fromTier as Tier, to = r.toTier as Tier;
     return [{ id: r.id, personId: r.personId, name: `${r.person.firstName} ${r.person.lastName}`.trim() || 'No name', company: r.person.companyName, from, to, move: (tierNumber(to) < tierNumber(from) ? 'up' : 'down') as TierMove, at: r.changedAt, podId: pod?.id ?? null, podName: pod?.name ?? null, foId: fo?.id ?? null, foName: fo ? o.userName(fo) : null }];
   });
-  const rows = shape(now);
+  const shapeNet = (found: Awaited<ReturnType<typeof read>>) => netMoves(shape(found));
+  const rows = shapeNet(now);
+  const previousRows = before ? shapeNet(before) : null;
   const last = await lastContacts([...new Set(rows.map((r) => r.personId))]);
   const changes: TierChangeRow[] = rows.map(({ podId: _p, foId: _f, ...r }) => { const l = last.get(r.personId) ?? null; return { ...r, contactedSince: l && l > r.at ? l : null }; });
 
@@ -244,18 +269,25 @@ export async function tierChanges(opts: { scope: Scope; current: Window; previou
   const groupKind: TierChanges['groupKind'] = opts.scope.foUserId ? null : opts.scope.podId ? 'fo' : 'pod';
   const groups: TierChanges['groups'] = [];
   if (groupKind) {
-    const keys = new Map<string, { label: string; foId: string | null; rows: typeof rows }>();
-    if (groupKind === 'pod') for (const p of o.pods) keys.set(p.id, { label: p.name, foId: null, rows: [] });
+    const keys = new Map<string, { label: string; foId: string | null; rows: typeof rows; contacts: number }>();
+    if (groupKind === 'pod') for (const p of o.pods) keys.set(p.id, { label: p.name, foId: null, rows: [], contacts: 0 });
+    const keyOf = (x: { podId: string | null; foId: string | null }) => (groupKind === 'pod' ? x.podId ?? 'none' : x.foId ?? 'none');
     for (const r of rows) {
-      const key = groupKind === 'pod' ? r.podId ?? 'none' : r.foId ?? 'none';
-      const g = keys.get(key) ?? { label: groupKind === 'pod' ? r.podName ?? 'No pod' : r.foName ?? 'No owner', foId: groupKind === 'fo' ? r.foId : null, rows: [] };
+      const key = keyOf(r);
+      const g = keys.get(key) ?? { label: groupKind === 'pod' ? r.podName ?? 'No pod' : r.foName ?? 'No owner', foId: groupKind === 'fo' ? r.foId : null, rows: [], contacts: 0 };
       g.rows.push(r);
       keys.set(key, g);
     }
-    // A pod's FOs: everyone who owns contacts of a tier there, even with no change.
-    if (groupKind === 'fo') for (const c of contacts) if (c.foId && !keys.has(c.foId)) keys.set(c.foId, { label: c.foName ?? 'No owner', foId: c.foId, rows: [] });
-    for (const [key, g] of [...keys.entries()].sort((a, b) => (a[0] === 'none' ? 1 : 0) - (b[0] === 'none' ? 1 : 0) || a[1].label.localeCompare(b[1].label))) groups.push({ key, label: g.label, kind: groupKind, foId: g.foId, ...countsOf(g.rows) });
-    groups.push({ key: 'total', label: groupKind === 'pod' ? 'Everyone' : 'Whole pod', kind: 'total', foId: null, ...countsOf(rows) });
+    // Every contact with a tier counts toward its pod's or FO's share; a pod's FOs are everyone who owns one, even with no change.
+    for (const c of contacts) {
+      const key = keyOf(c);
+      const g = keys.get(key) ?? { label: groupKind === 'pod' ? c.podName ?? 'No pod' : c.foName ?? 'No owner', foId: groupKind === 'fo' ? c.foId : null, rows: [], contacts: 0 };
+      g.contacts += 1;
+      keys.set(key, g);
+    }
+    for (const [key, g] of [...keys.entries()].sort((a, b) => (a[0] === 'none' ? 1 : 0) - (b[0] === 'none' ? 1 : 0) || a[1].label.localeCompare(b[1].label))) groups.push({ key, label: g.label, kind: groupKind, foId: g.foId, ...countsOf(g.rows), changed: g.rows.length, contacts: g.contacts });
+    groups.push({ key: 'total', label: groupKind === 'pod' ? 'Everyone' : 'Whole pod', kind: 'total', foId: null, ...countsOf(rows), changed: rows.length, contacts: contacts.length });
   }
-  return { recordedSince, changes, counts: countsOf(rows), previousCounts: before ? countsOf(shape(before)) : null, tiers, groups, groupKind };
+  const share = { changed: rows.length, contacts: contacts.length, changedBefore: previousRows ? previousRows.length : null };
+  return { recordedSince, changes, counts: countsOf(rows), previousCounts: previousRows ? countsOf(previousRows) : null, share, tiers, groups, groupKind };
 }

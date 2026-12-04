@@ -78,6 +78,49 @@ describe('tier history', () => {
     expect(html).not.toMatch(/No tier|LEVEL_/);
   });
 
+  it('a contact that ended where it started is not a change; several moves are one, from the first tier to the last; the share of contacts changed', async () => {
+    const [back, twice, once] = await prisma.personCache.findMany({ where: { tier: 'LEVEL_2', podOwner: 'ALISA' }, orderBy: { id: 'asc' }, take: 3 });
+    expect(once).toBeDefined();
+    const set = (id: string, tier: string, at: string) => prisma.personCache.update({ where: { id }, data: { tier, twentyUpdatedAt: new Date(at) } });
+    // Down on the 30th, back on the 1st: no change at all.
+    await set(back.id, 'LEVEL_3', '2026-11-10T15:00:00Z');
+    await set(back.id, 'LEVEL_2', '2026-11-11T15:00:00Z');
+    // Tier 2 to 3, then 3 to 4: one move, Tier 2 to Tier 4, dated by the last.
+    await set(twice.id, 'LEVEL_3', '2026-11-10T15:00:00Z');
+    await set(twice.id, 'LEVEL_4', '2026-11-12T15:00:00Z');
+    await set(once.id, 'LEVEL_1', '2026-11-13T15:00:00Z');
+    // In the period before, the same contact went down and came back: nothing there either.
+    await prisma.tierChange.createMany({ data: [
+      { id: 'b1', personId: once.id, fromTier: 'LEVEL_2', toTier: 'LEVEL_3', changedAt: new Date('2026-10-28T15:00:00Z'), source: 'crm_history' },
+      { id: 'b2', personId: once.id, fromTier: 'LEVEL_3', toTier: 'LEVEL_2', changedAt: new Date('2026-10-29T15:00:00Z'), source: 'crm_history' },
+      { id: 'b3', personId: twice.id, fromTier: 'LEVEL_1', toTier: 'LEVEL_2', changedAt: new Date('2026-10-30T15:00:00Z'), source: 'crm_history' },
+    ] });
+    await prisma.setting.upsert({ where: { key: 'tierHistorySince' }, create: { key: 'tierHistorySince', value: '2026-10-01T00:00:00Z' }, update: { value: '2026-10-01T00:00:00Z' } });
+
+    const all = await tierChanges({ scope: { podId: null, foUserId: null }, current: win(CURRENT), previous: win(BEFORE) });
+    expect(all.changes.map((c) => [c.personId, c.from, c.to, c.move, c.at])).toEqual([
+      [once.id, 'LEVEL_2', 'LEVEL_1', 'up', new Date('2026-11-13T15:00:00Z')],
+      [twice.id, 'LEVEL_2', 'LEVEL_4', 'down', new Date('2026-11-12T15:00:00Z')],
+    ]);
+    expect(all.counts).toEqual({ up: 1, down: 1, intoTier1: 1, outOfTier1: 0 });
+    expect(all.previousCounts).toEqual({ up: 0, down: 1, intoTier1: 0, outOfTier1: 1 });
+    expect(all.tiers.find((t) => t.tier === 'LEVEL_3')).toEqual(expect.objectContaining({ cameIn: 0, wentOut: 0 }));
+    const tiered = await prisma.personCache.count({ where: { deletedAt: null, tier: { in: ['LEVEL_1', 'LEVEL_2', 'LEVEL_3', 'LEVEL_4'] } } });
+    expect(all.share).toEqual({ changed: 2, contacts: all.groups.at(-1)!.contacts, changedBefore: 1 });
+    expect(all.share.contacts).toBeLessThanOrEqual(tiered);
+    const alisa = all.groups.find((g) => g.key === b.pods.Alisa.id)!;
+    expect(alisa).toEqual(expect.objectContaining({ changed: 2 }));
+    expect(alisa.contacts).toBeGreaterThanOrEqual(3);
+    expect(all.groups.reduce((n, g) => n + (g.kind === 'total' ? 0 : g.contacts), 0)).toBe(all.share.contacts);
+    // Each FO of the pod has their share.
+    const pod = await tierChanges({ scope: { podId: b.pods.Alisa.id, foUserId: null }, current: win(CURRENT), previous: win(BEFORE) });
+    expect(pod.groups.filter((g) => g.kind === 'fo').reduce((n, g) => n + g.changed, 0)).toBe(2);
+
+    const html = renderToStaticMarkup(createElement(TierChangesView, { data: all, params: { ...params, tab: 'tier-changes' }, podName: null, nav: null }));
+    expect(html).toContain('Tiers changed');
+    expect(html).toMatch(/Tiers changed<\/div><div class="rx-v">[\d.]+%/);
+  });
+
   it('Tier activity: of each tier, how many were contacted in the period and who was not, longest wait first', async () => {
     const tier1 = await prisma.personCache.findMany({ where: { tier: 'LEVEL_1', deletedAt: null }, orderBy: { id: 'asc' } });
     expect(tier1.length).toBeGreaterThan(2);

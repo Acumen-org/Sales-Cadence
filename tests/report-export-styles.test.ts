@@ -89,7 +89,8 @@ const changeData = (kind: 'pod' | 'fo' | null, previous: boolean): TierChanges =
   counts,
   previousCounts: previous ? { up: 2, down: 0, intoTier1: 0, outOfTier1: 1 } : null,
   tiers: (['LEVEL_1', 'LEVEL_2', 'LEVEL_3', 'LEVEL_4'] as const).map((tier, i) => ({ tier, contacts: 10 * i, cameIn: i % 2, wentOut: i ? 0 : 2 })),
-  groups: kind ? [{ key: kind === 'pod' ? 'pod' : 'fo', label: kind === 'pod' ? 'Pod A' : 'Alyssa Senior', kind, foId: kind === 'fo' ? 'fo' : null, ...counts }, { key: 'total', label: 'Everyone', kind: 'total', foId: null, ...counts }] : [],
+  share: { changed: 2, contacts: 60, changedBefore: previous ? 2 : null },
+  groups: kind ? [{ key: kind === 'pod' ? 'pod' : 'fo', label: kind === 'pod' ? 'Pod A' : 'Alyssa Senior', kind, foId: kind === 'fo' ? 'fo' : null, ...counts, changed: 2, contacts: 40 }, { key: 'total', label: 'Everyone', kind: 'total', foId: null, ...counts, changed: 2, contacts: 60 }] : [],
   groupKind: kind,
 });
 const overdue = { byFo: new Map([['fo', { overdue: 3, oldest: '2026-09-20', byChannel: { CALL: 1, EMAIL: 2, LINKEDIN: 0 } }]]), byPod: new Map([['pod', 3]]) };
