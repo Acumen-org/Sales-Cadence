@@ -9,7 +9,7 @@ import { TASK_CHANNELS, type TaskChannel } from '@/lib/tasks-query';
 import { ACTION_LABELS } from '@/lib/sequences/steps';
 import { upNextWords } from '@/lib/task-cues';
 import { COLD_CONTACT_BASE } from '@/lib/subject';
-import { ActionIcon, IconCalendar, IconCheck, IconChevronRight, IconCompany, IconPeople } from '@/components/icons';
+import { ActionIcon, IconCheck, IconChevronRight, IconCompany, IconPeople } from '@/components/icons';
 import { Avatar, EmptyState, Surface } from '@/components/ui';
 import { TeamBoard } from '@/components/home/team-board';
 import { HomeSkeleton } from '@/components/skeletons';
@@ -58,7 +58,6 @@ async function HomeContent() {
   const signedIn = performance.now();
   const h = await buildHome(user);
   notePageTime('home', { user: signedIn - started, reads: performance.now() - signedIn });
-  const first = user.name.split(/\s+/)[0];
   // R05: Home counts the reader's work in every pod, so its links open Tasks on every pod too.
   const mine = `pod=&fo=${encodeURIComponent(user.id)}`;
   // B094: the tab the panel shows; the user's own most urgent tab when it lists their work.
@@ -66,13 +65,7 @@ async function HomeContent() {
   const completed = h.my.completedToday;
 
   return (
-    <div className="space-y-5 px-6 pb-8 pt-7">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-[30px] font-semibold tracking-[-0.045em] text-ink-900">Good day, {first}<span className="text-brand-500">.</span></h1>
-        <span className="inline-flex items-center gap-2 text-[12px] text-ink-500"><IconCalendar size={14} />{formatLocalDate(h.today, 'long')}</span>
-      </div>
-
-
+    <div className="space-y-5 px-6 pb-8 pt-2">
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         <Tile
           label="To reach today"

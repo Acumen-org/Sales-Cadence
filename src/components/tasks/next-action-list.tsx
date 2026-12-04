@@ -10,6 +10,7 @@ import { Avatar, Badge, Notice, RecordFields, Surface } from '@/components/ui';
 import { SubjectBadges } from '@/components/subject-badges';
 import type { Cue } from '@/lib/sandbox/cues';
 import { NextActionControls } from './next-action-controls';
+import { InfoTip } from '@/components/info-tip';
 
 /*
  * Tasks created for a person or a cold contact, outside any campaign (next actions), as the Tasks
@@ -28,8 +29,7 @@ const dueLabel = (due: string, today: string) => (due === today ? 'Today' : form
 /** A group of the Tasks list: what it holds, how many, and one line on where they come from. */
 export function GroupHeader({ title, count, hint }: { title: string; count: number; hint?: string }) {
   return <div className="border-b border-line bg-canvas/70 px-3 py-2">
-    <div className="flex items-baseline gap-2"><span className="text-[12px] font-semibold text-ink-800">{title}</span><span className="text-[12px] tabular-nums text-ink-500">{count}</span></div>
-    {hint ? <div className="text-[11.5px] leading-4 text-ink-500">{hint}</div> : null}
+    <div className="flex items-center gap-2"><span className="text-[12px] font-semibold text-ink-800">{title}</span>{hint ? <InfoTip title={title}>{hint}</InfoTip> : null}<span className="text-[12px] tabular-nums text-ink-500">{count}</span></div>
   </div>;
 }
 
@@ -39,7 +39,7 @@ export function GroupHeader({ title, count, hint }: { title: string; count: numb
  */
 export function NextActionList({ items, selectedId, today, showFo, href, setBy = {} }: { items: NextActionListRow[]; selectedId: string | null; today: string; showFo: boolean; href: (id: string) => string; /** User id to name, for "Set by Bryan". */ setBy?: Record<string, string> }) {
   return <div className="border-b border-line">
-    <GroupHeader title="Follow-ups set by reps" count={items.length} hint="Set by hand after a call or on a person's page, outside campaigns" />
+    <GroupHeader title="Follow-ups set by reps" count={items.length} hint="Set by hand after a call or on a person's page. They are not part of a campaign." />
     <ul className="divide-y divide-line">{items.map((n) => {
       const name = nextSubject(n).name;
       return <li key={n.id}>

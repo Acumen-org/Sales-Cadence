@@ -6,12 +6,10 @@ import { rawFromMessage } from '@/lib/engine/reconcile';
 import { recordColdReply, recordColdSent, type SeenMail } from '@/lib/mail/cold-email';
 import { cancelNonReplyTasks, EMAIL_REPLY_DAYS, workingDaysAfter } from '@/lib/linkedin/follow-ups';
 import { isAutomatedMail } from '@/lib/mail/automated';
-import { needsOwnerItems } from '@/lib/linkedin/tasks-view';
 import { DEFAULT_SETTINGS } from '@/lib/settings';
 import { getMockTwentyClient } from '@/lib/twenty/mock-client';
 import { resetDb, seedBasics, type Basics } from './helpers/db';
 import { readyContact } from './helpers/sandbox';
-import { sessionOf } from './helpers/cold-campaign';
 
 /**
  * "Reply to their email" (owner, 13 Nov 2026): when a CRM person or a cold contact answers an email, in a
@@ -57,7 +55,7 @@ describe('Reply to their email', () => {
     expect(await prisma.linkedInFollowUp.count()).toBe(0);
   });
 
-  it('a cold contact\'s reply goes to its owner; one nobody owns waits in Cold outreach > Needs an owner', async () => {
+  it('a cold contact\'s reply goes to its owner; one nobody owns gets no task (owner, 4 Dec 2026)', async () => {
     const owned = await readyContact(b.users.alisa.id, b.pods.Alisa.id);
     await recordColdSent([owned.email!], outlook('<s0@x>', 'A quick idea', new Date(Date.now() - 86_400_000)));
     await recordColdReply(owned.email!, outlook('<r1@x>', 'Re: A quick idea', new Date()), false);
@@ -67,9 +65,8 @@ describe('Reply to their email', () => {
     await prisma.sandboxContact.update({ where: { id: free.id }, data: { ownerId: null } });
     await recordColdSent(['free@prospect.example'], outlook('<s2@x>', 'A quick idea', new Date(Date.now() - 86_400_000)));
     await recordColdReply('free@prospect.example', outlook('<r2@x>', 'Re: A quick idea', new Date()), false);
-    const waiting = await prisma.linkedInFollowUp.findFirstOrThrow({ where: { sandboxContactId: free.id } });
-    expect(waiting).toMatchObject({ foUserId: null, dueDate: null });
-    expect((await needsOwnerItems(await sessionOf(b.users.karson.id))).map((x) => x.id)).toEqual([waiting.id]);
+    // No "Replies waiting for an owner" any more: nobody would work it, so nothing is opened.
+    expect(await prisma.linkedInFollowUp.count({ where: { sandboxContactId: free.id } })).toBe(0);
 
     // Our email to the owned one closes its task.
     await recordColdSent([owned.email!], outlook('<s1@x>', 'Re: A quick idea', new Date(Date.now() + 60_000)));
@@ -83,7 +80,6 @@ describe('Reply to their email', () => {
     await recordColdSent([c.email!], outlook('<s3@x>', 'A quick idea', new Date(Date.now() - 86_400_000)));
     await recordColdReply(c.email!, outlook('<r3@x>', 'Re: A quick idea', new Date()), false);
     expect(await prisma.linkedInFollowUp.findFirstOrThrow({ where: { kind: 'EMAIL_REPLY' } })).toMatchObject({ personId: 'person-02', foUserId: b.users.andrew.id });
-    expect(await needsOwnerItems(await sessionOf(b.users.ria.id))).toEqual([]);
     void todayIn;
   });
 

@@ -5,7 +5,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import clsx from 'clsx';
 import { globalSearchAction, type SearchHit } from '@/lib/actions/search';
-import { IconClose, IconSearch } from './icons';
+import { IconCalendar, IconClose, IconSearch } from './icons';
 import { Avatar } from './ui';
 import { SubjectBadges } from './subject-badges';
 import type { Role } from '@prisma/client';
@@ -13,7 +13,7 @@ import { NotificationsBell } from './notifications-bell';
 import { Modal } from './modal';
 import { useActiveSection } from './active-section';
 
-type Props = { role: Role; unread: number; needsReview: number; timezone: string };
+type Props = { role: Role; unread: number; needsReview: number; timezone: string; /** Home's title: the reader's first name and today, in their time zone. */ greeting: { first: string; today: string } };
 const SECTIONS: Record<string, string> = {
   home: 'Home',
   tasks: 'Tasks',
@@ -32,7 +32,7 @@ const SECTIONS: Record<string, string> = {
   'email-preferences': 'Email preferences',
 };
 
-export function TopBar({ role, unread, needsReview, timezone }: Props) {
+export function TopBar({ role, unread, needsReview, timezone, greeting }: Props) {
   const pathname = usePathname();
   const key = pathname.split('/')[1];
   // A page of one section under another's address (a cold campaign under /campaigns) names its section.
@@ -51,7 +51,11 @@ export function TopBar({ role, unread, needsReview, timezone }: Props) {
   }, []);
   return <>
     <header className="workspace-topbar">
-      <div className="mr-auto min-w-0 pl-9 lg:pl-0">{key !== 'home' ? <Title className="truncate text-[22px] font-semibold leading-none tracking-[-0.04em] text-ink-900 sm:text-[28px] sm:tracking-[-0.045em]">{title}</Title> : null}</div>
+      {/* Home's greeting is its title, in the same row as on every page (owner, 4 Dec 2026: no empty band above it). */}
+      <div className="mr-auto flex min-w-0 items-baseline gap-4 pl-9 lg:pl-0">{key !== 'home' ? <Title className="truncate text-[22px] font-semibold leading-none tracking-[-0.04em] text-ink-900 sm:text-[28px] sm:tracking-[-0.045em]">{title}</Title> : <>
+        <h1 className="truncate text-[22px] font-semibold leading-none tracking-[-0.04em] text-ink-900 sm:text-[28px] sm:tracking-[-0.045em]">Good day, {greeting.first}<span className="text-brand-500">.</span></h1>
+        <span className="hidden shrink-0 items-center gap-2 text-[12px] text-ink-500 md:inline-flex"><IconCalendar size={14} />{greeting.today}</span>
+      </>}</div>
       <button type="button" title="Search (Ctrl+K)" aria-label="Search" onClick={() => setSearchOpen(true)} className="flex h-10 items-center gap-2 rounded-lg bg-white px-3.5 text-[12.5px] text-ink-500 shadow-surface transition hover:text-ink-800 sm:w-[300px]"><IconSearch size={15} /><span className="hidden sm:inline">Search your workspace</span><kbd className="ml-auto hidden !bg-white sm:inline">Ctrl K</kbd></button>
       <div className="mx-1 hidden h-5 w-px bg-line sm:block" />
       <NotificationsBell unread={unread} timezone={timezone} />

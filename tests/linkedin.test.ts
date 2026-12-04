@@ -6,7 +6,7 @@ import { enrollPeople } from '@/lib/engine/enrollment';
 import { todayIn } from '@/lib/dates';
 import { workspaceTimezone } from '@/lib/workspace';
 import { processPendingEvents, storeEvents } from '@/lib/linkedin/events';
-import { assignFollowUp, completeFollowUp, dueDateFor, workingDaysAfter } from '@/lib/linkedin/follow-ups';
+import { completeFollowUp, dueDateFor, workingDaysAfter } from '@/lib/linkedin/follow-ups';
 import { openWithdrawTasks } from '@/lib/linkedin/pass';
 import { profileKeyOf, splitName } from '@/lib/linkedin/keys';
 import { validSignature } from '@/lib/linkedin/webhook';
@@ -126,21 +126,21 @@ describe('LinkedIn events from the Console', () => {
     expect(await prisma.linkedInFollowUp.count({ where: { personId } })).toBe(0);
   });
 
-  it('someone unknown we reached becomes an unowned cold contact; once they accept they need an owner', async () => {
+  it('someone unknown we reached becomes an unowned cold contact; nobody owns them, so their answer opens no task', async () => {
     await feed(ev('invitation.sent', { publicId: 'new-person', name: 'Nia New' }));
     const c = await prisma.sandboxContact.findFirstOrThrow({ where: { linkedinUrl: 'linkedin.com/in/new-person' } });
     expect(c).toMatchObject({ source: 'LINKEDIN', firstName: 'Nia', lastName: 'New', ownerId: null, podId: b.pods.Alisa.id, status: 'ACTIVE' });
-    // No owner yet, and no task: the rule is no owner until they respond.
     expect(await prisma.linkedInFollowUp.count()).toBe(0);
+    // Owner, 4 Dec 2026: no "Replies waiting for an owner", so an answer nobody would work opens nothing.
     await feed(ev('connection.accepted', { publicId: 'new-person', data: { invitedByUs: true } }));
+    await feed(ev('message.received', { publicId: 'new-person' }));
+    expect(await prisma.linkedInFollowUp.count()).toBe(0);
+    // Once Karson owns them, their next message is his to answer.
+    await prisma.sandboxContact.update({ where: { id: c.id }, data: { ownerId: b.users.karson.id } });
+    await feed(ev('message.received', { publicId: 'new-person', at: new Date(Date.now() + 60_000) }));
     const f = await prisma.linkedInFollowUp.findFirstOrThrow({ where: { sandboxContactId: c.id } });
-    expect(f).toMatchObject({ kind: 'MESSAGE', foUserId: null, dueDate: null, audience: 'SANDBOX' });
-    // A leader gives it to Karson: Karson owns the contact, and the clock starts now.
-    expect(await assignFollowUp(f.id, b.users.karson.id, userActor(b.users.alisa))).toEqual({ ok: true });
-    expect(await prisma.sandboxContact.findUniqueOrThrow({ where: { id: c.id } })).toMatchObject({ ownerId: b.users.karson.id });
-    const assigned = await prisma.linkedInFollowUp.findUniqueOrThrow({ where: { id: f.id } });
-    expect(assigned.foUserId).toBe(b.users.karson.id);
-    expect(assigned.dueDate).toBe(workingDaysAfter(todayIn('Europe/London'), 2, DEFAULT_SETTINGS.rules.workingDays));
+    expect(f).toMatchObject({ kind: 'MESSAGE', trigger: 'replied', foUserId: b.users.karson.id, audience: 'SANDBOX' });
+    expect(f.dueDate).not.toBeNull();
   });
 
   it('a stranger who writes or asks to connect is not brought in', async () => {

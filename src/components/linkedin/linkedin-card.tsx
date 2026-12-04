@@ -31,7 +31,7 @@ export function LinkedInCard({ view, hasLink, addLink }: { view: LinkedInSubject
           {a.tasks.map((t) => <li key={t.id} className="flex flex-wrap items-center gap-x-2 text-[12.5px]">
             <span className="font-medium text-ink-800">{t.label}</span>
             {t.dueDate ? <span className={t.overdue ? 'text-red-700' : 'text-ink-500'}>due {formatLocalDate(t.dueDate)}{t.overdue ? ' (overdue)' : ''}</span> : null}
-            <span className={t.owner ? 'text-ink-500' : 'text-ink-900'}>· {t.owner ?? 'Needs an owner'}</span>
+            {t.owner ? <span className="text-ink-500">· {t.owner}</span> : null}
           </li>)}
         </ul> : null}
       </li>)}

@@ -1,10 +1,11 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import clsx from 'clsx';
 import { callHref, opensDialpad } from '@/lib/calls';
 import { recordCallIntentAction } from '@/lib/actions/call-forms';
 import { IconPhone } from '@/components/icons';
+import { InfoTip } from '@/components/info-tip';
 import { useConfirm } from '@/components/confirm-dialog';
 import { FORM_FIRST, OPEN_FORM_EVENT } from '@/lib/calls/words';
 import type { ActionResult } from '@/lib/actions/users';
@@ -31,7 +32,25 @@ type Props = {
    * someone else won stops the call and says who.
    */
   claim?: { action: (fd: FormData) => Promise<ActionResult>; payload: Record<string, string> } | null;
+  /**
+   * In a row of buttons (the Tasks panel): why Call is off goes on its own line under the whole row, so
+   * the buttons stay in one line. The row must wrap, and hold this button directly.
+   */
+  noteOwnLine?: boolean;
 };
+
+/**
+ * Why a call cannot be made, kept short (owner, 4 Dec 2026: the calling-hours note was too long): its first
+ * sentence shows, and the rest (the hours, how the time zone was found) is behind an i beside it.
+ */
+export function BlockedNote({ text, ownLine = false, fix = null }: { text: string; ownLine?: boolean; fix?: ReactNode }) {
+  const split = /^(.+?[.!?])\s+(\S[\s\S]*)$/.exec(text);
+  const lead = split ? split[1] : text;
+  const more = split ? split[2] : null;
+  return <span className={clsx('text-[12.5px] leading-5 text-ink-600', ownLine ? 'order-last basis-full' : 'max-w-xs')}>
+    {lead}{more ? <InfoTip title={/^Too (late|early) to call/.test(lead) ? 'Calling hours' : lead.replace(/[.!?]$/, '')}>{more}</InfoTip> : null}{fix}
+  </span>;
+}
 
 /**
  * The one Call button: it opens the hosted dialpad with the number, as Call always has, and tells
@@ -40,7 +59,7 @@ type Props = {
  * opted out), so the server checks again first (N008). The dialpad's tab opens
  * at the click, to keep the browser's permission, and closes again when the server says no.
  */
-export function CallButton({ phone, template, taskId, nextActionId, personId, sandboxContactId, blocked, warning, className = 'btn-primary', label: given, ariaLabel, claim = null }: Props) {
+export function CallButton({ phone, template, taskId, nextActionId, personId, sandboxContactId, blocked, warning, className = 'btn-primary', label: given, ariaLabel, claim = null, noteOwnLine = false }: Props) {
   const [refused, setRefused] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [ask, dialog] = useConfirm();
@@ -49,10 +68,9 @@ export function CallButton({ phone, template, taskId, nextActionId, personId, sa
   // B089: why Call is off shows as text under it, with the fix when there is one; a waiting form reads "Form first".
   if (blocked) {
     const formFirst = blocked.startsWith(FORM_FIRST);
-    return <span className="inline-flex flex-col items-start gap-1">
-      <button type="button" className={clsx(className, 'cursor-not-allowed opacity-60')} disabled aria-label={`${label}: ${blocked}`}><IconPhone size={15} />{formFirst ? 'Form first' : label}</button>
-      <span className="max-w-xs text-[12px] text-ink-600">{blocked}{formFirst ? <> <button type="button" className="text-brand-700 underline" onClick={() => window.dispatchEvent(new Event(OPEN_FORM_EVENT))}>Fill it in</button></> : null}</span>
-    </span>;
+    const button = <button type="button" className={clsx(className, 'cursor-not-allowed opacity-60')} disabled aria-label={`${label}: ${blocked}`}><IconPhone size={15} />{formFirst ? 'Form first' : label}</button>;
+    const note = <BlockedNote text={blocked} ownLine={noteOwnLine} fix={formFirst ? <> <button type="button" className="text-brand-700 underline" onClick={() => window.dispatchEvent(new Event(OPEN_FORM_EVENT))}>Fill it in</button></> : null} />;
+    return noteOwnLine ? <>{button}{note}</> : <span className="inline-flex flex-col items-start gap-1">{button}{note}</span>;
   }
   const dialpad = opensDialpad(template);
   const href = callHref(phone, template);
