@@ -360,6 +360,10 @@ test('a meeting is tagged with the products it was about', async ({ page }) => {
   await phh.click();
   await expect(phh).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('button', { name: 'Glynac', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Glynac', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  // Both saves reach the server before the page is read again: on a busy runner the reload used to
+  // beat the second one, and the retry then began with PHH already on.
+  await page.waitForLoadState('networkidle');
 
   // It survives a reload, and the list shows both.
   await page.reload();

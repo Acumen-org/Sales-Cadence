@@ -187,7 +187,7 @@ export default async function MeetingsPage({ searchParams }: { searchParams: Pro
                           {m.companyName}
                         </Link>
                       ) : (
-                        m.companyName ?? <span className="text-ink-300">-</span>
+                        m.companyName ?? <Empty />
                       )}
                     </td>
                     <td data-label="Products" className="text-[12.5px]"><PillList max={1} noun="products" items={m.products.map(p => ({ label: optionLabel(p), node: <span className="block truncate text-[12.5px] text-ink-800">{optionLabel(p)}</span> }))} /></td>

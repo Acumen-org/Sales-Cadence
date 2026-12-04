@@ -38,9 +38,15 @@ type Sort = (typeof SORTS)[number];
 export default async function PeoplePage({ searchParams }: { searchParams: Promise<Search> }) {
   const started = performance.now();
   const user = await requireUser();
+  // Where the time before the list goes (4 Dec 2026: 1.5 s on production), for /api/health/timings.
+  const marks: Record<string, number> = {};
+  let mark = performance.now();
+  const stamp = (name: string) => { const now = performance.now(); marks[name] = now - mark; mark = now; };
+  stamp('user');
   const sp = await searchParams;
   const q = (sp.q ?? '').trim();
   const defaults = await sectionDefaults(user);
+  stamp('defaults');
   const pod = filterParam(sp.pod, defaults.podOwnerValue) ?? '';
   const fo = filterParam(sp.fo, defaults.foUserId) ?? '';
   const sort: Sort = SORTS.includes(sp.sort as Sort) ? (sp.sort as Sort) : 'name';
@@ -49,6 +55,7 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
   const tag = sp.tag ?? '';
   const listCategory = sp.listCategory ?? '';
   const tags = await personTagOptions();
+  stamp('tags');
   // Only values the mapping knows are accepted, so a hand-edited URL cannot filter on nonsense.
   const values = defaultTwentySchema.personValues;
   const pick = (v: string | undefined, allowed: readonly string[]) => (v && allowed.includes(v) ? v : '');
@@ -58,6 +65,7 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
   const page = Math.max(1, Number.parseInt(sp.page ?? '1', 10) || 1);
 
   const where: Prisma.PersonCacheWhereInput = await peopleScopeWhere(user);
+  stamp('scope');
   const and: Prisma.PersonCacheWhereInput[] = (where.AND as Prisma.PersonCacheWhereInput[]) ?? [];
   const search = personSearchWhere(q);
   if (search) and.push(search);
@@ -71,6 +79,7 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
   if (account === 'none') and.push(await peopleWithoutAccountWhere());
   // One campaign's people, before or after it launched; the bulk bar can take them out of it.
   const campaignChoicesList = await campaignChoices(user);
+  stamp('campaign choices');
   const campaign = campaignChoicesList.find((c) => c.id === sp.campaign)?.id ?? '';
   if (campaign) and.push(await campaignMemberWhere(campaign));
   if (tag) and.push({ tags: { has: tag } });
@@ -119,7 +128,7 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
     prisma.pod.findMany({ orderBy: { name: 'asc' }, include: { users: { include: { user: { select: { id: true, name: true, active: true, role: true } } } } } }),
     getTwentyConnection(),
   ]);
-  notePageTime('people', { before: reading - started, reads: performance.now() - reading });
+  notePageTime('people', { before: reading - started, ...marks, reads: performance.now() - reading });
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const pageHref = (n: number) => {
     const p = new URLSearchParams();
