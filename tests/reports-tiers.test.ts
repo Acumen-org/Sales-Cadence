@@ -226,12 +226,13 @@ describe('Reports: Products and every campaign', () => {
     const reports = await buildReports(user, TODAY, { range: CURRENT });
     expect(reports.byProduct.find((r) => r.key === 'GLYNAC')?.booked).toBe(1);
     const html = renderToStaticMarkup(createElement(ProductsView, { data: { reports, previous: reports, interest: all, discussed } }));
-    // Tollbooth is known only from a contact's interest: a row in the table, not a card.
-    expect(html).not.toContain('rx-prod-name">Tollbooth');
-    expect(html).toContain('<td class="rx-name">Tollbooth</td>');
-    // The three products the team sells always have a card.
-    for (const name of ['PHH', 'Acubooth', 'Glynac']) expect(html).toContain(`>${name}<`);
-    expect(html).toContain('Interested contacts');
+    const [resultsCard, interestCard] = html.split('Interest in each product');
+    // Tollbooth is known only from a contact's interest: a row in the interest card, not in Results.
+    expect(resultsCard).not.toContain('>Tollbooth<');
+    expect(interestCard).toContain('<td class="rx-name">Tollbooth</td>');
+    // The three products the team sells always have a row in Results, with Glynac's booking.
+    for (const name of ['PHH', 'Acubooth', 'Glynac']) expect(resultsCard).toContain(`<td class="rx-name">${name}</td>`);
+    expect(interestCard).toContain('Interested contacts');
     expect(html).not.toContain('No product');
   });
 
