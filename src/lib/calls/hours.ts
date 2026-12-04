@@ -68,7 +68,8 @@ export function callingHoursBlock(place: CallPlace, now = new Date()): string | 
   for (const zone of place.zones) {
     const t = localTime(zone, now);
     if (t.minutes < CALL_HOURS.start * 60 || t.minutes >= CALL_HOURS.end * 60) {
-      return `It is ${t.words} where this person is. Calls are allowed only from 8am to 9pm in their time zone.${place.guessed ? ` ${place.guessed}` : ''}`;
+      // First sentence short, as it shows by the Call button; the rest is behind its i (owner, 4 Dec 2026).
+      return `${t.minutes < CALL_HOURS.start * 60 ? 'Too early' : 'Too late'} to call: it is ${t.words} there. Calls are allowed only from 8am to 9pm in their time zone.${place.guessed ? ` ${place.guessed}` : ''}`;
     }
   }
   return null;

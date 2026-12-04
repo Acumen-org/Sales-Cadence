@@ -1,7 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../db';
 import type { SessionUser } from '../auth/current-user';
-import { isAdmin, toActor } from '../auth/rbac';
 import { addDays, startOfLocalDay, todayIn, type LocalDate } from '../dates';
 import { getSettings } from '../settings';
 import { coldContactSelect, DONE_TAB_DAYS, TASK_TABS, type TaskChannel, type TaskFilters, type TaskTab } from '../tasks-query';
@@ -9,8 +8,8 @@ import type { AudienceScope } from '../subject';
 
 /**
  * Follow-ups Cadence opened on the Tasks screen, in the same tabs as campaign steps and next actions and
- * counted with them: LinkedIn ones under LinkedIn, "Reply to their email" under Emails. One with no owner
- * is in nobody's tabs: a cold contact's waits in Cold outreach > Needs an owner until someone takes it.
+ * counted with them: LinkedIn ones under LinkedIn, "Reply to their email" under Emails. Each has an owner:
+ * Cadence opens none that nobody would work (owner, 4 Dec 2026: no "Replies waiting for an owner").
  */
 
 export const followUpInclude = {
@@ -61,27 +60,6 @@ export async function listFollowUpItems(user: SessionUser, filters: TaskFilters,
   const channelCounts: Record<TaskChannel, number> = { CALL: 0, EMAIL: 0, LINKEDIN: 0 };
   for (const g of byKind) channelCounts[g.kind === 'EMAIL_REPLY' ? 'EMAIL' : 'LINKEDIN'] += g._count._all;
   return { rows, counts, channelCounts };
-}
-
-/**
- * Cold contacts nobody owns who answered: accepted our LinkedIn request, wrote back, or answered an email
- * (owner, 12 Nov 2026: "cadence should watch and popup people and connections that have responded back to
- * be given a owner"; 13 Nov: in Cold outreach only - a CRM person's lands in the normal Tasks list). An
- * admin sees all; everyone else, their pods' and those with no pod.
- */
-export async function needsOwnerItems(user: SessionUser, limit = 100, scope: 'cold' | 'crm' = 'cold'): Promise<FollowUpRow[]> {
-  const pods = isAdmin(toActor(user)) ? null : user.podIds;
-  // A CRM person's with nobody at all to give it to (no owner, campaign, sender or pod leader): admins, on Tasks.
-  if (scope === 'crm') return pods ? [] : prisma.linkedInFollowUp.findMany({ where: { state: 'OPEN', foUserId: null, personId: { not: null } }, include: followUpInclude, orderBy: { triggeredAt: 'asc' }, take: limit });
-  return prisma.linkedInFollowUp.findMany({
-    where: {
-      state: 'OPEN', foUserId: null, personId: null, sandboxContact: { status: 'ACTIVE' },
-      ...(pods ? { OR: [{ sandboxContact: { podId: null } }, { sandboxContact: { podId: { in: pods } } }] } : {}),
-    },
-    include: followUpInclude,
-    orderBy: { triggeredAt: 'asc' },
-    take: limit,
-  });
 }
 
 export type AccountView = { id: string; name: string; invites: number; limit: number; atLimit: boolean; nearLimit: boolean };

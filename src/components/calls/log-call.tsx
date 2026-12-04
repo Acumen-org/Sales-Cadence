@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { logManualCallAction } from '@/lib/actions/call-forms';
 import { Modal } from '@/components/modal';
 import { CallFormDialog } from './post-call-form';
+import { BlockedNote } from './call-button';
 
 type Props = {
   personId?: string | null;
@@ -18,6 +19,8 @@ type Props = {
   blocked?: string | null;
   className?: string;
   label?: string;
+  /** In a row of buttons: why it is off goes under the whole row (see CallButton), or nowhere when Call already says it. */
+  note?: 'below' | 'own-line' | 'none';
 };
 
 /**
@@ -25,7 +28,7 @@ type Props = {
  * it asks when, how long, which way and which step, then the call's form opens. One path: when Twilio
  * reads the same call back, it joins this record, with no second form (N014).
  */
-export function LogCallButton({ personId = null, sandboxContactId = null, name, steps, now, blocked = null, className = 'btn-secondary btn-sm', label = 'Log a call' }: Props) {
+export function LogCallButton({ personId = null, sandboxContactId = null, name, steps, now, blocked = null, className = 'btn-secondary btn-sm', label = 'Log a call', note = 'below' }: Props) {
   const [open, setOpen] = useState(false);
   const [callId, setCallId] = useState<string | null>(null);
   const [direction, setDirection] = useState('OUTBOUND');
@@ -34,7 +37,11 @@ export function LogCallButton({ personId = null, sandboxContactId = null, name, 
   const router = useRouter();
   const formDialog = callId ? <CallFormDialog callId={callId} title={`Your call with ${name}`} onClose={() => setCallId(null)} /> : null;
   // B024: the call just logged is now the form waiting, so the page re-reads as blocked; its form stays open.
-  if (blocked) return <><span className="inline-flex flex-col items-start gap-1"><button type="button" className={className} disabled>{label}</button><span className="max-w-xs text-[12px] text-ink-600">{blocked}</span></span>{formDialog}</>;
+  if (blocked) {
+    const button = <button type="button" className={className} disabled>{label}</button>;
+    if (note === 'below') return <><span className="inline-flex flex-col items-start gap-1">{button}<BlockedNote text={blocked} /></span>{formDialog}</>;
+    return <>{button}{note === 'own-line' ? <BlockedNote text={blocked} ownLine /> : null}{formDialog}</>;
+  }
   return <>
     <button type="button" className={className} onClick={() => { setError(null); setOpen(true); }}>{label}</button>
     {open ? <Modal label={`Log a call with ${name}`} onClose={() => setOpen(false)} className="max-w-md">

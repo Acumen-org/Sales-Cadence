@@ -406,8 +406,8 @@ export function Figures({ items }: { items: { label: string; value: ReactNode; h
     <section className={clsx('surface grid grid-cols-2 gap-px overflow-hidden bg-line/70', items.length >= 5 ? 'md:grid-cols-5' : 'md:grid-cols-4')}>
       {items.map((f, i) => {
         const inner = <>
-          <div className="text-[12px] leading-snug text-ink-500">{f.label}</div>
-          <div className={clsx('mt-2 text-[26px] font-semibold leading-none tracking-[-0.02em] tabular-nums', f.tone === 'good' ? 'text-emerald-700' : 'text-ink-900')}>{f.value}</div>
+          <div className="text-[13px] font-medium leading-snug text-ink-700">{f.label}</div>
+          <div className={clsx('mt-3 text-[26px] font-semibold leading-none tracking-[-0.02em] tabular-nums', f.tone === 'good' ? 'text-emerald-700' : 'text-ink-900')}>{f.value}</div>
         </>;
         const cell = clsx('flex flex-col justify-between bg-white px-5 py-4', items.length % 2 === 1 && i === items.length - 1 && 'col-span-2 md:col-span-1');
         return f.href

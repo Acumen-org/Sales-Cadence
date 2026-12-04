@@ -330,7 +330,7 @@ export async function recordColdReply(from: string, mail: SeenMail, automatic: b
     if (automatic) { out.autoReplies++; continue; }
     out.replies++;
     // Answer them within 2 working days, in a campaign or not (owner, 13 Nov 2026): the CRM person's task when
-    // the contact is also in the CRM, else the contact's, in Needs an owner while nobody owns them.
+    // the contact is also in the CRM, else the contact's owner's; nobody's task while nobody owns them (4 Dec 2026).
     await openEmailReplyTask(c.crmMatchPersonId ? { personId: c.crmMatchPersonId } : { sandboxContactId: c.id }, mail.at, externalId, new Date(), { from, subject: mail.subject, text: mail.text, contactId: c.id });
     // The rep may have marked this reply in Tasks already: it counts once.
     await joinMarkedReply(touch);

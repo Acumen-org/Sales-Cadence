@@ -5,7 +5,7 @@ import { canWorkTickets, openTicketCount } from '@/lib/tickets';
 import { waitingForMe } from '@/lib/meetings/approval';
 import { prisma } from '@/lib/db';
 import { env } from '@/lib/env';
-import { todayIn } from '@/lib/dates';
+import { formatLocalDate, todayIn } from '@/lib/dates';
 import { dueCounts } from '@/lib/tasks-query';
 import { Sidebar } from '@/components/sidebar';
 import { TopBar } from '@/components/topbar';
@@ -61,7 +61,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <main id="main-content" tabIndex={-1} className="app-sheet">
         <LiveRefresh />
         <EmailTimezone saved={user.emailTimezone ?? null} />
-        <TopBar role={user.role} unread={unread} needsReview={needsReview} timezone={workspaceTimezone()} />
+        <TopBar role={user.role} unread={unread} needsReview={needsReview} timezone={workspaceTimezone()} greeting={{ first: user.name.split(/\s+/)[0], today: formatLocalDate(today, 'long') }} />
         <PendingCalls calls={pendingCalls} total={pendingTotal} calling={callingName} />
         <div className="page-content relative min-w-0 flex-1"><OpeningPage />{children}</div>
       </main>

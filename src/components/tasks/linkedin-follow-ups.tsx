@@ -33,7 +33,7 @@ export function followUpWhy(f: Pick<FollowUpRow, 'kind' | 'trigger' | 'triggered
   return `Our request was withdrawn on ${on(f.link?.withdrawnAt ?? f.triggeredAt)}; LinkedIn lets it go again after 3 weeks`;
 }
 
-const dueLabel = (due: string | null, today: string) => (!due ? 'No owner' : due === today ? 'Today' : formatLocalDate(due));
+const dueLabel = (due: string | null, today: string) => (!due ? '' : due === today ? 'Today' : formatLocalDate(due));
 
 /** Follow-ups (replies and LinkedIn) at the top of a tab's list: whose, what, when. */
 export function LinkedInFollowUpList({ items, selectedId, today, showFo, href }: { items: FollowUpRow[]; selectedId: string | null; today: string; showFo: boolean; href: (id: string) => string }) {

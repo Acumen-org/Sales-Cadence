@@ -187,11 +187,19 @@ describe('W4 screens', () => {
   it('B089: a blocked Call says why in visible text; a waiting form reads "Form first" with a way to fill it in', () => {
     const html = renderToStaticMarkup(createElement(CallButton, { phone: '+13125550100', template: null, blocked: 'Fill in the form for your call with Jane Doe (yesterday 20:20 CT) first.' }));
     expect(html).toContain('Form first');
-    expect(html).toMatch(/<span class="max-w-xs text-\[12px\] text-ink-600">Fill in the form for your call with Jane Doe/);
+    expect(html).toMatch(/<span class="[^"]*text-ink-600[^"]*">Fill in the form for your call with Jane Doe/);
     expect(html).toContain('Fill it in');
     const hours = renderToStaticMarkup(createElement(CallButton, { phone: '+13125550100', template: null, blocked: 'It is 21:30 CT for this contact, outside 8:00 to 21:00.' }));
     expect(hours).toContain('outside 8:00 to 21:00');
     expect(hours).not.toContain('Fill it in');
+    // Owner, 4 Dec 2026: the note was too long. Its first sentence shows; the rest is behind an i.
+    const long = renderToStaticMarkup(createElement(CallButton, { phone: '+13125550100', template: null, blocked: 'Too late to call: it is 9:54 PM EST there. Calls are allowed only from 8am to 9pm in their time zone. Cadence does not know where this person or their firm is, so it used US Eastern time.' }));
+    expect(long).toMatch(/>Too late to call: it is 9:54 PM EST there\.<button[^>]*aria-label="What is Calling hours\?"/);
+    expect(long).not.toMatch(/>[^<]*Calls are allowed only/);
+    // On the Tasks panel the note leaves the button's column for its own line under the row.
+    const row = renderToStaticMarkup(createElement(CallButton, { phone: '+13125550100', template: null, blocked: 'Too late to call: it is 9:54 PM EST there. Calls are allowed only from 8am to 9pm.', noteOwnLine: true }));
+    expect(row).not.toContain('inline-flex flex-col');
+    expect(row).toContain('order-last basis-full');
   });
 
   it('N043: "What" starts as "Follow up: <first line of the notes>" on a dated step, for the rep to edit', () => {
@@ -203,7 +211,8 @@ describe('W4 screens', () => {
     // Saving the call makes it the form waiting, so the page re-reads with Log a call blocked; the blocked
     // branch must still hold the form the rep was told would open.
     const src = fs.readFileSync('src/components/calls/log-call.tsx', 'utf8');
-    expect(src).toMatch(/if \(blocked\) return <>.*\{formDialog\}<\/>;/);
+    // Both blocked shapes (under the button, or on the row's own line) still hold the form.
+    expect(src).toMatch(/if \(note === 'below'\) return <>.*\{formDialog\}<\/>;\s*return <>.*\{formDialog\}<\/>;/);
   });
 
   it('B024: Log a call opens a dialog that asks first; while a form waits it says why it is off', () => {

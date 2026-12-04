@@ -185,8 +185,8 @@ async function handle(e: LinkedInEvent, profileKey: string, userId: string | nul
   const ctx = { actor: SYSTEM_ACTOR, now };
   const from = accountName ? ` (${accountName}'s account)` : '';
 
-  // Someone we did not know: only our own outreach brings them in (owner's rule: the Needs owner list is
-  // for people we contacted first). A stranger who wrote to us, or asked to connect, stays out.
+  // Someone we did not know: only our own outreach brings them in (owner's rule: the people we contacted
+  // first). A stranger who wrote to us, or asked to connect, stays out.
   let subject: LinkedInSubject | null = resolved.kind === 'subject' ? resolved.subject : null;
   if (!subject) {
     const accepted = e.type === 'connection.accepted' ? eventField(e.payload, 'invitedByUs') !== false : false;
@@ -255,7 +255,7 @@ async function handle(e: LinkedInEvent, profileKey: string, userId: string | nul
       await recordTouch(e, subject, 'INBOUND', `LinkedIn reply${from}`, userId, accountName);
       if (!linkedin.enabled) return { result: 'recorded', subject };
       const stopped = await stopCampaignsForReply(subject, e);
-      // Answer them: the owner, or Needs owner for a cold contact nobody owns yet.
+      // Answer them: a task for the owner; none for a cold contact nobody owns (owner, 4 Dec 2026).
       await openFollowUp({ kind: 'MESSAGE', trigger: 'replied', triggeredAt: e.at, link, subject }, now);
       return { result: stopped ? 'reply_campaign_stopped' : 'reply_recorded', subject };
     }

@@ -4,7 +4,6 @@ import { logAudit, SYSTEM_ACTOR, type AuditActor } from '../audit';
 import { addDays, maxLocalDate, safeTimezone, toLocalDate, todayIn, type LocalDate } from '../dates';
 import { followingWorkingDay, nextWorkingDay } from '../engine/clock';
 import { audienceOf } from '../outreach/audience';
-import { assignContact } from '../sandbox/contacts';
 import { getSettings, type LinkedInSettings } from '../settings';
 import { workspaceTimezone } from '../workspace';
 import { isAutomatedMail } from '../mail/automated';
@@ -17,8 +16,8 @@ import { isAutomatedMail } from '../mail/automated';
  * - RESEND: the request was withdrawn; LinkedIn lets it go again after its 3-week cool-off.
  *
  * Each goes to the contact's owner, never to whoever owns the LinkedIn account: several teammates work
- * one account, often a sales leader's. A cold contact nobody owns gets no owner until they respond, so
- * their MESSAGE waits in Cold outreach > Needs owner, and its clock starts when someone takes it.
+ * one account, often a sales leader's. A cold contact nobody owns has nobody to give it to, so it gets no
+ * task (owner, 4 Dec 2026); once someone owns them, the next one is theirs.
  */
 
 export type LinkedInSubject = { personId: string } | { sandboxContactId: string };
@@ -79,11 +78,10 @@ export async function ownerOf(subject: LinkedInSubject): Promise<string | null> 
 }
 
 /**
- * Who works it. The owner always. Without one: a cold contact's message or reply waits in Cold outreach >
- * Needs an owner (the owner's rule: no owner until they respond, and then someone must own them); a CRM
- * person's goes to the rep of their latest campaign, else the teammate who sent the request, else a leader
- * of their pod, so it lands in the normal Tasks list (owner, 13 Nov 2026); a withdrawal or resend goes to
- * the sender.
+ * Who works it. The owner always. Without one: a cold contact's message or reply has nobody, so no task
+ * is opened (owner, 4 Dec 2026: "Replies waiting for an owner" removed); a CRM person's goes to the rep of
+ * their latest campaign, else the teammate who sent the request, else a leader of their pod, so it lands in
+ * the normal Tasks list (owner, 13 Nov 2026); a withdrawal or resend goes to the sender. Null: nobody.
  */
 async function foFor(kind: LinkedInFollowUpKind, subject: LinkedInSubject, link: Pick<LinkedInLink, 'invitedByUserId'> | null): Promise<string | null> {
   const owner = await ownerOf(subject);
@@ -124,7 +122,8 @@ async function timezoneOf(userId: string | null): Promise<string> {
 
 /**
  * Open a follow-up, unless one of its kind is already open for this account and person (one open per
- * link and kind, held by a partial unique index). Returns its id, or null when nothing was opened.
+ * link and kind, held by a partial unique index), or nobody would work it. Returns its id, or null when
+ * nothing was opened.
  */
 export async function openFollowUp(input: { kind: LinkedInFollowUpKind; trigger: string; triggeredAt: Date; link: LinkedInLink; subject: LinkedInSubject }, now = new Date()): Promise<string | null> {
   const { kind, trigger, triggeredAt, link, subject } = input;
@@ -132,13 +131,14 @@ export async function openFollowUp(input: { kind: LinkedInFollowUpKind; trigger:
   if (await prisma.linkedInFollowUp.count({ where: { linkId: link.id, kind, state: 'OPEN' } })) return null;
   const { linkedin, rules } = await getSettings();
   const foUserId = await foFor(kind, subject, link);
+  if (!foUserId) return null;
   // Owned from the start: counted from what happened, however late the Console reported it.
-  const dueDate = foUserId ? dueDateFor({ kind, trigger, triggeredAt }, null, await timezoneOf(foUserId), linkedin, rules.workingDays) : null;
+  const dueDate = dueDateFor({ kind, trigger, triggeredAt }, null, await timezoneOf(foUserId), linkedin, rules.workingDays);
   const status = 'sandboxContactId' in subject ? (await prisma.sandboxContact.findUnique({ where: { id: subject.sandboxContactId }, select: { status: true } }))?.status : null;
   try {
     const row = await prisma.linkedInFollowUp.create({
       data: {
-        kind, trigger, triggeredAt, linkId: link.id, accountId: link.accountId, foUserId, dueDate, assignedAt: foUserId ? now : null,
+        kind, trigger, triggeredAt, linkId: link.id, accountId: link.accountId, foUserId, dueDate, assignedAt: now,
         ...('personId' in subject ? { personId: subject.personId, sandboxContactId: link.sandboxContactId } : { sandboxContactId: subject.sandboxContactId }),
         audience: audienceOf('personId' in subject ? { personId: subject.personId } : { sandboxContactId: subject.sandboxContactId }, status),
       },
@@ -206,12 +206,14 @@ export async function openEmailReplyTask(subject: LinkedInSubject, at: Date, sou
   if (await prisma.linkedInFollowUp.count({ where: { ...subjectWhere(subject), kind: 'EMAIL_REPLY', state: 'OPEN' } })) return null;
   const { linkedin, rules } = await getSettings();
   const foUserId = await foFor('EMAIL_REPLY', subject, null);
-  const dueDate = foUserId ? dueDateFor({ kind: 'EMAIL_REPLY', trigger: 'email_reply', triggeredAt: at }, null, await timezoneOf(foUserId), linkedin, rules.workingDays) : null;
+  // Nobody to answer it: no task (owner, 4 Dec 2026). The reply is still in their history.
+  if (!foUserId) return null;
+  const dueDate = dueDateFor({ kind: 'EMAIL_REPLY', trigger: 'email_reply', triggeredAt: at }, null, await timezoneOf(foUserId), linkedin, rules.workingDays);
   const status = 'sandboxContactId' in subject ? (await prisma.sandboxContact.findUnique({ where: { id: subject.sandboxContactId }, select: { status: true } }))?.status : null;
   try {
     const row = await prisma.linkedInFollowUp.create({
       data: {
-        kind: 'EMAIL_REPLY', trigger: 'email_reply', triggeredAt: at, sourceId, foUserId, dueDate, assignedAt: foUserId ? now : null,
+        kind: 'EMAIL_REPLY', trigger: 'email_reply', triggeredAt: at, sourceId, foUserId, dueDate, assignedAt: now,
         ...('personId' in subject ? { personId: subject.personId } : { sandboxContactId: subject.sandboxContactId }),
         audience: audienceOf('personId' in subject ? { personId: subject.personId } : { sandboxContactId: subject.sandboxContactId }, status),
       },
@@ -275,37 +277,24 @@ export async function moveFollowUp(id: string, dueDate: LocalDate, actor: AuditA
 }
 
 /**
- * Give it (and the person's other open LinkedIn tasks nobody works) to a teammate. A cold contact with no
- * owner gets this teammate as its owner, through the usual assignment, so its campaigns and next step follow.
- * The clock starts now: due 2 working days from today for a MESSAGE after an acceptance.
+ * Replies waiting for an owner are gone (owner, 4 Dec 2026). An open follow-up nobody holds, left from
+ * before, goes to the person's owner when they have one by now, and is cancelled otherwise, with the reason
+ * in its history. Runs in the worker; after the first run there is nothing left for it. Returns how many
+ * it cancelled.
  */
-export async function assignFollowUp(id: string, toUserId: string, actor: AuditActor, now = new Date()): Promise<{ ok: true } | { ok: false; error: string }> {
-  const f = await prisma.linkedInFollowUp.findUnique({ where: { id }, include: { sandboxContact: { select: { id: true, ownerId: true, status: true } } } });
-  if (!f || f.state !== 'OPEN') return { ok: false, error: 'This task is already closed.' };
-  const to = await prisma.user.findFirst({ where: { id: toUserId, active: true }, select: { id: true, timezone: true, pods: { select: { podId: true } } } });
-  if (!to) return { ok: false, error: 'Pick someone on the team.' };
-  if (!f.personId && f.sandboxContact && f.sandboxContact.status === 'ACTIVE' && !f.sandboxContact.ownerId) {
-    const r = await assignContact(f.sandboxContact.id, to.id, actor, to.pods[0]?.podId ?? null);
-    if (!r.ok) return { ok: false, error: r.error };
-  }
-  const { linkedin, rules } = await getSettings();
-  const subject = f.personId ? { personId: f.personId } : { sandboxContactId: f.sandboxContactId ?? '' };
-  const unowned = await prisma.linkedInFollowUp.findMany({ where: { ...subjectWhere(subject), state: 'OPEN', OR: [{ id }, { foUserId: null }] } });
-  for (const u of unowned) {
-    const dueDate = dueDateFor(u, now, to.timezone, linkedin, rules.workingDays);
-    await prisma.linkedInFollowUp.update({ where: { id: u.id }, data: { foUserId: to.id, assignedAt: now, dueDate } });
-    await logAudit({ ...auditOfRow(u), action: 'linkedin_follow_up_assigned', actor, details: { followUpId: u.id, kind: u.kind, from: u.foUserId, to: to.id, dueDate } });
-  }
-  return { ok: true };
+export async function closeOwnerlessFollowUps(now = new Date()): Promise<number> {
+  if (!(await prisma.linkedInFollowUp.count({ where: { state: 'OPEN', foUserId: null } }))) return 0;
+  await followOwners(now, { foUserId: null });
+  return closeFollowUps({ foUserId: null }, { state: 'CANCELLED', at: now, reason: 'Nobody owned them, and replies waiting for an owner were removed.' });
 }
 
 /**
- * Keep each open follow-up with the person's owner: one waiting for an owner gets the owner someone gave the
- * contact elsewhere (a claim, an assignment, the CRM), and one whose contact changed hands follows the new
- * owner. Returns how many changed.
+ * Keep each open follow-up with the person's owner: one with nobody gets the owner someone gave the contact
+ * elsewhere (a claim, an assignment, the CRM), and one whose contact changed hands follows the new owner.
+ * Returns how many changed.
  */
-export async function followOwners(now = new Date()): Promise<number> {
-  const open = await prisma.linkedInFollowUp.findMany({ where: { state: 'OPEN' }, select: { id: true, kind: true, trigger: true, triggeredAt: true, foUserId: true, dueDate: true, personId: true, sandboxContactId: true } });
+export async function followOwners(now = new Date(), where: Prisma.LinkedInFollowUpWhereInput = {}): Promise<number> {
+  const open = await prisma.linkedInFollowUp.findMany({ where: { ...where, state: 'OPEN' }, select: { id: true, kind: true, trigger: true, triggeredAt: true, foUserId: true, dueDate: true, personId: true, sandboxContactId: true } });
   if (!open.length) return 0;
   const { linkedin, rules } = await getSettings();
   let changed = 0;

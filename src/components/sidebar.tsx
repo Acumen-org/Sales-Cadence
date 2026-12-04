@@ -84,9 +84,10 @@ function SidebarContent({ user, mode, dryRun, todayCount, overdueCount, ticketsC
       </nav>
       <div className="shrink-0 px-3 pb-3">
         {user.role === 'ADMIN' ? <Link href="/settings" onClick={close} aria-current={pathname.startsWith('/settings') ? 'page' : undefined} className={clsx('nav-item mb-3', pathname.startsWith('/settings') && 'nav-item-active')}><IconSettings size={18} /> Settings<Opening href="/settings" /></Link> : null}
-        <div className="mx-1 mb-3 rounded-lg border border-white/10 px-3 py-3">
-          <div className="flex items-center gap-2 text-[11px] font-medium text-[#dbe5df]">{mode === 'mock' ? 'Demo workspace' : dryRun ? 'CRM · dry run' : 'CRM workspace'}</div>
-        </div>
+        {/* Only a workspace that is not the real thing says so (owner, 4 Dec 2026: no "CRM workspace" label). */}
+        {mode === 'mock' || dryRun ? <div className="mx-1 mb-3 rounded-lg border border-white/10 px-3 py-3">
+          <div className="flex items-center gap-2 text-[11px] font-medium text-[#dbe5df]">{mode === 'mock' ? 'Demo workspace' : 'CRM · dry run'}</div>
+        </div> : null}
         <div className="flex items-center gap-2.5 border-t border-white/10 px-2 pt-4">
           <Avatar name={user.name} shape="circle" size={33} />
           <div className="min-w-0 flex-1"><div className="truncate text-[12px] font-medium text-white">{user.name}</div>{user.roleAssigned === false ? null : <div className="mt-0.5 text-[10px] text-[#9eb4a9]">{ROLE_LABELS[user.role]}</div>}{user.pods.length ? <div className="truncate text-[10px] text-[#9eb4a9]" title={user.pods.map((p) => p.name).join(', ')}>{user.pods.map((p) => p.name).join(', ')}</div> : null}</div>
