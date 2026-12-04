@@ -11,6 +11,7 @@ import { ScoreboardPanel } from '@/components/meetings/scoreboard';
 import { scoreboard } from '@/lib/meetings/scoreboard';
 import { NUMBERING_STARTS_WORDS } from '@/lib/meetings/numbering';
 import { MeetingNumberWord } from '@/components/meetings/meeting-number-word';
+import { InfoTip } from '@/components/info-tip';
 import { canCreateMeeting, ROLES_NEEDING_POD } from '@/lib/auth/rbac';
 import { COUNTED_WHERE } from '@/lib/meetings/counted';
 import { attendeeIsExternal, meetingReadWhere } from '@/lib/meetings-query';
@@ -166,7 +167,7 @@ export default async function MeetingsPage({ searchParams }: { searchParams: Pro
                   <th aria-label="Favourite" />
                   <th>Meeting</th>
                   <th>Date</th>
-                  <th>Number</th>
+                  <th><span className="inline-flex items-center">Number<InfoTip title="Meeting number">Which meeting this is with the prospect: the first, the 2nd, and so on. Meetings before {NUMBERING_STARTS_WORDS} are not counted, and one waiting for approval gets its number once it is approved.</InfoTip></span></th>
                   <th>Account</th>
                   <th>Products</th>
                   <th>Attendees</th>

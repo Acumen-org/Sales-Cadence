@@ -53,14 +53,14 @@ export function TaskFilters({ pods, fos, podId, foUserId, mode }: Props) {
           ))}
         </select>
       ) : null}
-      <div data-teach="task-flow" className="inline-flex h-[38px] items-stretch overflow-hidden rounded-[10px] border border-line bg-white p-0.5 text-[12.5px]">
+      <div data-teach="task-flow" className="inline-flex h-10 items-stretch gap-1 rounded-lg bg-[#eceeea] p-1 text-[12.5px]">
         {(['list', 'flow'] as const).map((m) => (
           <button
             key={m}
             type="button"
             aria-pressed={mode === m}
             onClick={() => update({ mode: m === 'flow' ? 'flow' : null })}
-            className={clsx('rounded-lg px-2.5 font-medium transition', mode === m ? 'bg-brand-600 text-white' : 'text-ink-500 hover:text-ink-700')}
+            className={clsx('rounded-md px-3 font-medium transition', mode === m ? 'bg-white text-ink-900 shadow-[0_1px_2px_rgba(25,43,41,0.12)]' : 'text-ink-600 hover:text-ink-900')}
           >
             {m === 'list' ? 'List' : 'Task flow'}
           </button>

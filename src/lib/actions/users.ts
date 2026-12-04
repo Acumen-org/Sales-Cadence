@@ -6,6 +6,7 @@ import { needsPod } from '../auth/rbac';
 import { z } from 'zod';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../db';
+import { forgetMemo } from '../memo';
 import { requireAdmin } from '../auth/current-user';
 import { hashPassword, validatePasswordStrength } from '../auth/password';
 import { signInMethods } from '../auth/microsoft';
@@ -54,7 +55,7 @@ async function resolveMember(email: string, existing?: { email: string; twentyMe
   }
 }
 
-function refresh() { revalidatePath('/settings'); revalidatePath('/tasks'); revalidatePath('/campaigns'); revalidatePath('/reports'); revalidatePath('/home'); }
+function refresh() { forgetMemo('directory'); revalidatePath('/settings'); revalidatePath('/tasks'); revalidatePath('/campaigns'); revalidatePath('/reports'); revalidatePath('/home'); }
 
 export async function createUserAction(formData: FormData): Promise<ActionResult> {
   const admin = await requireAdmin();

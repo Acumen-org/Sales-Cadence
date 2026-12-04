@@ -1,4 +1,5 @@
 import { cache } from 'react';
+import { keep } from './memo';
 import type { Prisma } from '@prisma/client';
 import { blockedCompanyIds } from './blocked-accounts';
 import { prisma } from './db';
@@ -115,10 +116,14 @@ export type DirectoryRules = { team: string[]; kinds: CompanyKinds; blocked: str
  * holds it passes it on (`peopleScopeWhere(user, rules)`), so nothing is read twice outside a
  * request either.
  */
-export const directoryRules = cache(async (): Promise<DirectoryRules> => {
-  const [team, kinds, blocked] = await Promise.all([teamPersonIds(), companyKinds(), blockedCompanyIds()]);
-  return { team, kinds, blocked };
-});
+export const directoryRules = cache((): Promise<DirectoryRules> =>
+  // And kept between requests (4 Dec 2026): reading them took 55 to 345 ms of every People, Accounts
+  // and Home request on production. Twenty seconds fresh, renewed behind the reader after that;
+  // blocking an account, saving Settings and changing a user forget them at once.
+  keep('directory:rules', 20_000, 10 * 60_000, async () => {
+    const [team, kinds, blocked] = await Promise.all([teamPersonIds(), companyKinds(), blockedCompanyIds()]);
+    return { team, kinds, blocked };
+  }));
 
 /** The filter itself, from rules already read. A fresh object each time: callers add their own conditions to it. */
 export function externalWhereFrom(rules: DirectoryRules, options: { keepBlocked?: boolean } = {}): Prisma.PersonCacheWhereInput {

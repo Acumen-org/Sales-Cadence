@@ -612,6 +612,8 @@ model PersonCache {
   /// Reports' change stamp reads the newest sync (reports-bundle.ts), so it is answered from here.
   @@index([syncedAt])
   @@index([companyId, lastName])
+  @@index([twentyUpdatedAt])
+  @@index([deletedAt])
   @@index([sortName])
   @@index([tier])
   @@index([listCategory])

@@ -1,6 +1,7 @@
 import type { AuditActor } from './audit';
 import { logAudit } from './audit';
 import { prisma } from './db';
+import { forgetMemo } from './memo';
 import { OCCUPYING_STATUSES } from './engine/enrollment';
 import { cancelOpenTasks, syncCancelled } from './engine/tasks';
 import { lockAccounts } from './account-lock';
@@ -57,10 +58,17 @@ export async function blockAccount(companyId: string, opts: { reason?: string | 
   }, { timeout: 30000 });
   if (!result) return { ok: false, error: `${name} is already blocked.` };
   await syncCancelled(result.cancelledIds, { actor: opts.actor });
+  forgetMemo('directory');
   return { ok: true, name, endedEnrollments: result.endedEnrollments };
 }
 
 export async function unblockAccount(companyId: string, opts: { actor: AuditActor }): Promise<{ ok: true; name: string; reason: string | null } | { ok: false; error: string }> {
+  const done = await unblockInTransaction(companyId, opts);
+  forgetMemo('directory');
+  return done;
+}
+
+function unblockInTransaction(companyId: string, opts: { actor: AuditActor }): Promise<{ ok: true; name: string; reason: string | null } | { ok: false; error: string }> {
   return prisma.$transaction(async tx => {
     await lockAccounts(tx, [companyId]);
     const blocked = await tx.blockedAccount.findUnique({ where: { companyId } });

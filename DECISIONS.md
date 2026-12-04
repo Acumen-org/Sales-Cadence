@@ -1708,3 +1708,13 @@ The owner, after the first pass: "The meeting scoreboard looks the same to me. '
 - **The scoreboard has the outline, corners and flat shadow it had before the redesign**, scoped to it (`.scoreboard` in globals.css). Three builds photographed side by side (2 December, before the redesign, today), each with a full month and an empty one, show the three are alike and that what differs is the month: a December with no meetings has no podium, no gold and no green bars in any of them. The pictures are on the proposal page.
 - **No sentence over the list.** People shows "0 selected" and its real buttons (Add to campaign, Create task) greyed until someone is ticked; Tasks shows its action menu and Apply the same way. The brief asked for "small design choices and elements, not through text".
 - **No yellow avatar.** The seventh avatar tone was pale amber; it is indigo.
+
+## People and Accounts: what every click re-read is kept (4 December 2026, second pass)
+
+The owner, after the first pass: "Account and people are still slow." Measured on production from the click to the page being on screen, three rounds: Accounts 1.2 to 2.9 s, People 0.8 to 1.3 s. The page's own notes said where: People spent 1.6 s before it read a single person (the tag list 0.68 s, the directory's rules 0.69 s, the campaign filter's choices 0.24 s, one after another), and Accounts' check for "has anything changed?" cost 0.09 to 0.41 s because it counted the whole people table.
+
+- **The directory's rules are kept between requests** (`keep` in memo.ts: served at once, renewed behind the reader after twenty seconds, never older than ten minutes). Blocking or unblocking an account, saving Settings and changing a user forget them at once, so the person who changed something sees it on their next page. The tag list is kept the same way (a minute fresh, half an hour at most).
+- **People reads its first four things together**, and its campaign filter reads ids and names only, not every campaign's plan and audience.
+- **Accounts' change check reads the ends of indexes**: the newest touch, enrollment, meeting, campaign, and the newest CRM change or deletion of a person (`twentyUpdatedAt`, `deletedAt`, both indexed by migration `20261204120000_person_change_indexes`). Not `syncedAt`, which every sync pass moves and would have thrown the kept figures away with it.
+- Both pages note each of their reads in the recent page times, and the Accounts probe says when the kept figures were used.
+- **More explanations, each from the code:** the "Number" heading on Meetings, "Next in the CRM" on People, "In campaign" and "Replies" on Accounts. Tasks' List / Task flow switch looks like every other switch.

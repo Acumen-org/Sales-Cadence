@@ -116,7 +116,9 @@ const keptAggregates = globalThis as unknown as { __cadenceAccountAggregates?: {
  * Every account's figures, worked out once and shared (4 Dec 2026). On production the list's reads
  * took 0.5 to 1.3 s, most of it counting each account's people and touches, and those counts are
  * the same whoever reads them. They are kept until something they count changes: the newest touch,
- * enrollment, meeting, campaign or person copy (count and newest stamp, as `companyKinds` does), or
+ * enrollment, meeting or campaign, the newest change or deletion of a person in the CRM (not
+ * `syncedAt`, which every sync pass moves; each of these is the end of an index, so the check
+ * costs a few milliseconds where counting the people table cost 0.1 to 0.4 s on production), or
  * the directory's rules; and never longer than a minute, for a write that stamps nothing (a call's
  * outcome written onto its touch). Tests read them fresh every time.
  */
@@ -129,10 +131,11 @@ async function accountAggregates(rules: DirectoryRules, probe: AccountsProbe): P
       coalesce((SELECT max("updatedAt") FROM "Enrollment")::text, '-'),
       (SELECT count(*)::text || ':' || coalesce(max("updatedAt")::text, '-') FROM "Meeting"),
       (SELECT count(*)::text || ':' || coalesce(max("updatedAt")::text, '-') FROM "Campaign"),
-      (SELECT count(*)::text || ':' || coalesce(max("syncedAt")::text, '-') FROM "PersonCache")) AS v`);
+      coalesce((SELECT max("twentyUpdatedAt") FROM "PersonCache")::text, '-'),
+      coalesce((SELECT max("deletedAt") FROM "PersonCache")::text, '-')) AS v`);
   const key = JSON.stringify([stamp?.v ?? '', [...rules.team].sort(), [...rules.kinds.internal].sort(), [...rules.blocked].sort()]);
   const hit = keptAggregates.__cadenceAccountAggregates;
-  if (hit && hit.key === key && hit.until > Date.now()) return hit.value;
+  if (hit && hit.key === key && hit.until > Date.now()) return probe('kept figures used', () => hit.value);
   const value = compute();
   keptAggregates.__cadenceAccountAggregates = { key, until: Date.now() + 60_000, value };
   value.catch(() => { if (keptAggregates.__cadenceAccountAggregates?.value === value) keptAggregates.__cadenceAccountAggregates = undefined; });

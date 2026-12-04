@@ -4,6 +4,7 @@ import { tagFilter, tagTone } from '@/lib/crm-tags';
 import { useFilterNavigation } from '@/components/filter-navigation';
 import Link from 'next/link';
 import { useEffect, useState, type ReactNode } from 'react';
+import { InfoTip } from '@/components/info-tip';
 import { Badge, IdentityCell, PersonName, type BadgeTone, TierBadge, Empty } from '@/components/ui';
 import { optionLabel, optionLabels } from '@/lib/twenty/labels';
 import { PillList } from '@/components/pill-list';
@@ -168,7 +169,7 @@ function CrmPeopleTable({ rows, canMove = true, nextActions }: Props) {
               <th className="w-10 pl-4 pr-0">
                 {canSelect ? <input type="checkbox" checked={allSelected} onChange={toggleAll} disabled={!selectable.length} aria-label="Select people" /> : null}
               </th>
-              {cols.map((c) => <th key={c} style={{ width: `${PEOPLE_SHARES[c]}%` }} className={WIDE_ONLY.has(c) ? 'hidden xl:table-cell' : undefined}>{PEOPLE_HEADINGS[c]}</th>)}
+              {cols.map((c) => <th key={c} style={{ width: `${PEOPLE_SHARES[c]}%` }} className={WIDE_ONLY.has(c) ? 'hidden xl:table-cell' : undefined}>{c === 'next' ? <span className="inline-flex items-center">{PEOPLE_HEADINGS[c]}<InfoTip title="Next in the CRM">The next action on the person&apos;s CRM record, and its date. Red means the date has passed.</InfoTip></span> : PEOPLE_HEADINGS[c]}</th>)}
             </tr>
           </thead>
           <tbody>
