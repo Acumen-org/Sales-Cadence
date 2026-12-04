@@ -48,14 +48,16 @@ export default async function AccountsPage({ searchParams }: { searchParams: Pro
   // R17: with a pod or FO filter, "with an account" counts those people at the accounts in view, so
   // narrowing the list can only lower it.
   const reading = performance.now();
+  const parts: Record<string, number> = {};
+  const timed = <T,>(name: string, run: Promise<T>): Promise<T> => run.finally(() => { parts[name] = performance.now() - reading; });
   const [list, podRows, withoutAccount] = await Promise.all([
-    listAccounts(user, { q, pod, foUserId, product, campaign, sort, dir, page, ...(whose.length ? { peopleWhere: [await peopleScopeWhere(user), ...whose] } : {}) }),
+    timed('list', listAccounts(user, { q, pod, foUserId, product, campaign, sort, dir, page, ...(whose.length ? { peopleWhere: [await peopleScopeWhere(user), ...whose] } : {}) })),
     prisma.pod.findMany({ where: { archived: false, ...(visible === null ? {} : { id: { in: visible } }) }, orderBy: { name: 'asc' }, include: { users: { include: { user: { select: { id: true, name: true, active: true, role: true } } } } } }),
     // The other half of the CRM: people under no account here. Counted here so the two people
     // figures on Accounts and People add up in the open.
-    prisma.personCache.count({ where: { AND: [await peopleScopeWhere(user), await peopleWithoutAccountWhere(), ...whose] } }),
+    timed('without account', prisma.personCache.count({ where: { AND: [await peopleScopeWhere(user), await peopleWithoutAccountWhere(), ...whose] } })),
   ]);
-  notePageTime('accounts', { before: reading - started, reads: performance.now() - reading });
+  notePageTime('accounts', { before: reading - started, ...parts, reads: performance.now() - reading });
   const fos = [...new Map(podRows.flatMap((x) => x.users.filter((up) => up.user.active && needsPod(up.user.role)).map((up) => [up.user.id, { id: up.user.id, name: up.user.name }] as const))).values()].sort((a, b) => a.name.localeCompare(b.name));
   const rows = list.rows;
   const pages = Math.max(1, Math.ceil(list.total / ACCOUNTS_PAGE_SIZE));

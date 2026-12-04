@@ -1,3 +1,4 @@
+import { forgetMemo } from './memo';
 import { z } from 'zod';
 import { prisma } from './db';
 import { env } from './env';
@@ -346,6 +347,8 @@ export async function saveSettingsSection<K extends SettingsSection>(key: K, val
   // synchronous readers (workspaceTimezone) keep the right values until the next full read.
   const cached = g.__cadenceSettingsCache;
   g.__cadenceSettingsCache = cached ? { at: 0, value: { ...cached.value, [key]: parsed } } : undefined;
+  // What the directory leaves out is partly Settings (our own domains and organisations).
+  forgetMemo('directory');
   return parsed;
 }
 

@@ -9,7 +9,8 @@ import { personSearchWhere } from '@/lib/search-terms';
 import { filterParam, sectionDefaults } from '@/lib/default-filters';
 import { SyncNowButton } from '@/components/settings/sync-now-button';
 import { foPeopleWhere, peopleScopeWhere } from '@/lib/people-scope';
-import { campaignChoices, campaignMemberWhere, membershipFor, membershipLabel, primaryMembership } from '@/lib/campaign-membership';
+import { campaignMemberWhere, membershipFor, membershipLabel, primaryMembership } from '@/lib/campaign-membership';
+import type { SessionUser } from '@/lib/auth/current-user';
 import type { Prisma } from '@prisma/client';
 import { requireUser } from '@/lib/auth/current-user';
 import { nextActionAccess } from '@/lib/next-actions';
@@ -35,6 +36,20 @@ type Search = { tag?: string; listCategory?: string; dir?: string; q?: string; p
 const SORTS = ['name', 'company', 'tier', 'recent'] as const;
 type Sort = (typeof SORTS)[number];
 
+/**
+ * The campaigns the filter offers: ids and names only. `campaignChoices` reads each campaign's whole
+ * plan and audience for the same list (0.24 s on production), which this page never looks at.
+ */
+async function campaignNames(user: SessionUser): Promise<{ id: string; name: string; kind: 'upcoming' | 'running' }[]> {
+  const pods = visiblePodIds(user);
+  const rows = await prisma.campaign.findMany({
+    where: { audience: 'CRM', status: { in: ['DRAFT', 'PENDING_APPROVAL', 'SCHEDULED', 'ACTIVE', 'PAUSED'] }, ...(pods === null ? {} : { podId: { in: pods } }) },
+    orderBy: [{ status: 'asc' }, { startDate: 'asc' }],
+    select: { id: true, name: true, status: true },
+  });
+  return rows.map((c) => ({ id: c.id, name: c.name, kind: c.status === 'ACTIVE' || c.status === 'PAUSED' ? 'running' as const : 'upcoming' as const }));
+}
+
 export default async function PeoplePage({ searchParams }: { searchParams: Promise<Search> }) {
   const started = performance.now();
   const user = await requireUser();
@@ -45,8 +60,9 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
   stamp('user');
   const sp = await searchParams;
   const q = (sp.q ?? '').trim();
-  const defaults = await sectionDefaults(user);
-  stamp('defaults');
+  // What the page needs before its list, read together (they waited on each other: 1.6 s on production).
+  const [defaults, tags, scope, campaignChoicesList] = await Promise.all([sectionDefaults(user), personTagOptions(), peopleScopeWhere(user), campaignNames(user)]);
+  stamp('first reads');
   const pod = filterParam(sp.pod, defaults.podOwnerValue) ?? '';
   const fo = filterParam(sp.fo, defaults.foUserId) ?? '';
   const sort: Sort = SORTS.includes(sp.sort as Sort) ? (sp.sort as Sort) : 'name';
@@ -54,8 +70,6 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
   const dir = sortDirection(sp.dir, sort === 'recent' ? 'desc' : 'asc');
   const tag = sp.tag ?? '';
   const listCategory = sp.listCategory ?? '';
-  const tags = await personTagOptions();
-  stamp('tags');
   // Only values the mapping knows are accepted, so a hand-edited URL cannot filter on nonsense.
   const values = defaultTwentySchema.personValues;
   const pick = (v: string | undefined, allowed: readonly string[]) => (v && allowed.includes(v) ? v : '');
@@ -64,8 +78,7 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
   const product = pick(sp.product, values.productInterest);
   const page = Math.max(1, Number.parseInt(sp.page ?? '1', 10) || 1);
 
-  const where: Prisma.PersonCacheWhereInput = await peopleScopeWhere(user);
-  stamp('scope');
+  const where: Prisma.PersonCacheWhereInput = scope;
   const and: Prisma.PersonCacheWhereInput[] = (where.AND as Prisma.PersonCacheWhereInput[]) ?? [];
   const search = personSearchWhere(q);
   if (search) and.push(search);
@@ -78,8 +91,6 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
   const account = sp.account === 'none' ? 'none' : '';
   if (account === 'none') and.push(await peopleWithoutAccountWhere());
   // One campaign's people, before or after it launched; the bulk bar can take them out of it.
-  const campaignChoicesList = await campaignChoices(user);
-  stamp('campaign choices');
   const campaign = campaignChoicesList.find((c) => c.id === sp.campaign)?.id ?? '';
   if (campaign) and.push(await campaignMemberWhere(campaign));
   if (tag) and.push({ tags: { has: tag } });
@@ -112,8 +123,9 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
   if (and.length) where.AND = and;
 
   const reading = performance.now();
+  const timed = <T,>(name: string, run: Promise<T>): Promise<T> => run.finally(() => { marks[name] = performance.now() - reading; });
   const [people, total, pods, conn] = await Promise.all([
-    prisma.personCache.findMany({
+    timed('rows', prisma.personCache.findMany({
       where,
       // Nameless records (imports with only an address) sort after everyone with a name; they
       // used to fill the first pages of the directory.
@@ -123,8 +135,8 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
       include: {
         enrollments: { orderBy: { createdAt: 'desc' }, take: 1, include: { fo: { select: { id: true, name: true } }, pod: { select: { id: true, name: true } }, campaign: { select: { id: true, name: true } }, sequence: { select: { name: true, steps: true } } } },
       },
-    }),
-    prisma.personCache.count({ where }),
+    })),
+    timed('count', prisma.personCache.count({ where })),
     prisma.pod.findMany({ orderBy: { name: 'asc' }, include: { users: { include: { user: { select: { id: true, name: true, active: true, role: true } } } } } }),
     getTwentyConnection(),
   ]);

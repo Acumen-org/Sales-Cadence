@@ -610,6 +610,8 @@ model PersonCache {
   @@index([lastName, firstName])
   @@index([ownerMemberId])
   @@index([companyId, lastName])
+  @@index([twentyUpdatedAt])
+  @@index([deletedAt])
   @@index([sortName])
   @@index([tier])
   @@index([listCategory])

@@ -44,8 +44,12 @@ it('reuses the figures while nothing changes, and works them out again when an e
   await prisma.touch.create({ data: { personId: 'p-s2', channel: 'EMAIL', direction: 'INBOUND', summary: 'Re: hello', externalId: 'shared-touch-1', occurredAt: new Date('2026-12-02T10:00:00Z') } as never });
   expect(await row()).toMatchObject({ replied: 1 });
 
-  await prisma.personCache.create({ data: { id: 'p-s3', firstName: 'Sid', lastName: 'Three', companyId: 'co-shared', companyName: 'Shared Capital', podOwner: 'ALISA' } });
+  await prisma.personCache.create({ data: { id: 'p-s3', firstName: 'Sid', lastName: 'Three', companyId: 'co-shared', companyName: 'Shared Capital', podOwner: 'ALISA', twentyUpdatedAt: new Date() } });
   expect((await row()).people).toBe(3);
+
+  // A person deleted in the CRM leaves the count at once.
+  await prisma.personCache.update({ where: { id: 'p-s3' }, data: { deletedAt: new Date() } });
+  expect((await row()).people).toBe(2);
 
   await prisma.meeting.create({ data: { title: 'Shared intro', sourceUrl: 'https://example.test/rec', occurredAt: new Date('2026-12-03T15:00:00Z'), companyId: 'co-shared', review: 'APPROVED' } as never });
   expect((await row()).meetings).toBe(1);

@@ -1698,3 +1698,12 @@ The owner: "Every single button and thing in reports section is slow or does not
 - **Quick clicks are all kept**: a click made while another is still being read builds on it (`mergePending`), so a period and then an outreach gives both.
 - **A tab's figures are kept on the server** (`kept` in `src/lib/reports-bundle.ts`) until anything Reports counts changes, a minute at most, as Accounts does: going back to a tab or period already seen answers at once. Tier figures are shared by every reader; the rest are kept per reader.
 - Each tab notes its server time (`reports:<tab>`) for `/api/health/timings`.
+
+## People and Accounts: what every click re-read is kept (4 December 2026, second pass)
+
+The owner, after the first pass: "Account and people are still slow." Measured on production from the click to the page being on screen, three rounds: Accounts 1.2 to 2.9 s, People 0.8 to 1.3 s. The page's own notes said where: People spent 1.6 s before it read a single person (the tag list 0.68 s, the directory's rules 0.69 s, the campaign filter's choices 0.24 s, one after another), and Accounts' check for "has anything changed?" cost 0.09 to 0.41 s because it counted the whole people table.
+
+- **The directory's rules are kept between requests** (`keep` in memo.ts: served at once, renewed behind the reader after twenty seconds, never older than ten minutes). Blocking or unblocking an account, saving Settings and changing a user forget them at once, so the person who changed something sees it on their next page. The tag list is kept the same way (a minute fresh, half an hour at most).
+- **People reads its first four things together**, and its campaign filter reads ids and names only, not every campaign's plan and audience.
+- **Accounts' change check reads the ends of indexes**: the newest touch, enrollment, meeting, campaign, and the newest CRM change or deletion of a person (`twentyUpdatedAt`, `deletedAt`, both indexed by migration `20261204120000_person_change_indexes`). Not `syncedAt`, which every sync pass moves and would have thrown the kept figures away with it.
+- Both pages note each of their reads in the recent page times, and the Accounts probe says when the kept figures were used.
