@@ -1629,3 +1629,17 @@ The owner: "Can you remove the 'CRM workspace' thing in cadence. Also, remove th
 - **List headings explain behind an i.** "Follow-ups set by reps" and "Campaign steps" keep their name and count; the sentence under them moved into the i.
 - **Accounts' figures.** Their labels are 13 px, medium, in the darker grey, so they read at a glance.
 - **Home's greeting is its title.** "Good day, Rahul." and the date sit in the top row beside search, where every other page has its name, so there is no empty band above it.
+
+## Reports in tabs, tier history, overdue by person (owner, 4 December 2026)
+
+The owner: Reports "shows too many stuff so nothing lands"; it needs tabs, and above all "what contacts got their tier changed from what to what in the past 2 weeks, 1 month, 3 months" and "the activity of tier 1", "pod level, and FO level". The owner chose the layout on a clickable proposal and commented it into shape before it was built.
+
+- **Eight tabs, one question each** (`src/components/reports/report-views.tsx`): Overview, Tier activity, Tier changes, Team, Campaigns, Calls, LinkedIn, Cold outreach. Each tab reads only what it shows (`src/lib/reports-bundle.ts`). Old links (`?tab=fos`, `?view=calls`) land on the tab that holds what they showed.
+- **Periods are 2 weeks, 1 month, 3 months, 6 months, or Custom**, ending today; 2 weeks is the default. Each figure is set against the same number of days before.
+- **Filters stay in view and name themselves** (Period, Tier, Pod, FO, Outreach). A filter that narrows the page turns green, with Clear beside it. Tables show one level at a time: pods, then a pod's FOs, then one FO.
+- **Every figure has the same three lines**: what it is, the number, how it moved ("Down 9% from 1,030"). A person is their initials in their colour (`src/lib/avatar.ts`, the same colour as everywhere else). One bar per row before columns of numbers.
+- **Tier tabs read CRM contacts with a tier.** "No tier is not something we care for": contacts without one are left out, and a contact getting or losing its tier is not a move. A contact belongs to the pod in its CRM pod field and the FO who owns it in the CRM; on the other tabs pod and FO still mean who did the work. Contacted means any outreach went out in the period: a step or next step done, a call out, an email or message seen going out, or the CRM's own last email or call stamp.
+- **Tier history (`TierChange`) is written by the database**, by a trigger on `PersonCache.tier`, so every path that refreshes a person is covered. The migration rebuilt the weeks before from the CRM versions in `ActivityEvent` (kept about 120 days) and stored since when the record is complete as the setting `tierHistorySince`; the tab says "recorded since" that day.
+- **Overdue by person** (`src/lib/overdue-by-person.ts`) counts as each person's own Overdue tab does: a step once on its earliest open action, a next step once, a LinkedIn task once; a paused campaign holds its steps. Tasks > Overdue shows it to admins, Biz Ops and pod leaders; Home's red overdue figure opens that person's list; Reports shows it as "Overdue now".
+- **The export is one file with every tab**, then the calls of the period and every figure the page used to show (the CRM, Cold and "in both" lines, the channel table).
+- **The sidebar's open section keeps its colour under the pointer**; any other item takes a faint wash of it.

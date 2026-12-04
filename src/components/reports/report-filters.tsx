@@ -1,0 +1,77 @@
+'use client';
+
+import Link, { useLinkStatus } from 'next/link';
+import { useRouter } from 'next/navigation';
+import clsx from 'clsx';
+import { reportsHref, type ReportParams } from '@/lib/report-keys';
+
+/** A period being opened pulses until it has been read. */
+function Opening() {
+  const { pending } = useLinkStatus();
+  return pending ? <span aria-hidden className="pointer-events-none absolute inset-0 animate-pulse rounded-[10px] bg-brand-100/70" /> : null;
+}
+
+type Option = { value: string; label: string };
+
+/**
+ * One filter: its name, then the choice (owner, 4 Dec 2026: "I missed that there were filters at the
+ * top"). It turns green while it narrows the page, so a narrowed page never looks like the whole.
+ */
+function Filter({ name, value, options, on, onPick }: { name: string; value: string; options: Option[]; on: boolean; onPick: (v: string) => void }) {
+  return (
+    <label className={clsx('inline-flex h-10 items-center rounded-xl border bg-white pl-3 text-[12px] font-medium transition focus-within:border-brand-400 focus-within:ring-4 focus-within:ring-brand-100/70', on ? 'border-[1.5px] border-brand-600 text-brand-700' : 'border-line text-ink-500')}>
+      <span aria-hidden>{name}</span>
+      <select aria-label={name} value={value} onChange={(e) => onPick(e.target.value)} className={clsx('!h-[38px] !w-auto !border-0 !bg-transparent !py-0 !pl-2 !text-[13px] !font-medium !shadow-none !ring-0', on ? '!text-brand-900' : '!text-ink-900')}>
+        {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+      </select>
+    </label>
+  );
+}
+
+/**
+ * Reports' filters, in one bar that stays in view (owner: filters you can find without moving them):
+ * the period, then whose figures, then which outreach where a tab has the choice. Every change keeps
+ * the tab and the rest, so the same filters follow you from tab to tab.
+ */
+export function ReportFilters({ params, periods, pods, fos, showTier, showAudience }: {
+  params: ReportParams;
+  periods: { key: string; label: string; href: string; active: boolean }[];
+  pods: { id: string; name: string }[];
+  fos: { id: string; name: string; podIds: string[] }[];
+  showTier: boolean;
+  showAudience: boolean;
+}) {
+  const router = useRouter();
+  const go = (patch: Partial<ReportParams>) => router.push(reportsHref(params, patch));
+  const visibleFos = params.pod ? fos.filter((f) => f.podIds.includes(params.pod) || f.id === params.fo) : fos;
+  const narrowed = Boolean(params.pod || params.fo || (showAudience && params.audience !== 'all'));
+  return (
+    <div className="surface sticky top-2 z-30 p-3 lg:top-[18px]">
+      <div className="flex flex-wrap items-center gap-2.5">
+        <nav aria-label="Period" className="inline-flex max-w-full gap-1 overflow-x-auto rounded-[14px] bg-[#eceeea] p-1 scroll-thin">
+          {periods.map((p) => (
+            <Link key={p.key} href={p.href} prefetch={false} aria-current={p.active ? 'true' : undefined} className={clsx('relative shrink-0 whitespace-nowrap rounded-[10px] px-3.5 py-2 text-[13px] font-medium transition-colors', p.active ? 'bg-white text-ink-900 shadow-[0_1px_2px_rgba(25,43,41,0.12)]' : 'text-ink-600 hover:text-ink-900')}>
+              {p.label}<Opening />
+            </Link>
+          ))}
+        </nav>
+        {params.custom ? (
+          <form
+            key={`${params.from}|${params.to}`}
+            className="flex flex-wrap items-center gap-2"
+            onSubmit={(e) => { e.preventDefault(); const d = new FormData(e.currentTarget); go({ from: String(d.get('from') ?? params.from), to: String(d.get('to') ?? params.to), custom: true }); }}
+          >
+            <input type="date" name="from" aria-label="From" defaultValue={params.from} required className="!w-[150px]" />
+            <input type="date" name="to" aria-label="Through" defaultValue={params.to} required className="!w-[150px]" />
+            <button type="submit" className="btn-secondary">Apply</button>
+          </form>
+        ) : null}
+        {showTier ? <Filter name="Tier" value={params.tier} on={false} onPick={(v) => go({ tier: v, more: false })} options={['1', '2', '3', '4'].map((t) => ({ value: t, label: `Tier ${t}` }))} /> : null}
+        {pods.length ? <Filter name="Pod" value={params.pod} on={Boolean(params.pod)} onPick={(v) => go({ pod: v, fo: '', more: false })} options={[{ value: '', label: 'All pods' }, ...pods.map((p) => ({ value: p.id, label: p.name }))]} /> : null}
+        <Filter name="FO" value={params.fo} on={Boolean(params.fo)} onPick={(v) => go({ fo: v, more: false })} options={[{ value: '', label: 'All FOs' }, ...visibleFos.map((f) => ({ value: f.id, label: f.name }))]} />
+        {showAudience ? <Filter name="Outreach" value={params.audience} on={params.audience !== 'all'} onPick={(v) => go({ audience: v as ReportParams['audience'] })} options={[{ value: 'all', label: 'All' }, { value: 'crm', label: 'CRM' }, { value: 'cold', label: 'Cold' }]} /> : null}
+        {narrowed ? <Link href={reportsHref(params, { pod: '', fo: '', audience: 'all', more: false })} prefetch={false} className="btn-ghost btn-sm">Clear</Link> : null}
+      </div>
+    </div>
+  );
+}

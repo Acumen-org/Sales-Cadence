@@ -18,7 +18,6 @@ const { snoozeStepAction } = await import('@/lib/actions/tasks');
 const { liveSelection } = await import('@/components/tasks/task-list');
 const { readRecoveryCopy } = await import('@/components/tasks/task-composer');
 const { dropFlashFromAddress } = await import('@/components/flash');
-const { withOpenTab } = await import('@/components/reports/breakdown-switch');
 
 /** Fixes from the screens audit (16-cadence-screens.md), each test named after its row. */
 
@@ -58,12 +57,6 @@ describe('screens audit: pure helpers', () => {
     } finally { vi.unstubAllGlobals(); }
   });
 
-  it('R21: a Reports link built before the breakdown switched keeps the table now open', () => {
-    expect(withOpenTab('/reports?tab=fos&from=2026-11-01&view=calls', 'campaigns', 'http://x/reports?tab=campaigns')).toBe('/reports?tab=campaigns&from=2026-11-01&view=calls');
-    expect(withOpenTab('/reports?tab=campaigns', 'campaigns', 'http://x/reports')).toBeNull();
-    expect(withOpenTab('/reports/export?tab=fos', 'campaigns', 'http://x/reports')).toBeNull();
-    expect(withOpenTab('/tasks?tab=fos', 'campaigns', 'http://x/reports')).toBeNull();
-  });
 });
 
 describe('integration audit: routes that skip sign-in', () => {

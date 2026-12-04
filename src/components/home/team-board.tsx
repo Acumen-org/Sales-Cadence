@@ -24,11 +24,11 @@ type Week = Pick<TeamRow, 'done' | 'overdue' | 'today' | 'later'>;
  * exactly done + overdue + due today + later, so "X of Y" can still be checked at a glance; a part
  * that is zero is not written. Overdue is the one figure in red.
  */
-function WeekProgress({ week }: { week: Week }) {
+function WeekProgress({ week, overdueHref }: { week: Week; /** Where the red overdue figure goes: that person's overdue tasks (owner, 4 Dec 2026). */ overdueHref: string }) {
   const total = weekTotal(week);
   const pct = total ? Math.min(100, Math.round((week.done / total) * 100)) : 0;
   const left = [
-    week.overdue ? <span key="overdue" className="font-medium text-red-700">{week.overdue.toLocaleString('en-US')} overdue</span> : null,
+    week.overdue ? <Link key="overdue" href={overdueHref} title="Open the overdue tasks" className="font-medium text-red-700 underline decoration-red-700/30 underline-offset-[3px] hover:decoration-red-700">{week.overdue.toLocaleString('en-US')} overdue</Link> : null,
     week.today ? <span key="today" className="text-ink-900">{week.today.toLocaleString('en-US')} due today</span> : null,
     week.later ? <span key="later">{week.later.toLocaleString('en-US')} later</span> : null,
   ].filter(Boolean);
@@ -99,7 +99,7 @@ export function TeamBoard({ rows, week, title, now = new Date() }: { rows: TeamR
                   </span>
                 </div>
               </td>
-              <td className="px-4 py-3.5 align-top">{weekTotal(t) ? <WeekProgress week={t} /> : <span className="text-[13.5px] text-ink-400">Nothing planned</span>}</td>
+              <td className="px-4 py-3.5 align-top">{weekTotal(t) ? <WeekProgress week={t} overdueHref={`/tasks?tab=overdue&pod=&fo=${t.id}`} /> : <span className="text-[13.5px] text-ink-400">Nothing planned</span>}</td>
               {figures(t)}
             </tr>
           ))}
@@ -109,7 +109,7 @@ export function TeamBoard({ rows, week, title, now = new Date() }: { rows: TeamR
           <tfoot>
             <tr className="border-t border-line bg-[#fafbf9] text-ink-700">
               <td className="px-5 py-3.5 align-top text-[14.5px] font-medium text-ink-900">Everyone</td>
-              <td className="px-4 py-3.5 align-top">{weekTotal(total) ? <WeekProgress week={total} /> : null}</td>
+              <td className="px-4 py-3.5 align-top">{weekTotal(total) ? <WeekProgress week={total} overdueHref="/tasks?tab=overdue&pod=&fo=" /> : null}</td>
               {figures(total)}
             </tr>
           </tfoot>

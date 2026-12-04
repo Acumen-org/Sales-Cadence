@@ -223,10 +223,13 @@
   }
 
   /* ---------- sidebar ---------- */
+  /* The open section keeps its lime under the pointer; any other item takes a faint wash of the same
+     lime (owner, 4 Dec 2026: the colour went away on hover, and it should be the opposite). */
   .nav-item {
-    @apply relative flex min-h-[44px] items-center gap-3 rounded-[14px] px-3.5 py-2.5 text-[14px] font-medium text-[#b6c5bf] transition hover:bg-white/[0.06] hover:text-white;
+    @apply relative flex min-h-[44px] items-center gap-3 rounded-[14px] px-3.5 py-2.5 text-[14px] font-medium text-[#b6c5bf] transition hover:bg-[#d5e9ad]/[0.16] hover:text-[#eef6dc];
   }
-  .nav-item-active {
+  .nav-item-active,
+  .nav-item-active:hover {
     @apply bg-[#d5e9ad] text-[#14302a];
   }
   .nav-item:focus-visible { outline-color: #d5e9ad; }

@@ -4,7 +4,9 @@ import { PageFrame } from '@/components/page-frame';
 import { TasksSkeleton } from '@/components/skeletons';
 import { filterParam, sectionDefaults } from '@/lib/default-filters';
 import { requireUser, toActor } from '@/lib/auth/current-user';
-import { canManageEnrollment, canSnoozeFreely, isAdmin, isPodLeader, canSeeAllPods, canActOnTask, whyNotWorkTask } from '@/lib/auth/rbac';
+import { canManageEnrollment, canSnoozeFreely, isAdmin, isBizOps, isPodLeader, canSeeAllPods, canActOnTask, whyNotWorkTask } from '@/lib/auth/rbac';
+import { overdueByPerson } from '@/lib/overdue-by-person';
+import { OverdueByPerson, OverdueFor } from '@/components/tasks/overdue-by-person';
 import { getColdTaskBrief, getTaskBrief, type ColdTaskBrief, type TaskBrief } from '@/lib/brief';
 import { nextWorkingDaySnooze, snoozeDefault } from '@/lib/engine/tasks';
 import { getSettings } from '@/lib/settings';
@@ -145,6 +147,11 @@ export async function TasksScreen({ sp, audience, basePath, header }: { sp: Task
     if (who) options.fos.push({ id: who.id, name: who.name, podIds: [] });
   }
   const nextInTab = nexts.rows;
+  // Overdue by person (owner, 4 Dec 2026): admins, Biz Ops and pod leaders see whose work is late
+  // and open one person's list in a click. The counts are those each person's own Overdue tab shows.
+  const leads = tab === 'overdue' && audience === 'all' && filters && (isAdmin(user) || isBizOps(user) || isPodLeader(user));
+  const overdueNow = leads ? await overdueByPerson(today, foUserId ? [foUserId] : undefined) : null;
+  const overduePeople = options.fos.filter((f) => (!podId || f.podIds.includes(podId)) && (f.podIds.length || overdueNow?.get(f.id)?.overdue));
   // Who set each follow-up, so the list can say "Set by Bryan" (owner, 13 Nov 2026: nobody knew what these were).
   const setBy = Object.fromEntries((await prisma.user.findMany({ where: { id: { in: [...new Set(nextInTab.flatMap((n) => (n.createdById ? [n.createdById] : [])))] } }, select: { id: true, name: true } })).map((u) => [u.id, u.name]));
   const base = new URLSearchParams({ tab, mode });
@@ -259,6 +266,7 @@ export async function TasksScreen({ sp, audience, basePath, header }: { sp: Task
     {sp.flash && <TaskFlash message={sp.flash.slice(0,300)} />}
     {replied && replied.status === 'ACTIVE' ? <Notice tone="info"><span className="flex flex-wrap items-center gap-x-3 gap-y-1"><span>{`${replied.firstName} ${replied.lastName}`.trim()} replied. What happens next?</span><Link href={subjectHref(coldRef(replied.id))} className="font-medium underline">Set a next step</Link><Link href={`${subjectHref(coldRef(replied.id))}?move=1`} className="font-medium underline">Move to CRM</Link></span></Notice> : null}
     {strandedNext.length ? <NeedsNewOwner stranded={strandedNext} owners={owners} /> : null}
+    {overdueNow ? (foUserId ? (() => { const person = options.fos.find((f) => f.id === foUserId); return person ? <OverdueFor person={person} overdue={overdueNow.get(foUserId)} pods={options.pods} today={today} everyone={href({ fo: '', task: null, next: null, li: null })} /> : null; })() : <OverdueByPerson people={overduePeople} overdue={overdueNow} pods={options.pods} today={today} href={(id) => href({ fo: id, pod: '', task: null, next: null, li: null })} />) : null}
     {missing ? <Notice tone="warn">That task is not in your list any more. It may have been completed, cancelled, or reassigned.</Notice> : null}
     {requested && !inView && (brief || cold) ? <Notice tone="info">Showing one touch that is not in <span className="font-medium">{TAB_LABELS[tab]}</span>. <Link href={href({ task: null })} className="font-medium underline">Back to the list</Link></Notice> : null}
     {heldBy.length ? <Notice tone="info">{heldWords(heldBy)}. {manager ? <Link href={audience === 'cold' ? COLD_CAMPAIGNS_HREF : '/campaigns'} className="font-medium underline">Open campaigns</Link> : 'Ask a pod leader to resume it.'}</Notice> : null}

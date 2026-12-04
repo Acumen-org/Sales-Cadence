@@ -237,26 +237,41 @@ test('admin saves rules; a junior FO reads only Cold outreach settings', async (
 test('reports and people pages render with data', async ({ page }) => {
   await loginAs(page, 'Admin');
   await page.goto('/reports');
-  // The window is a filter with a 28-day default, not a fixed "last 7 days" label.
-  await expect(page.getByLabel('From')).toHaveValue(/^\d{4}-\d{2}-\d{2}$/);
-  await expect(page.getByLabel('Through')).toHaveValue(/^\d{4}-\d{2}-\d{2}$/);
-  await expect(page.locator('main')).not.toContainText('Last 7 days');
-  await expect(page.locator('main')).not.toContainText('Last 28 days');
-  // A longer history is reachable, and the table no longer reports overdue or stalled.
+  // One question per tab (owner, 4 Dec 2026), and the periods a leader asks for.
+  for (const tab of ['Overview', 'Tier activity', 'Tier changes', 'Team', 'Campaigns', 'Calls', 'LinkedIn', 'Cold outreach']) await expect(page.locator('main').getByRole('link', { name: tab, exact: true })).toBeVisible();
+  const period = page.getByRole('navigation', { name: 'Period' });
+  for (const p of ['2 weeks', '1 month', '3 months', '6 months', 'Custom']) await expect(period.getByRole('link', { name: p, exact: true })).toBeVisible();
+  await expect(period.getByRole('link', { name: '2 weeks', exact: true })).toHaveAttribute('aria-current', 'true');
+  // Overview: five figures, the chart, what needs a look, the pods.
+  for (const figure of ['Outreach sent', 'Replies', 'Reply rate', 'Meetings booked', 'Meetings held', 'Worth a look']) await expect(page.locator('main').getByText(figure, { exact: true }).first()).toBeVisible();
+  for (const gone of ['By channel', 'Product performance', 'Meetings by product', 'Touches by channel']) await expect(page.locator('main').getByText(gone, { exact: true })).toHaveCount(0);
+  // Dates of one's own, under Custom.
+  await period.getByRole('link', { name: 'Custom', exact: true }).click();
   await page.getByLabel('From').fill('2026-01-01');
   await page.getByRole('button', { name: 'Apply', exact: true }).click();
+  await expect(page).toHaveURL(/from=2026-01-01/);
   await expect(page.getByLabel('From')).toHaveValue('2026-01-01');
-  await expect(page.locator('table').first()).not.toContainText('Overdue');
-  await expect(page.locator('table').first()).not.toContainText('Stalled');
-  // One page: no picture/table switch, the retired views gone, the breakdown in tabs.
-  for (const gone of ['Picture', 'Table', 'By sequence', 'By FO and channel', 'Leaderboard', 'When the work happens']) await expect(page.locator('main').getByText(gone, { exact: true })).toHaveCount(0);
-  for (const tab of ['By FO', 'By pod', 'By campaign', 'By channel']) await expect(page.getByRole('link', { name: tab, exact: true })).toBeVisible();
-  // What was sent, what came back and the meetings, over time, by channel and by product.
-  for (const figure of ['Outreach sent', 'By channel', 'Product performance', 'Meetings by product', 'Campaigns running']) await expect(page.locator('main').getByText(figure, { exact: true }).first()).toBeVisible();
-  await expect(page.locator('main').getByText('Touches by channel', { exact: true })).toHaveCount(0);
+  // Tier activity: every tier, the chosen one by pod, and who was not contacted; the filters follow.
+  await page.locator('main').getByRole('link', { name: 'Tier activity', exact: true }).click();
+  await expect(page).toHaveURL(/tab=tiers/);
+  await expect(page).toHaveURL(/from=2026-01-01/);
+  await expect(page.locator('main').getByText('Every tier', { exact: true })).toBeVisible();
+  await expect(page.locator('main').getByText('Tier 1 by pod', { exact: true })).toBeVisible();
+  await expect(page.locator('main table:visible').getByRole('link', { name: "Alisa's pod" }).first()).toBeVisible();
+  await expect(page.locator('main')).not.toContainText('No tier');
+  await page.getByLabel('Tier', { exact: true }).selectOption('2');
+  await expect(page).toHaveURL(/tier=2/);
+  await expect(page.locator('main').getByText('Tier 2 by pod', { exact: true })).toBeVisible();
+  await page.getByLabel('Pod', { exact: true }).selectOption({ label: "Alisa's pod" });
+  await expect(page.locator('main').getByText("Tier 2 in Alisa's pod, by FO", { exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Clear', exact: true })).toBeVisible();
+  // Tier changes says since when they are on record.
+  await page.locator('main').getByRole('link', { name: 'Tier changes', exact: true }).click();
+  await expect(page.locator('main')).toContainText('Tier changes are recorded since');
+  await expect(page.locator('main').getByText('From what to what', { exact: true })).toBeVisible();
+  // Links from before the tabs land on the tab that holds what they showed.
   await page.goto('/reports?view=table&tab=pods');
-  // Scoped to the table: the pod filter above it lists every pod as an option.
-  await expect(page.locator('main table:visible').getByRole('cell', { name: "Alisa's pod" }).first()).toBeVisible();
+  await expect(page.locator('main').getByRole('link', { name: 'Team', exact: true })).toHaveAttribute('aria-current', 'page');
   // The people list is filtered on what Twenty holds, and shows it as Twenty's own labels.
   await page.goto('/people?tier=LEVEL_1');
   await expect(page.locator('table').getByText('Tier 1', { exact: true }).first()).toBeVisible();

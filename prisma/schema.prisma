@@ -596,6 +596,7 @@ model PersonCache {
   calls            CallLog[]
   tickets          Ticket[]
   linkedinFollowUps LinkedInFollowUp[]
+  tierChanges      TierChange[]
 
   @@index([companyId])
   @@index([podOwner])
@@ -613,6 +614,28 @@ model PersonCache {
   @@index([tier])
   @@index([listCategory])
   @@index([nextActionDueDate])
+}
+
+/// A contact's CRM tier changing, from what to what and when (owner, 4 Dec 2026: Reports > Tier
+/// changes). The database writes it itself whenever PersonCache.tier changes (the trigger in
+/// migration 20261204120000_tier_history), so every path that refreshes a person is covered; a
+/// contact's first sync is not a change. The weeks before that migration were rebuilt from the CRM
+/// updates Cadence had kept (ActivityEvent), with source "crm_history".
+model TierChange {
+  id        String      @id @default(uuid())
+  personId  String
+  person    PersonCache @relation(fields: [personId], references: [id], onDelete: Cascade)
+  /// The CRM option values (LEVEL_1 to LEVEL_4); null is no tier.
+  fromTier  String?
+  toTier    String?
+  /// When the CRM record changed (its updatedAt), else when Cadence saw it.
+  changedAt DateTime
+  /// sync: seen as it happened. crm_history: rebuilt at release from stored CRM updates.
+  source    String
+  createdAt DateTime    @default(now())
+
+  @@index([changedAt])
+  @@index([personId, changedAt])
 }
 
 model CompanyCache {

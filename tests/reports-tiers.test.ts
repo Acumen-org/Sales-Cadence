@@ -1,0 +1,150 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { prisma } from '@/lib/db';
+import { reportingRange } from '@/lib/reports-query';
+import { tierActivity, tierChanges, lastContacts } from '@/lib/reports-tiers';
+import { overdueByPerson } from '@/lib/overdue-by-person';
+import { REPORT_EXPORT_STYLES } from '@/lib/report-export-styles';
+import { TierActivityView, TierChangesView } from '@/components/reports/report-views';
+import { resetDb, seedBasics, type Basics } from './helpers/db';
+
+/**
+ * Reports > Tier activity and Tier changes (owner, 4 Dec 2026): "what contacts got their tier
+ * changed from what to what in the past 2 weeks, 1 month, 3 months", and "the activity of tier 1",
+ * pod level and FO level.
+ */
+
+const TODAY = '2026-11-20';
+const NOW = new Date('2026-11-20T18:00:00Z');
+const CURRENT = reportingRange('2026-11-07', '2026-11-20', TODAY);
+const BEFORE = reportingRange('2026-10-24', '2026-11-06', TODAY);
+const win = (r: typeof CURRENT) => ({ from: r.fromInstant, to: r.toInstant });
+const params = { tab: 'tiers' as const, from: CURRENT.from, to: CURRENT.to, custom: false, pod: '', fo: '', audience: 'all' as const, tier: '1', kind: 'all', move: '', more: false, rank: 'rate' };
+
+describe('tier history', () => {
+  let b: Basics;
+  beforeEach(async () => {
+    await resetDb();
+    b = await seedBasics();
+  });
+
+  it('the database records a change of tier, from what to what, and never a first sync or an unchanged save', async () => {
+    expect(await prisma.tierChange.count()).toBe(0);
+    const p = await prisma.personCache.findFirstOrThrow({ where: { tier: 'LEVEL_3' }, orderBy: { id: 'asc' } });
+    await prisma.personCache.update({ where: { id: p.id }, data: { tier: 'LEVEL_3', firstName: 'Same' } });
+    expect(await prisma.tierChange.count()).toBe(0);
+    await prisma.personCache.update({ where: { id: p.id }, data: { tier: 'LEVEL_1', twentyUpdatedAt: new Date('2026-11-10T15:00:00Z') } });
+    const [c] = await prisma.tierChange.findMany();
+    expect(c).toEqual(expect.objectContaining({ personId: p.id, fromTier: 'LEVEL_3', toTier: 'LEVEL_1', source: 'sync', changedAt: new Date('2026-11-10T15:00:00Z') }));
+    // updateMany, as the CRM sync writes, is caught the same way.
+    await prisma.personCache.updateMany({ where: { id: p.id }, data: { tier: null } });
+    expect((await prisma.tierChange.findMany({ orderBy: { createdAt: 'asc' } })).map((x) => [x.fromTier, x.toTier])).toEqual([['LEVEL_3', 'LEVEL_1'], ['LEVEL_1', null]]);
+  });
+
+  it('Tier changes lists moves between tiers in the period, with whether the contact was contacted since, by pod and by FO', async () => {
+    const people = await prisma.personCache.findMany({ where: { tier: { in: ['LEVEL_2', 'LEVEL_3'] }, podOwner: 'ALISA' }, orderBy: { id: 'asc' }, take: 3 });
+    expect(people.length).toBe(3);
+    const [up, down, earlier] = people;
+    await prisma.personCache.update({ where: { id: up.id }, data: { tier: 'LEVEL_1', twentyUpdatedAt: new Date('2026-11-10T15:00:00Z') } });
+    await prisma.personCache.update({ where: { id: down.id }, data: { tier: 'LEVEL_4', twentyUpdatedAt: new Date('2026-11-12T15:00:00Z') } });
+    await prisma.personCache.update({ where: { id: earlier.id }, data: { tier: 'LEVEL_1', twentyUpdatedAt: new Date('2026-10-28T15:00:00Z') } });
+    // A contact given its first tier is not listed.
+    const untiered = await prisma.personCache.findFirstOrThrow({ where: { podOwner: 'ALISA', id: { notIn: people.map((p) => p.id) } } });
+    await prisma.personCache.update({ where: { id: untiered.id }, data: { tier: null } });
+    await prisma.personCache.update({ where: { id: untiered.id }, data: { tier: 'LEVEL_2', twentyUpdatedAt: new Date('2026-11-11T15:00:00Z') } });
+    // Contacted after the move.
+    await prisma.touch.create({ data: { personId: up.id, channel: 'EMAIL', direction: 'OUTBOUND', occurredAt: new Date('2026-11-14T15:00:00Z'), summary: 'Email', externalId: 'touch:up' } });
+    await prisma.setting.upsert({ where: { key: 'tierHistorySince' }, create: { key: 'tierHistorySince', value: '2026-10-01T00:00:00Z' }, update: { value: '2026-10-01T00:00:00Z' } });
+
+    const all = await tierChanges({ scope: { podId: null, foUserId: null }, current: win(CURRENT), previous: win(BEFORE) });
+    expect(all.changes.map((c) => [c.personId, c.from, c.to, c.move])).toEqual([[down.id, down.tier, 'LEVEL_4', 'down'], [up.id, up.tier, 'LEVEL_1', 'up']]);
+    expect(all.changes.find((c) => c.personId === up.id)?.contactedSince).toEqual(new Date('2026-11-14T15:00:00Z'));
+    expect(all.changes.find((c) => c.personId === down.id)?.contactedSince).toBeNull();
+    expect(all.counts).toEqual({ up: 1, down: 1, intoTier1: 1, outOfTier1: 0 });
+    // The period before is on record, so the figures say how they moved.
+    expect(all.previousCounts).toEqual({ up: 1, down: 0, intoTier1: 1, outOfTier1: 0 });
+    expect(all.groups.find((g) => g.key === b.pods.Alisa.id)).toEqual(expect.objectContaining({ up: 1, down: 1 }));
+    expect(all.groups.at(-1)).toEqual(expect.objectContaining({ key: 'total', label: 'Everyone', up: 1, down: 1 }));
+    // Pod level: the pod's FOs; another pod: nothing.
+    const pod = await tierChanges({ scope: { podId: b.pods.Alisa.id, foUserId: null }, current: win(CURRENT), previous: win(BEFORE) });
+    expect(pod.groupKind).toBe('fo');
+    expect(pod.changes).toHaveLength(2);
+    expect((await tierChanges({ scope: { podId: b.pods.Andrew.id, foUserId: null }, current: win(CURRENT), previous: win(BEFORE) })).changes).toHaveLength(0);
+
+    const html = renderToStaticMarkup(createElement(TierChangesView, { data: all, params: { ...params, tab: 'tier-changes' }, podName: null, nav: null }));
+    expect(html).toContain('Tier changes are recorded since');
+    expect(html).toContain('Not yet');
+    expect(html).not.toMatch(/No tier|LEVEL_/);
+  });
+
+  it('Tier activity: of each tier, how many were contacted in the period and who was not, longest wait first', async () => {
+    const tier1 = await prisma.personCache.findMany({ where: { tier: 'LEVEL_1', deletedAt: null }, orderBy: { id: 'asc' } });
+    expect(tier1.length).toBeGreaterThan(2);
+    const [reached, before, never] = tier1;
+    await prisma.touch.create({ data: { personId: reached.id, channel: 'EMAIL', direction: 'OUTBOUND', occurredAt: new Date('2026-11-12T15:00:00Z'), summary: 'Email', externalId: 'touch:a' } });
+    await prisma.touch.create({ data: { personId: before.id, channel: 'CALL', direction: 'OUTBOUND', occurredAt: new Date('2026-10-30T15:00:00Z'), summary: 'Call', externalId: 'touch:b' } });
+    // An email that came in is not contact.
+    await prisma.touch.create({ data: { personId: never.id, channel: 'EMAIL', direction: 'INBOUND', occurredAt: new Date('2026-11-12T15:00:00Z'), summary: 'Reply', externalId: 'touch:c' } });
+    const a = await tierActivity({ scope: { podId: null, foUserId: null }, tier: 'LEVEL_1', current: win(CURRENT), previous: win(BEFORE), listLimit: 500, now: NOW });
+    const t1 = a.byTier[0];
+    expect(t1).toEqual(expect.objectContaining({ tier: 'LEVEL_1', contacts: tier1.length, contacted: 1, contactedBefore: 1 }));
+    expect(a.notContactedTotal).toBe(tier1.length - 1);
+    expect(a.notContacted.map((c) => c.id)).not.toContain(reached.id);
+    // The one contacted before the period waited least, so it comes last; its last contact is known.
+    expect(a.notContacted.at(-1)).toEqual(expect.objectContaining({ id: before.id, lastContactedAt: new Date('2026-10-30T15:00:00Z') }));
+    // Pod level, then FO level.
+    expect(a.groupKind).toBe('pod');
+    expect(a.groups.at(-1)).toEqual(expect.objectContaining({ key: 'total', contacts: tier1.length, contacted: 1 }));
+    const pod = await tierActivity({ scope: { podId: b.pods.Alisa.id, foUserId: null }, tier: 'LEVEL_1', current: win(CURRENT), previous: win(BEFORE), listLimit: 8, now: NOW });
+    expect(pod.groupKind).toBe('fo');
+    expect(pod.byTier[0].contacts).toBe(tier1.filter((p) => p.podOwner === 'ALISA').length);
+    const fo = await tierActivity({ scope: { podId: null, foUserId: b.users.alisa.id }, tier: 'LEVEL_1', current: win(CURRENT), previous: win(BEFORE), listLimit: 8, now: NOW });
+    expect(fo.groupKind).toBeNull();
+    expect(fo.byTier[0].contacts).toBe(tier1.filter((p) => p.ownerMemberId === 'wm-alisa').length);
+
+    const html = renderToStaticMarkup(createElement(TierActivityView, { data: a, params, podName: null, foName: null, periodWords: 'last 2 weeks', nav: null }));
+    expect(html).toContain('not contacted');
+    expect(html).toContain('Share contacted');
+    expect(html).not.toMatch(/No tier|LEVEL_/);
+  });
+
+  it('last contact reads every kind of outreach, and only what came before when asked', async () => {
+    const p = await prisma.personCache.findFirstOrThrow({ orderBy: { id: 'asc' } });
+    await prisma.personCache.update({ where: { id: p.id }, data: { lastEmailAt: new Date('2026-11-01T10:00:00Z') } });
+    await prisma.touch.create({ data: { personId: p.id, channel: 'LINKEDIN', direction: 'OUTBOUND', occurredAt: new Date('2026-11-15T10:00:00Z'), summary: 'Message', externalId: 'touch:li' } });
+    expect((await lastContacts([p.id])).get(p.id)).toEqual(new Date('2026-11-15T10:00:00Z'));
+    expect((await lastContacts([p.id], new Date('2026-11-10T00:00:00Z'))).get(p.id)).toEqual(new Date('2026-11-01T10:00:00Z'));
+  });
+});
+
+describe('overdue by person', () => {
+  let b: Basics;
+  beforeEach(async () => {
+    await resetDb();
+    b = await seedBasics();
+  });
+
+  it('counts a step once on its earliest open action, as the Overdue tab does, and a paused campaign holds its steps', async () => {
+    const person = await prisma.personCache.findFirstOrThrow({ orderBy: { id: 'asc' } });
+    const e = await prisma.enrollment.create({ data: { personId: person.id, sequenceId: b.sequence.id, foUserId: b.users.alisa.id, podId: b.pods.Alisa.id, status: 'ACTIVE', startDate: '2026-11-01', audience: 'CRM', currentStep: 0 } });
+    const task = (stepId: string, action: 'EMAIL' | 'CALL', dueDate: string, actionIndex = 0) => prisma.task.create({ data: { enrollmentId: e.id, foUserId: b.users.alisa.id, stepIndex: Number(stepId.slice(1)), stepId, stepDay: 1, actionIndex, actionId: `${stepId}-${actionIndex}`, action, label: action, dueDate, dueAt: new Date(`${dueDate}T15:00:00Z`), plannedDate: dueDate } });
+    await task('s1', 'CALL', '2026-11-12');
+    await task('s1', 'EMAIL', '2026-11-12', 1);
+    await task('s2', 'EMAIL', '2026-11-17');
+    await task('s3', 'EMAIL', TODAY);
+    const o = (await overdueByPerson(TODAY)).get(b.users.alisa.id);
+    expect(o).toEqual({ overdue: 2, oldest: '2026-11-12', byChannel: { CALL: 1, EMAIL: 1, LINKEDIN: 0 } });
+    await prisma.enrollment.update({ where: { id: e.id }, data: { status: 'PAUSED' } });
+    expect((await overdueByPerson(TODAY)).get(b.users.alisa.id)).toBeUndefined();
+  });
+});
+
+describe('the report stylesheet', () => {
+  it('has a rule for every class the tier tabs use', async () => {
+    const empty = { tier: 'LEVEL_1' as const, byTier: (['LEVEL_1', 'LEVEL_2', 'LEVEL_3', 'LEVEL_4'] as const).map((tier) => ({ tier, contacts: 3, contacted: 1, contactedBefore: 2, emails: 1, calls: 1, linkedin: 0, replies: 1, meetings: 0 })), groups: [{ key: 'p', label: 'Pod A', kind: 'pod' as const, foId: null, contacts: 3, contacted: 1, contactedBefore: 0, emails: 1, calls: 0, linkedin: 0, replies: 0, meetings: 0 }, { key: 'total', label: 'Everyone', kind: 'total' as const, foId: null, contacts: 3, contacted: 1, contactedBefore: 0, emails: 1, calls: 0, linkedin: 0, replies: 0, meetings: 0 }], groupKind: 'pod' as const, notContacted: [{ id: 'x', name: 'Jo Bloggs', company: 'Firm', podName: 'Pod A', foName: 'Alisa Senior', lastContactedAt: null }], notContactedTotal: 9 };
+    const html = renderToStaticMarkup(createElement(TierActivityView, { data: empty, params, podName: null, foName: null, periodWords: 'last 2 weeks', nav: null }));
+    const used = new Set([...html.matchAll(/class="([^"]+)"/g)].flatMap((m) => m[1].split(/\s+/)));
+    for (const c of used) expect(REPORT_EXPORT_STYLES, c).toContain(`.${c}`);
+  });
+});
