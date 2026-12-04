@@ -104,8 +104,8 @@ export default async function AccountsPage({ searchParams }: { searchParams: Pro
                   <th className="w-[13%]">FOs</th>
                   <th className="hidden w-[10%] xl:table-cell">Product</th>
                   <SortableHeader field="people" label="People" sort={sort} dir={dir} defaultValue={DEFAULT_ACCOUNT_SORT} className="num w-[8%]" />
-                  <SortableHeader field="inSequence" label="In campaign" sort={sort} dir={dir} defaultValue={DEFAULT_ACCOUNT_SORT} className="w-[11%]" />
-                  <SortableHeader field="replied" label="Replies" sort={sort} dir={dir} defaultValue={DEFAULT_ACCOUNT_SORT} className="num w-[8%]" />
+                  <SortableHeader field="inSequence" label="In campaign" sort={sort} dir={dir} defaultValue={DEFAULT_ACCOUNT_SORT} className="w-[11%]" info="People at the account who are in a running or paused campaign, or picked for one that has not started, out of everyone there." />
+                  <SortableHeader field="replied" label="Replies" sort={sort} dir={dir} defaultValue={DEFAULT_ACCOUNT_SORT} className="num w-[8%]" info="What came back from the account's people: emails, calls and LinkedIn messages they sent, and calls they answered. Automatic replies are left out." />
                   <th className="num w-[8%]">Meetings</th>
                   <SortableHeader field="lastTouch" label="Last touch" sort={sort} dir={dir} defaultValue={DEFAULT_ACCOUNT_SORT} className="w-[11%]" />
                 </tr>
