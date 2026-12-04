@@ -31,7 +31,7 @@ export function refusalWords(error: string): { title: string; text: string } {
 export function AddContactButton({ pods, owns = true }: { pods: Pod[]; /** The adder owns what they add; admins' contacts wait unclaimed in the pod. */ owns?: boolean }) {
   const [open, setOpen] = useState(false);
   return <>
-    <button type="button" className="btn-primary btn-sm" onClick={() => setOpen(true)}><IconPlus size={14} />Add contact</button>
+    <button type="button" data-teach="add-contact" className="btn-primary btn-sm" onClick={() => setOpen(true)}><IconPlus size={14} />Add contact</button>
     {open ? <AddContactDialog pods={pods} owns={owns} onClose={() => setOpen(false)} /> : null}
   </>;
 }

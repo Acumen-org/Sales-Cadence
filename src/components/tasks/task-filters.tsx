@@ -53,7 +53,7 @@ export function TaskFilters({ pods, fos, podId, foUserId, mode }: Props) {
           ))}
         </select>
       ) : null}
-      <div className="inline-flex h-[38px] items-stretch overflow-hidden rounded-[10px] border border-line bg-white p-0.5 text-[12.5px]">
+      <div data-teach="task-flow" className="inline-flex h-[38px] items-stretch overflow-hidden rounded-[10px] border border-line bg-white p-0.5 text-[12.5px]">
         {(['list', 'flow'] as const).map((m) => (
           <button
             key={m}

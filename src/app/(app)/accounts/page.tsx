@@ -72,8 +72,8 @@ export default async function AccountsPage({ searchParams }: { searchParams: Pro
         { label: 'Accounts in view', value: list.total.toLocaleString('en-US') },
         { label: list.peopleInFilter === undefined ? 'People with an account' : pod ? 'Pod people with an account' : 'FO people with an account', value: (list.peopleInFilter ?? list.people).toLocaleString('en-US') },
         { label: 'People without an account', value: withoutAccount.toLocaleString('en-US'), href: `/people?pod=${encodeURIComponent(pod ?? '')}&fo=${encodeURIComponent(foUserId ?? '')}&account=none` },
-        { label: 'Accounts in a campaign', value: list.inCampaign.toLocaleString('en-US') },
-        { label: 'Engaged accounts', value: list.engaged.toLocaleString('en-US'), tone: 'good' },
+        { label: 'Accounts in a campaign', value: list.inCampaign.toLocaleString('en-US'), info: 'Accounts with at least one person in a running or paused campaign, or picked for one that has not started yet.' },
+        { label: 'Engaged accounts', value: list.engaged.toLocaleString('en-US'), tone: 'good', info: 'Accounts where someone wrote back, called, answered a call or replied on LinkedIn, or that have an approved meeting. Automatic replies do not count.' },
       ]} />
       <Surface flush>
         <ViewHeader title="All accounts" caret actions={<SyncNowButton />} />

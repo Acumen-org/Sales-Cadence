@@ -1,3 +1,4 @@
+import { canCheckMeetingNumbers, canViewReports } from '@/lib/auth/rbac';
 import { FilterNavigationProvider } from '@/components/filter-navigation';
 import { requireUser } from '@/lib/auth/current-user';
 import { isAdmin } from '@/lib/auth/rbac';
@@ -61,7 +62,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <main id="main-content" tabIndex={-1} className="app-sheet">
         <LiveRefresh />
         <EmailTimezone saved={user.emailTimezone ?? null} />
-        <TopBar role={user.role} unread={unread} needsReview={needsReview} timezone={workspaceTimezone()} greeting={{ first: user.name.split(/\s+/)[0], today: formatLocalDate(today, 'long') }} />
+        <TopBar role={user.role} unread={unread} needsReview={needsReview} timezone={workspaceTimezone()} access={{ reports: canViewReports(user), tickets: canCheckMeetingNumbers(user), settings: user.role === 'ADMIN' }} greeting={{ first: user.name.split(/\s+/)[0], today: formatLocalDate(today, 'long') }} />
         <PendingCalls calls={pendingCalls} total={pendingTotal} calling={callingName} />
         <div className="page-content relative min-w-0 flex-1"><OpeningPage />{children}</div>
       </main>
