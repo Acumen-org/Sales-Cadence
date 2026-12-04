@@ -145,7 +145,7 @@ function CrmToolbar({ pods, fos, products, tiers, types, q, pod, fo, product, so
         {campaigns.some((c) => c.kind === 'upcoming') ? <optgroup label="Upcoming">{campaigns.filter((c) => c.kind === 'upcoming').map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</optgroup> : null}
       </select>
       <button type="button" onClick={() => update({ mip: mip ? null : '1' })} aria-pressed={mip} className={`btn-secondary !text-[12.5px] ${mip ? '!border-brand-300 !bg-brand-50 !text-brand-800' : ''}`} title="Most-important people">MIP</button>
-      <button type="button" onClick={() => setShowMore(!showMore)} aria-expanded={showMore} aria-controls={panelId} className={`btn-secondary !text-[12.5px] ${showMore || moreCount ? '!border-brand-300 !bg-brand-50 !text-brand-800' : ''}`}>
+      <button type="button" data-teach="more-filters" onClick={() => setShowMore(!showMore)} aria-expanded={showMore} aria-controls={panelId} className={`btn-secondary !text-[12.5px] ${showMore || moreCount ? '!border-brand-300 !bg-brand-50 !text-brand-800' : ''}`}>
         <IconFilter size={14} /> Filters
         {moreCount ? <span className="tabular-nums text-ink-500">{moreCount}</span> : null}
       </button>

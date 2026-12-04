@@ -102,7 +102,7 @@ export default async function EnrichmentPage({ searchParams }: { searchParams: P
   return (
     <PageFrame className="space-y-5 px-6 pb-8 pt-2">
       <Surface flush>
-        <ViewHeader title={<>Data readiness{peopleTotal + accountsTotal === 0 ? null : <span className="text-[12.5px] font-normal tracking-normal text-ink-500">{needs(contacts, 'person', 'people')} · {needs(accounts, 'account', 'accounts')}</span>}</>} actions={tab === 'scorecard' ? undefined : <span className="flex items-center gap-2"><a href={`/enrichment/export?${exportParams.toString()}`} className="btn-secondary btn-sm">Export to enrich</a>{canEnrich(user) ? <Link href={`/enrichment/import?entity=${entity}`} className="btn-secondary btn-sm">Upload enriched file</Link> : null}</span>} />
+        <ViewHeader title={<>Data readiness{peopleTotal + accountsTotal === 0 ? null : <span className="text-[12.5px] font-normal tracking-normal text-ink-500">{needs(contacts, 'person', 'people')} · {needs(accounts, 'account', 'accounts')}</span>}</>} actions={<span className="flex items-center gap-2"><a href={`/enrichment/export?${exportParams.toString()}`} className="btn-secondary btn-sm">Export to enrich</a>{canEnrich(user) ? <Link href={`/enrichment/import?entity=${entity}`} className="btn-secondary btn-sm">Upload enriched file</Link> : null}</span>} />
         <Tabs inset={false} current={tab} tabs={[
           { key: 'contacts', label: 'People', count: contacts.length, href: '/enrichment?tab=contacts' },
           { key: 'accounts', label: 'Accounts', count: accounts.length, href: '/enrichment?tab=accounts' },

@@ -92,7 +92,7 @@ export function ReportToolbar({ presets, audiences, params, pods, users, exportH
         <label className="grid gap-1 text-[11.5px] font-medium text-ink-500">FO<select name="fo" value={fo} onChange={(e) => go({ ...typedDates(e.currentTarget.form), fo: e.target.value })} className="min-w-[150px]"><option value="">All FOs</option>{users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select></label>
         <button type="submit" className="btn-secondary">Apply</button>
       </form>
-      <a href={exportHref} target="_blank" rel="noreferrer" className="btn-secondary ml-auto">Export report</a>
+      <a href={exportHref} target="_blank" rel="noreferrer" data-teach="export-report" className="btn-secondary ml-auto">Export report</a>
     </div>
   );
 }

@@ -47,7 +47,7 @@ export function MeetingsToolbar({ who, product, from, to, favourites, products, 
         <option value="">Booked by anyone</option>
         {fos.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
       </select>
-      <button type="button" onClick={() => update({ fav: favourites ? null : '1' })} aria-pressed={favourites} className={`btn-secondary !text-[12.5px] ${favourites ? '!border-brand-300 !bg-brand-50 !text-brand-800' : ''}`} title="Only the meetings you starred">
+      <button type="button" data-teach="favourites" onClick={() => update({ fav: favourites ? null : '1' })} aria-pressed={favourites} className={`btn-secondary !text-[12.5px] ${favourites ? '!border-brand-300 !bg-brand-50 !text-brand-800' : ''}`} title="Only the meetings you starred">
         <IconStar size={13} filled={favourites} /> Favourites
       </button>
       <button type="button" onClick={() => setShowMore(!showMore)} aria-expanded={showMore} aria-controls={panelId} className={`btn-secondary !text-[12.5px] ${showMore || chips.length ? '!border-brand-300 !bg-brand-50 !text-brand-800' : ''}`}>

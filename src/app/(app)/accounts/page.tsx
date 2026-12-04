@@ -20,7 +20,13 @@ import { IconCampaigns } from '@/components/icons';
 import { AccountsToolbar } from '@/components/accounts/accounts-toolbar';
 import { PillList } from '@/components/pill-list';
 import { SortableHeader } from '@/components/sort-control';
-import { Badge, Count, Empty, EmptyState, IdentityCell, Surface, Toolbar, ViewHeader, Figures } from '@/components/ui';
+import { Count, Empty, EmptyState, IdentityCell, Surface, Toolbar, ViewHeader, Figures } from '@/components/ui';
+
+/** The domain under an account's name, as people say it: "aamcompany.com", not "https://aamcompany.com/". Nothing when it is the name. */
+function shortDomain(domain: string | null, name: string): string | null {
+  const short = (domain ?? '').trim().replace(/^https?:\/\//i, '').replace(/^www\./i, '').replace(/\/+$/, '');
+  return short && short.toLowerCase() !== name.trim().toLowerCase() ? short : null;
+}
 
 export default async function AccountsPage({ searchParams }: { searchParams: Promise<{ q?: string; scope?: string; pod?: string; fo?: string; product?: string; campaign?: string; sort?: string; dir?: string; page?: string }> }) {
   const started = performance.now();
@@ -72,8 +78,8 @@ export default async function AccountsPage({ searchParams }: { searchParams: Pro
         { label: 'Accounts in view', value: list.total.toLocaleString('en-US') },
         { label: list.peopleInFilter === undefined ? 'People with an account' : pod ? 'Pod people with an account' : 'FO people with an account', value: (list.peopleInFilter ?? list.people).toLocaleString('en-US') },
         { label: 'People without an account', value: withoutAccount.toLocaleString('en-US'), href: `/people?pod=${encodeURIComponent(pod ?? '')}&fo=${encodeURIComponent(foUserId ?? '')}&account=none` },
-        { label: 'Accounts in a campaign', value: list.inCampaign.toLocaleString('en-US') },
-        { label: 'Engaged accounts', value: list.engaged.toLocaleString('en-US'), tone: 'good' },
+        { label: 'Accounts in a campaign', value: list.inCampaign.toLocaleString('en-US'), info: 'Accounts with at least one person in a running or paused campaign, or picked for one that has not started yet.' },
+        { label: 'Engaged accounts', value: list.engaged.toLocaleString('en-US'), tone: 'good', info: 'Accounts where someone wrote back, called, answered a call or replied on LinkedIn, or that have an approved meeting. Automatic replies do not count.' },
       ]} />
       <Surface flush>
         <ViewHeader title="All accounts" caret actions={<SyncNowButton />} />
@@ -108,7 +114,7 @@ export default async function AccountsPage({ searchParams }: { searchParams: Pro
                 {rows.map((a) => (
                   <tr key={a.id}>
                     <td className="cell-name">
-                      <IdentityCell name={a.name} href={`/accounts/${a.id}`} sub={a.domain && a.domain.toLowerCase() !== a.name.toLowerCase() ? a.domain : null} />
+                      <IdentityCell name={a.name} href={`/accounts/${a.id}`} sub={shortDomain(a.domain, a.name)} />
                     </td>
                     {[a.pods, a.fos, a.products].map((items, index) =>
                       <td key={index} data-label={['Pods', 'FOs', 'Product'][index]} className={index === 1 ? undefined : 'hidden xl:table-cell'}>
@@ -116,7 +122,7 @@ export default async function AccountsPage({ searchParams }: { searchParams: Pro
                           <PillList
                             max={1}
                             noun={index === 0 ? 'pods' : index === 1 ? 'FOs' : 'products'}
-                            items={items.map((value) => ({ label: optionLabel(value), node: index === 2 ? <Badge tone="green">{optionLabel(value)}</Badge> : <span title={optionLabel(value)} className="block truncate text-[12.5px] text-ink-800">{optionLabel(value)}</span> }))}
+                            items={items.map((value) => ({ label: optionLabel(value), node: <span title={optionLabel(value)} className="block truncate text-[12.5px] text-ink-800">{optionLabel(value)}</span> }))}
                           />
                         ) : <Empty />}
                       </td>
