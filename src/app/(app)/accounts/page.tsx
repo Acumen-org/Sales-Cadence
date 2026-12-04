@@ -120,13 +120,18 @@ export default async function AccountsPage({ searchParams }: { searchParams: Pro
                     </td>
                     {[a.pods, a.fos, a.products].map((items, index) =>
                       <td key={index} data-label={['Pods', 'FOs', 'Product'][index]} className={index === 1 ? undefined : 'hidden xl:table-cell'}>
-                        {items.length ? (
+                        {!items.length ? <Empty /> : index === 1 ? (
                           <PillList
                             max={1}
-                            noun={index === 0 ? 'pods' : index === 1 ? 'FOs' : 'products'}
+                            noun="FOs"
                             items={items.map((value) => ({ label: optionLabel(value), node: <span title={optionLabel(value)} className="block truncate text-[12.5px] text-ink-800">{optionLabel(value)}</span> }))}
                           />
-                        ) : <Empty />}
+                        ) : (
+                          // Pods and products as plain type, the rest on hover: a list that opens on a
+                          // press is a piece of script per row, and three per row made the page 290 KB
+                          // and 1.4 s to arrive on production (4 Dec 2026). FOs keep theirs.
+                          <span title={items.map(optionLabel).join(', ')} className="flex min-w-0 items-center gap-1.5 text-[12.5px] text-ink-800"><span className="truncate">{optionLabel(items[0])}</span>{items.length > 1 ? <span className="shrink-0 text-[11.5px] font-semibold text-ink-600">+{items.length - 1}</span> : null}</span>
+                        )}
                       </td>
                     )}
                     <td data-label="People" className="num"><Count value={a.people} /></td>
