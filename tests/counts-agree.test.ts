@@ -1,7 +1,7 @@
 import { beforeEach, expect, it } from 'vitest';
 import { prisma } from '@/lib/db';
 import { buildHome } from '@/lib/home-query';
-import { listAccounts, myOwnershipCounts, peopleWithoutAccountWhere } from '@/lib/accounts-query';
+import { countPeopleWithoutAccount, listAccounts, myOwnershipCounts, peopleWithoutAccountWhere } from '@/lib/accounts-query';
 import { blockAccount } from '@/lib/blocked-accounts';
 import { foPeopleWhere, myPeopleWhere, peopleScopeWhere } from '@/lib/people-scope';
 import { userActor } from '@/lib/audit';
@@ -103,4 +103,6 @@ it('people with an account and people without add up to the People directory', a
   // The colleague filed under a prospect account (p-ours) is in neither figure, like the directory.
   expect(accounts.people + without).toBe(everyone);
   expect(without).toBeGreaterThan(0);
+  // The Accounts tile counts the same people its own, quicker way (4 Dec 2026).
+  expect(await countPeopleWithoutAccount([scope])).toBe(without);
 });
