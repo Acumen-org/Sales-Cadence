@@ -1,5 +1,6 @@
 'use client';
 
+import { InfoTip } from './info-tip';
 import { useFilterNavigation } from './filter-navigation';
 import { IconArrowDown, IconArrowUp } from './icons';
 import type { SortDirection } from '@/lib/sorting';
@@ -62,7 +63,7 @@ export function SortControl({ value, dir, options, defaultValue, label = 'Sort',
  * A column header that sorts: click the one you want, click it again to reverse. The arrow only
  * shows on the column in force, so the header row stays a header row.
  */
-export function SortableHeader({ field, label, sort, dir, defaultValue, defaultDir = 'desc', className }: { field: string; label: string; sort: string; dir: SortDirection; defaultValue: string; defaultDir?: SortDirection; className?: string }) {
+export function SortableHeader({ field, label, sort, dir, defaultValue, defaultDir = 'desc', className, info }: { field: string; label: string; sort: string; dir: SortDirection; defaultValue: string; defaultDir?: SortDirection; className?: string; /** One or two sentences behind an i beside the heading. */ info?: string }) {
   const navigate = useFilterNavigation();
   const active = sort === field;
   return (
@@ -91,6 +92,7 @@ export function SortableHeader({ field, label, sort, dir, defaultValue, defaultD
           <IconArrowDown size={12} className="shrink-0 text-ink-300 opacity-0 transition group-hover:opacity-100" />
         )}
       </button>
+      {info ? <InfoTip title={label}>{info}</InfoTip> : null}
     </th>
   );
 }

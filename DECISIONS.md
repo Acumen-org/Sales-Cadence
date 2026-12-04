@@ -1716,3 +1716,4 @@ The owner, after the first pass: "Account and people are still slow." Measured o
 - **People reads its first four things together**, and its campaign filter reads ids and names only, not every campaign's plan and audience.
 - **Accounts' change check reads the ends of indexes**: the newest touch, enrollment, meeting, campaign, and the newest CRM change or deletion of a person (`twentyUpdatedAt`, `deletedAt`, both indexed by migration `20261204120000_person_change_indexes`). Not `syncedAt`, which every sync pass moves and would have thrown the kept figures away with it.
 - Both pages note each of their reads in the recent page times, and the Accounts probe says when the kept figures were used.
+- **More explanations, each from the code:** the "Number" heading on Meetings, "Next in the CRM" on People, "In campaign" and "Replies" on Accounts. Tasks' List / Task flow switch looks like every other switch.
