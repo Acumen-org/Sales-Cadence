@@ -8,6 +8,7 @@ import { myOwnershipCounts } from '@/lib/accounts-query';
 import { workWeekRange } from '@/lib/dates';
 import { enrollPeople } from '@/lib/engine';
 import { completeTask } from '@/lib/engine/tasks';
+import { overdueByPerson } from '@/lib/overdue-by-person';
 import { resetDb, seedBasics, type Basics } from './helpers/db';
 
 // 2026-09-08 is a Tuesday, so this working week is Mon 7th to Sun 13th.
@@ -133,5 +134,18 @@ describe('home', () => {
     expect(home.team.map((t) => t.id)).not.toContain(b.users.karson.id);
     expect(home.team.map((t) => t.id)).toContain(b.users.alisa.id);
     expect(home.needsReview).toBe(0);
+  });
+
+  it("the team board's red overdue figure is the count the person's Overdue tab shows (owner, 4 Dec 2026)", async () => {
+    const person = await prisma.personCache.findFirstOrThrow({ where: { id: { not: 'person-01' } }, orderBy: { id: 'asc' } });
+    const e = await prisma.enrollment.create({ data: { personId: person.id, sequenceId: b.sequence.id, foUserId: b.users.alisa.id, podId: b.pods.Alisa.id, status: 'ACTIVE', startDate: '2026-08-31', audience: 'CRM', currentStep: 0 } });
+    const open = await prisma.task.create({ data: { enrollmentId: e.id, foUserId: b.users.alisa.id, stepIndex: 1, stepId: 's1', stepDay: 1, actionIndex: 0, actionId: 's1-0', action: 'EMAIL', label: 'EMAIL', dueDate: '2026-09-01', dueAt: new Date('2026-09-01T15:00:00Z'), plannedDate: '2026-09-01' } });
+    // A reply waiting since last week is overdue work in Tasks, so on the board too.
+    await prisma.linkedInFollowUp.create({ data: { kind: 'EMAIL_REPLY', trigger: 'replied', triggeredAt: new Date('2026-09-03T12:00:00Z'), personId: person.id, foUserId: b.users.alisa.id, dueDate: '2026-09-04' } });
+    const home = await buildHome(sessionUser(b.users.ria, []), TUESDAY);
+    const row = home.team.find((t) => t.id === open.foUserId)!;
+    const tab = (await overdueByPerson('2026-09-08', [open.foUserId])).get(open.foUserId);
+    expect(tab?.overdue).toBe(2);
+    expect(row.overdue).toBe(tab?.overdue);
   });
 });

@@ -8,6 +8,7 @@ import { myOwnershipCounts } from './accounts-query';
 import { workWhere } from './subject';
 import { dialsByRep, meetingsByRep, repliesByRep } from './outreach/metrics';
 import { formsWaiting } from './calls/analytics';
+import { followUpScopeWhere } from './linkedin/tasks-view';
 
 export type HomeData = Awaited<ReturnType<typeof buildHome>>;
 
@@ -269,7 +270,7 @@ async function teamThisWeek(user: SessionUser, today: LocalDate, week: { from: L
   const inWeek = { gte: week.fromInstant, lt: week.toInstant };
   const period = { from: week.fromInstant, to: week.toInstant };
 
-  const [taskRows, podRows, replies, meetings, dials, waiting, planned, created] = await Promise.all([
+  const [taskRows, podRows, replies, meetings, dials, waiting, planned, created, followUps] = await Promise.all([
     // What is open now and what was finished this week, in one read.
     probe('team: tasks', () => prisma.task.findMany({ where: { AND: [taskScope, { foUserId: { in: ids } }, { OR: [{ AND: [WORKABLE, { state: 'PENDING' }] }, { state: 'DONE', completedAt: inWeek }] }] }, select: { foUserId: true, state: true, dueDate: true, snoozedTo: true, enrollmentId: true, stepId: true } })),
     probe('team: pods', () => prisma.$queryRaw<Array<{ userId: string; name: string; archived: boolean }>>`SELECT up."userId", p."name", p."archived" FROM "UserPod" up JOIN "Pod" p ON p."id" = up."podId" WHERE up."userId" = ANY(${ids}) ORDER BY p."name"`),
@@ -281,6 +282,9 @@ async function teamThisWeek(user: SessionUser, today: LocalDate, week: { from: L
     // Campaign calendars: every step dated this week, open yet or not.
     probe('team: campaign calendars', () => prisma.enrollment.findMany({ where: { AND: [enrollmentScope, { foUserId: { in: ids }, status: 'ACTIVE', scheduleDates: { isEmpty: false } }] }, select: { id: true, foUserId: true, currentStep: true, scheduleDates: true } })),
     probe('team: created tasks', () => prisma.nextAction.findMany({ where: { AND: [workWhere('all'), { foUserId: { in: ids }, OR: [{ state: 'OPEN', dueDate: { lte: week.to } }, { lastDoneAt: inWeek }] }] }, select: { id: true, foUserId: true, dueDate: true, state: true, lastDoneAt: true } })),
+    // Replies and LinkedIn follow-ups are work in Tasks too, so the board counts them as Tasks does: the
+    // red overdue figure is then the count of the Overdue tab it opens (owner, 4 Dec 2026).
+    probe('team: follow-ups', () => prisma.linkedInFollowUp.findMany({ where: { AND: [followUpScopeWhere({ audience: 'all' }), { foUserId: { in: ids }, state: 'OPEN', dueDate: { lte: week.to } }] }, select: { id: true, foUserId: true, dueDate: true } })),
   ]);
   const pending = taskRows.filter((t) => t.state === 'PENDING');
   const doneRows = taskRows.filter((t) => t.state === 'DONE');
@@ -306,6 +310,11 @@ async function teamThisWeek(user: SessionUser, today: LocalDate, week: { from: L
   for (const n of createdOpen) {
     const r = row(n.foUserId);
     (n.dueDate < today ? r.overdue : n.dueDate === today ? r.today : r.later).add(`task:${n.id}`);
+  }
+  for (const f of followUps) {
+    if (!f.foUserId || !f.dueDate) continue;
+    const r = row(f.foUserId);
+    (f.dueDate < today ? r.overdue : f.dueDate === today ? r.today : r.later).add(`follow-up:${f.id}`);
   }
   // A step can be both overdue and later (its actions on different days): it counts once, where it is most urgent.
   for (const r of by.values()) { for (const k of r.overdue) { r.today.delete(k); r.later.delete(k); } for (const k of r.today) r.later.delete(k); }

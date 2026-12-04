@@ -1667,3 +1667,20 @@ Accounts took 1.3 to 3.8 s to open on production. `/api/health/timings?accounts=
 - **Green is for what went well.** On People "Active" was the green word and "Meeting booked" and "Finished (Replied)" were dark, from a table of tones written when blue and purple still printed in their own colours. Now a reply and a booked meeting are green (`membershipLabel`, `ENROLLMENT_TONES`), and a campaign that is simply running is dark type.
 - **Search** suggests New campaign only to someone who may start one (`canCreateCampaign`), and finds the two Settings pages it missed: Cold outreach and Cadence AI.
 - **Meetings**: a meeting with no account leaves the cell blank, as People and Accounts do.
+
+## Tier changes are net, with each FO's share; Home's overdue figure is the Overdue tab's (owner, 4 December 2026)
+
+Seen on production: about 169 tier changes in one pod on 30 Nov and 43 of them undone on 1 Dec, all counted. Asked whether contacts that ended where they started should be left out, the owner said yes; and "I'd like to know how much an FO has changed their tiers".
+
+- **One move per contact per period** (`netMoves` in `src/lib/reports-tiers.ts`): from the tier before its first change to the tier after its last, dated by the last. A contact back on the tier it started with is not listed or counted. The period before is netted the same way.
+- **Tiers changed**: the share of contacts with a tier whose tier changed in the period, as the first tile and as a column (with its bar) in Changes by pod and by FO. Neither good nor bad, so its movement is not coloured.
+- **Home's red overdue figure** is now each person's count from `overdueByPerson`, the same as their Overdue tab and Tasks' Overdue by person. It had used the week board's own query and could be one apart.
+
+## Reports answers every click at once (owner, 4 December 2026)
+
+The owner: "Every single button and thing in reports section is slow or does not load properly." Measured on production: a Reports click took 0.3 to 1.8 s on the server (Overview the slowest, 1.5 s after a quiet spell, 1.8 s over six months), and in that time nothing on screen changed. A filter even sprang back to its old value until the page landed, so a choice looked refused.
+
+- **The click shows at once** (`src/components/reports/report-navigation.tsx`): a tab, period, filter or link inside a report goes through a transition around the router's push. The clicked tab or period is shown as chosen, a select keeps the value just picked, and the report dims under Cadence's mark until the new one is in. Not a Suspense boundary: those made filters on other pages sometimes never land (`opening-page.tsx`).
+- **Quick clicks are all kept**: a click made while another is still being read builds on it (`mergePending`), so a period and then an outreach gives both.
+- **A tab's figures are kept on the server** (`kept` in `src/lib/reports-bundle.ts`) until anything Reports counts changes, a minute at most, as Accounts does: going back to a tab or period already seen answers at once. Tier figures are shared by every reader; the rest are kept per reader.
+- Each tab notes its server time (`reports:<tab>`) for `/api/health/timings`.

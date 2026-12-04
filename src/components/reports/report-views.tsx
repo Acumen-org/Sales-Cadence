@@ -62,12 +62,13 @@ const TIER_INK: Record<Tier, string> = { LEVEL_1: 'rx-t1', LEVEL_2: 'rx-t2', LEV
 export const TierWord = ({ tier }: { tier: Tier }) => <span className={TIER_INK[tier]}>{optionLabel(tier)}</span>;
 
 /** How a figure moved against the period before, in words: "Up 9% from 1,030". */
-export function Moved({ now, before, rate, invert, show = fmt }: { now: number; before: number | null | undefined; rate?: boolean; invert?: boolean; show?: (n: number) => string }) {
+/** `neutral`: a figure that is neither good nor bad when it rises, so the direction is not coloured. */
+export function Moved({ now, before, rate, invert, neutral, show = fmt }: { now: number; before: number | null | undefined; rate?: boolean; invert?: boolean; neutral?: boolean; show?: (n: number) => string }) {
   if (before === null || before === undefined) return <span className="rx-mut">&nbsp;</span>;
   if (rate) {
     const d = (now - before) * 100;
     if (Math.abs(d) < 0.05) return <span className="rx-mut">No change</span>;
-    return <><span className={(invert ? d < 0 : d > 0) ? 'rx-good' : 'rx-bad'}>{d > 0 ? 'Up' : 'Down'} {Math.abs(d).toFixed(1)} pts</span> <span className="rx-mut">from {pct(before)}</span></>;
+    return <><span className={neutral ? undefined : (invert ? d < 0 : d > 0) ? 'rx-good' : 'rx-bad'}>{d > 0 ? 'Up' : 'Down'} {Math.abs(d).toFixed(1)} pts</span> <span className="rx-mut">from {pct(before)}</span></>;
   }
   const by = before >= 10 ? Math.round((Math.abs(now - before) / before) * 100) : null;
   if (now === before || by === 0) return <span className="rx-mut">No change</span>;
@@ -274,7 +275,8 @@ export function TierChangesView({ data, params, podName, nav }: { data: TierChan
   return (
     <div className="rx">
       <p className="rx-note">Tier changes are recorded since <b>{day(data.recordedSince, 'year')}</b>.</p>
-      <div className="rx-stats rx-4">
+      <div className="rx-stats rx-5">
+        <Stat label="Tiers changed" value={data.share.contacts ? pct(share(data.share.changed, data.share.contacts)) : '–'} change={data.share.changedBefore !== null && data.share.contacts ? <Moved now={share(data.share.changed, data.share.contacts)} before={share(data.share.changedBefore, data.share.contacts)} rate neutral /> : <span className="rx-mut">of {fmt(data.share.contacts)} contacts</span>} />
         <Stat label="Moved up" value={fmt(data.counts.up)} change={<Moved now={data.counts.up} before={before?.up} />} />
         <Stat label="Moved down" value={fmt(data.counts.down)} change={<Moved now={data.counts.down} before={before?.down} invert />} />
         <Stat label="Into Tier 1" value={fmt(data.counts.intoTier1)} change={<Moved now={data.counts.intoTier1} before={before?.intoTier1} />} />
@@ -336,12 +338,13 @@ export function TierChangesView({ data, params, podName, nav }: { data: TierChan
         ) : <Empty>No tier changes of this kind in this period.</Empty>}
       </Card>
       {data.groupKind ? (
-        <Card title={level.title} aside={level.aside}>
+        <Card title={level.title} aside={level.aside} tip={<Tip label="tiers changed">Tiers changed is the share of the contacts with a tier whose tier changed in the period, each contact once.</Tip>}>
           <div className="rx-scroll"><table className="rx-table">
-            <thead><tr><th>{level.head}</th><th className="rx-n">Moved up</th><th className="rx-n">Moved down</th><th className="rx-n">Into Tier 1</th><th className="rx-n">Out of Tier 1</th></tr></thead>
+            <thead><tr><th>{level.head}</th><th className="rx-n rx-w">Tiers changed</th><th className="rx-n">Moved up</th><th className="rx-n">Moved down</th><th className="rx-n">Into Tier 1</th><th className="rx-n">Out of Tier 1</th></tr></thead>
             <tbody>{data.groups.map((g) => (
               <tr key={g.key} className={g.kind === 'total' ? 'rx-total' : undefined}>
                 <td className="rx-name">{g.kind === 'pod' && g.key !== 'none' ? <Go nav={nav} to={{ pod: g.key, fo: '' }} className="rx-link">{g.label}</Go> : g.kind === 'fo' && g.foId ? <Who name={g.label}><Go nav={nav} to={{ fo: g.foId }} className="rx-link">{g.label}</Go></Who> : g.label}</td>
+                <td className="rx-n"><Share n={g.changed} of={g.contacts} /></td>
                 <td className="rx-n"><Num n={g.up} /></td><td className="rx-n"><Num n={g.down} /></td><td className="rx-n"><Num n={g.intoTier1} /></td><td className="rx-n"><Num n={g.outOfTier1} /></td>
               </tr>
             ))}</tbody>
@@ -363,7 +366,7 @@ const shortMoved = (now: number, before: number | undefined) => {
 
 export function TeamView({ data, params, podName, nav, fos }: { data: TeamData; params: ReportParams; podName: string | null; nav: ReportNav; fos: { id: string; name: string; podIds: string[] }[] }) {
   const byFo = params.pod || params.fo;
-  const rows: GroupRow[] = byFo ? data.reports.byFo.filter((r) => !params.fo || r.key === params.fo) : data.reports.byPod;
+  const rows: GroupRow[] = byFo ? data.reports.byFo.filter((r) => !params.fo || r.key === params.fo) : [...data.reports.byPod];
   const before = new Map((byFo ? data.previous.byFo : data.previous.byPod).map((r) => [r.key, r]));
   // Everyone in the pod is a row, even with nothing sent: a missing row would read as a missing person.
   if (params.pod && !params.fo) for (const f of fos) if (f.podIds.includes(params.pod) && !rows.some((r) => r.key === f.id)) rows.push({ key: f.id, label: f.name, sent: 0, emails: 0, calls: 0, answered: 0, linkedin: 0, reached: 0, replies: 0, meetings: 0, booked: 0, replyRate: 0, meetingRate: 0 });
