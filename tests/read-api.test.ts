@@ -40,7 +40,8 @@ describe('read API', () => {
       expect(key).toMatch(/^cad_[A-Za-z0-9]{8}_[A-Za-z0-9_-]{43}$/);
       const row = await prisma.apiKey.findUniqueOrThrow({ where: { id } });
       expect(row.keyHash).toMatch(/^[0-9a-f]{64}$/);
-      expect(JSON.stringify(row)).not.toContain(key.split('_').pop());
+      // The secret is everything after "cad_<8>_": it may hold an underscore itself, so not split('_').pop(), which once left one letter.
+      expect(JSON.stringify(row)).not.toContain(key.slice('cad_'.length + 9));
       expect(await prisma.auditLog.count({ where: { entityType: 'api_key', entityId: id, action: 'api_key_created' } })).toBe(1);
     });
 
