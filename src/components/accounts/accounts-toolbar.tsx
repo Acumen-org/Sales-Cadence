@@ -56,7 +56,7 @@ export function AccountsToolbar({ q, pods, fos, products, pod, fo, product, camp
   return (
     <div className="flex-1">
     <div className="flex flex-wrap items-center gap-2">
-      <div className="relative w-full max-w-xs">
+      <div className="relative w-full max-w-[15rem]">
         <IconSearch size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-400" />
         <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Search name or domain" aria-label="Search accounts" className="!pl-9 !text-[12.5px]" />
       </div>
@@ -65,7 +65,7 @@ export function AccountsToolbar({ q, pods, fos, products, pod, fo, product, camp
         {pods.map((p) => <option key={p.podOwnerValue} value={p.podOwnerValue}>{p.name}</option>)}
       </select>
       {fos.length ? (
-        <select value={fo} onChange={(e) => update({ fo: e.target.value || null })} aria-label="Filter by FO" className="!w-auto !py-2 !text-[12.5px]">
+        <select value={fo} onChange={(e) => update({ fo: e.target.value || null })} aria-label="Filter by FO" className="!w-auto !max-w-[11rem] !py-2 !text-[12.5px]">
           <option value="">All FOs</option>
           {fos.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
         </select>
@@ -81,7 +81,7 @@ export function AccountsToolbar({ q, pods, fos, products, pod, fo, product, camp
         <option value="none">Nobody in a campaign</option>
       </select>
       {/* "Most people" is the default order (DEFAULT_ACCOUNT_SORT), so it leaves the URL clean. */}
-      <SortControl value={sort} dir={dir} options={SORTS} defaultValue="people" label="Sort accounts" />
+      <div className="ml-auto"><SortControl value={sort} dir={dir} options={SORTS} defaultValue="people" label="Sort accounts" /></div>
     </div>
     {chips.length ? (
       <div className="mt-2 flex flex-wrap items-center gap-2">

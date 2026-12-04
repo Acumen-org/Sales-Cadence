@@ -179,7 +179,7 @@
     @apply whitespace-nowrap border-b border-line/70 bg-transparent px-5 pb-3 pt-4 text-[12px] xl:px-6 font-medium text-ink-500;
   }
   .table td {
-    @apply border-b border-line/50 px-5 py-4 align-middle text-ink-800 xl:px-6;
+    @apply border-b border-line/50 px-5 py-3 align-middle text-ink-800 xl:px-6;
   }
   .table tbody tr {
     @apply transition-colors hover:bg-[#f5f9f7] focus-within:bg-[#f5f9f7];
@@ -528,3 +528,26 @@ html[data-up] .logo-then-full-load > .logo-then-shape { opacity: 1; animation: n
 .btn-primary .keycap { border-color: transparent; background: rgb(255 255 255 / 0.16); color: #dfefc1; }
 /* No keyboard, no keys: a phone or a tablet shows the buttons bare. */
 @media (hover: none) { .keycap { display: none; } }
+
+/* A tick box in a table sits on the row's middle, not on the baseline of an empty line. */
+.table td > input[type='checkbox'], .table th > input[type='checkbox'] { display: block; }
+
+/*
+ * People and Accounts on a phone (4 Dec 2026): a row becomes a small record, the name across the
+ * top and each other value under its own label, instead of eight columns squeezed into 390 px.
+ */
+@media (max-width: 767px) {
+  .table-stack thead { display: none; }
+  .table-stack, .table-stack tbody { display: block; }
+  .table-stack tbody tr { position: relative; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; padding: 14px 16px; border-bottom: 1px solid #e3e8e2; }
+  .table-stack tbody tr:has(> .cell-select) { padding-left: 48px; }
+  .table-stack tbody td:not(.hidden) { display: block; min-width: 0; padding: 0; border: 0; text-align: left; }
+  .table-stack td[data-label]::before { content: attr(data-label); display: block; margin-bottom: 2px; font-size: 11px; font-weight: 400; color: #65736e; }
+  .table-stack td.cell-name { grid-column: 1 / -1; }
+  .table-stack td.cell-select { position: absolute; left: 16px; top: 22px; }
+  /* A value that is not there is not labelled either. */
+  .table-stack td:has(> .sr-only:only-child) { display: none; }
+}
+/* Below 1280px the two lists keep every heading on one line: tighter cells, never a word broken in two. */
+.table-stack th, .table-stack th button { white-space: nowrap; }
+@media (max-width: 1279px) { .table-stack th, .table-stack td { padding-left: 12px; padding-right: 12px; } }

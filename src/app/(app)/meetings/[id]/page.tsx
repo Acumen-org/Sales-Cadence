@@ -25,7 +25,8 @@ import { MeetingAnalysisPanel } from '@/components/meetings/meeting-analysis';
 import { AttendeeEditor } from '@/components/meetings/attendee-editor';
 import { MeetingStage } from '@/components/meetings/meeting-stage';
 import { IconExternal } from '@/components/icons';
-import { NUMBERING_STARTS_WORDS, ordinal } from '@/lib/meetings/numbering';
+import { NUMBERING_STARTS_WORDS } from '@/lib/meetings/numbering';
+import { MeetingNumberWord } from '@/components/meetings/meeting-number-word';
 import { deleteMeetingConfirm } from '@/lib/confirms';
 import { prospectOptions, teamOptions } from '@/lib/meetings/people-search';
 import { Avatar, Badge, Card, EmptyState, Field, KeyValue, Notice, RecordFields, RecordHeader } from '@/components/ui';
@@ -93,7 +94,7 @@ export default async function MeetingPage({ params, searchParams }: { params: Pr
           shape="square"
           badges={
             <>
-              {n ? <Badge tone={n === 1 ? 'green' : 'gray'}>{n === 1 ? 'First meeting' : `Follow-up · ${ordinal(n)} meeting`}</Badge> : meeting.approval === 'WAITING' || declined ? null : prospects.length ?<Badge tone="gray">Before {NUMBERING_STARTS_WORDS}, not counted</Badge> : <Badge tone="amber">No prospect, no number</Badge>}
+              {n ? <MeetingNumberWord n={n} followUp /> : meeting.approval === 'WAITING' || declined ? null : prospects.length ?<Badge tone="gray">Before {NUMBERING_STARTS_WORDS}, not counted</Badge> : <Badge tone="amber">No prospect, no number</Badge>}
               {externals.length ? <Badge tone="green">{externals.length} external</Badge> : <Badge tone="gray">{meeting.attendees.length ? 'Internal only' : 'No attendees'}</Badge>}
               {meeting.transcript ? <Badge tone="blue">Transcript</Badge> : null}
               {approval?.state === 'WAITING' ? <Badge tone="amber">Waiting for approval</Badge> : approval?.state === 'DECLINED' ? <Badge tone="red">Declined</Badge> : null}
@@ -241,7 +242,7 @@ export default async function MeetingPage({ params, searchParams }: { params: Pr
                               )}
                               {sub ? <span className="block truncate text-[11.5px] text-ink-500">{sub}</span> : null}
                             </span>
-                            {a.prospect && a.meetingNumber ? <Badge tone={a.meetingNumber === 1 ? 'green' : 'gray'}>{a.meetingNumber === 1 ? '1st meeting' : `${ordinal(a.meetingNumber)} meeting`}</Badge> : null}
+                            {a.prospect && a.meetingNumber ? <MeetingNumberWord n={a.meetingNumber} short /> : null}
                             {a.userId && meeting.bookedById === a.userId ? <Badge tone="blue">Booked it</Badge> : null}
                           </li>
                         );

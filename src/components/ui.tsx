@@ -80,7 +80,7 @@ export function Card({ children, className, title, actions, flush }: { children:
 const BADGE_TONES = {
   gray: 'text-ink-500',
   blue: 'text-ink-700',
-  green: 'text-ink-700',
+  green: 'text-emerald-700',
   amber: 'text-ink-900',
   red: 'text-red-700',
   purple: 'text-ink-700',
@@ -103,10 +103,25 @@ export function StatusDot({ tone = 'green', children }: { tone?: BadgeTone; chil
 }
 
 /**
- * One quiet tile for every avatar (owner, 3 Dec 2026): the initials say who it is. A different pastel
- * per name was the last of the tinted labels, and one of the seven was yellow.
+ * A colour per name, the same name always the same colour. They went to one grey tile on 3 Dec 2026
+ * and came back on 4 Dec: the owner, of the Meetings scoreboard, "used to look better before ...
+ * please revert back", and a list of grey circles is what made People and Accounts read as dead.
  */
-const AVATAR_TONE = 'bg-line text-ink-800';
+const AVATAR_TONES = [
+  'bg-brand-100 text-brand-800',
+  'bg-emerald-100 text-emerald-800',
+  'bg-amber-100 text-amber-800',
+  'bg-sky-100 text-sky-800',
+  'bg-violet-100 text-violet-800',
+  'bg-rose-100 text-rose-800',
+  'bg-teal-100 text-teal-800',
+];
+
+function toneFor(seed: string) {
+  let h = 0;
+  for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) % 1000;
+  return AVATAR_TONES[h % AVATAR_TONES.length];
+}
 
 export function initialsOf(name: string): string {
   // Only word characters count, so "Company B - discovery (scheduled)" reads CD, not "C(".
@@ -125,7 +140,7 @@ export function Avatar({ name, size = 32, shape = 'square', className, style }: 
   return (
     <span
       aria-hidden
-      className={clsx('inline-flex shrink-0 items-center justify-center font-medium', shape === 'circle' ? 'rounded-full' : 'rounded-[8px]', AVATAR_TONE, className)}
+      className={clsx('inline-flex shrink-0 items-center justify-center font-medium', shape === 'circle' ? 'rounded-full' : 'rounded-[8px]', toneFor(name), className)}
       style={{ width: size, height: size, fontSize: Math.max(10, Math.round(size * 0.36)), ...style }}
     >
       {initialsOf(name)}
@@ -377,8 +392,30 @@ export function Field({ label, children, hint, className, required }: { label: R
 }
 
 /** An absent value. The same quiet dash wherever a field, cell or list has nothing to show. */
-export function Empty({ children = '-' }: { children?: ReactNode }) {
-  return <span className="text-ink-300">{children}</span>;
+/** Nothing to show: the cell stays blank (a column of dashes is noise), and a screen reader hears "none". */
+export function Empty({ children }: { children?: ReactNode }) {
+  return children ? <span className="text-ink-300">{children}</span> : <span className="sr-only">None</span>;
+}
+
+/**
+ * Figures side by side in one card, parted by hairlines: the strip Home's day and the scoreboard
+ * already use, in place of a row of separate tiles of uneven height.
+ */
+export function Figures({ items }: { items: { label: string; value: ReactNode; href?: string; tone?: 'good' }[] }) {
+  return (
+    <section className={clsx('surface grid grid-cols-2 gap-px overflow-hidden bg-line/70', items.length >= 5 ? 'md:grid-cols-5' : 'md:grid-cols-4')}>
+      {items.map((f, i) => {
+        const inner = <>
+          <div className="text-[12px] leading-snug text-ink-500">{f.label}</div>
+          <div className={clsx('mt-2 text-[26px] font-semibold leading-none tracking-[-0.02em] tabular-nums', f.tone === 'good' ? 'text-emerald-700' : 'text-ink-900')}>{f.value}</div>
+        </>;
+        const cell = clsx('flex flex-col justify-between bg-white px-5 py-4', items.length % 2 === 1 && i === items.length - 1 && 'col-span-2 md:col-span-1');
+        return f.href
+          ? <Link key={f.label} href={f.href} prefetch={false} className={clsx(cell, 'transition-colors hover:bg-[#f7f9f6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-300')}>{inner}</Link>
+          : <div key={f.label} className={cell}>{inner}</div>;
+      })}
+    </section>
+  );
 }
 
 /** Counts remain legible and visibly dynamic, including zero. */

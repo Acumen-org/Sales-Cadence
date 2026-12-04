@@ -19,7 +19,7 @@ import { IconCampaigns } from '@/components/icons';
 import { AccountsToolbar } from '@/components/accounts/accounts-toolbar';
 import { PillList } from '@/components/pill-list';
 import { SortableHeader } from '@/components/sort-control';
-import { Badge, Count, Empty, EmptyState, IdentityCell, Stat, Surface, Toolbar, ViewHeader } from '@/components/ui';
+import { Badge, Count, Empty, EmptyState, IdentityCell, Surface, Toolbar, ViewHeader, Figures } from '@/components/ui';
 
 export default async function AccountsPage({ searchParams }: { searchParams: Promise<{ q?: string; scope?: string; pod?: string; fo?: string; product?: string; campaign?: string; sort?: string; dir?: string; page?: string }> }) {
   const user = await requireUser();
@@ -64,13 +64,13 @@ export default async function AccountsPage({ searchParams }: { searchParams: Pro
 
   return (
     <PageFrame className="space-y-5 px-6 pb-8 pt-2" placeholder={<ListSkeleton tiles={5} gap="space-y-5" />}>
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-5">
-        <Stat label="Accounts in view" value={list.total} />
-        <Stat label={list.peopleInFilter === undefined ? 'People with an account' : pod ? 'Pod people with an account' : 'FO people with an account'} value={list.peopleInFilter ?? list.people} />
-        <Link href={`/people?pod=${encodeURIComponent(pod ?? '')}&fo=${encodeURIComponent(foUserId ?? '')}&account=none`} className="block rounded-[14px] focus-visible:ring-4 focus-visible:ring-brand-100"><Stat label="People without an account" value={withoutAccount} /></Link>
-        <Stat label="Accounts with someone in a campaign" value={list.inCampaign} />
-        <Stat label="Engaged accounts" value={list.engaged} tone="good" />
-      </div>
+      <Figures items={[
+        { label: 'Accounts in view', value: list.total.toLocaleString('en-US') },
+        { label: list.peopleInFilter === undefined ? 'People with an account' : pod ? 'Pod people with an account' : 'FO people with an account', value: (list.peopleInFilter ?? list.people).toLocaleString('en-US') },
+        { label: 'People without an account', value: withoutAccount.toLocaleString('en-US'), href: `/people?pod=${encodeURIComponent(pod ?? '')}&fo=${encodeURIComponent(foUserId ?? '')}&account=none` },
+        { label: 'Accounts in a campaign', value: list.inCampaign.toLocaleString('en-US') },
+        { label: 'Engaged accounts', value: list.engaged.toLocaleString('en-US'), tone: 'good' },
+      ]} />
       <Surface flush>
         <ViewHeader title="All accounts" caret actions={<SyncNowButton />} />
         <Toolbar>
@@ -85,42 +85,40 @@ export default async function AccountsPage({ searchParams }: { searchParams: Pro
           />
         ) : (
           <div className="overflow-x-auto scroll-thin">
-            <table className="table table-dense w-full table-fixed">
-              <colgroup>
-                {['19%', '13%', '12.5%', '10.5%', '9%', '9.5%', '8.5%', '8%', '10%'].map((width, index) => <col key={index} style={{ width }} />)}
-              </colgroup>
+            {/* Widths on the headings, not a colgroup, so a column hidden below 1280px gives its room back. */}
+            <table className="table table-dense table-stack w-full table-fixed">
               <thead>
                 <tr>
-                  <SortableHeader field="name" label="Account" sort={sort} dir={dir} defaultValue={DEFAULT_ACCOUNT_SORT} defaultDir="asc" />
-                  <th>Pods</th>
-                  <th>FOs</th>
-                  <th>Product</th>
-                  <SortableHeader field="people" label="People" sort={sort} dir={dir} defaultValue={DEFAULT_ACCOUNT_SORT} className="num" />
-                  <SortableHeader field="inSequence" label="In a campaign" sort={sort} dir={dir} defaultValue={DEFAULT_ACCOUNT_SORT} />
-                  <SortableHeader field="replied" label="Replies" sort={sort} dir={dir} defaultValue={DEFAULT_ACCOUNT_SORT} className="num" />
-                  <th className="num">Meetings</th>
-                  <SortableHeader field="lastTouch" label="Last touch" sort={sort} dir={dir} defaultValue={DEFAULT_ACCOUNT_SORT} />
+                  <SortableHeader field="name" label="Account" sort={sort} dir={dir} defaultValue={DEFAULT_ACCOUNT_SORT} defaultDir="asc" className="w-[21%]" />
+                  <th className="hidden w-[12%] xl:table-cell">Pods</th>
+                  <th className="w-[13%]">FOs</th>
+                  <th className="hidden w-[10%] xl:table-cell">Product</th>
+                  <SortableHeader field="people" label="People" sort={sort} dir={dir} defaultValue={DEFAULT_ACCOUNT_SORT} className="num w-[8%]" />
+                  <SortableHeader field="inSequence" label="In campaign" sort={sort} dir={dir} defaultValue={DEFAULT_ACCOUNT_SORT} className="w-[11%]" />
+                  <SortableHeader field="replied" label="Replies" sort={sort} dir={dir} defaultValue={DEFAULT_ACCOUNT_SORT} className="num w-[8%]" />
+                  <th className="num w-[8%]">Meetings</th>
+                  <SortableHeader field="lastTouch" label="Last touch" sort={sort} dir={dir} defaultValue={DEFAULT_ACCOUNT_SORT} className="w-[11%]" />
                 </tr>
               </thead>
               <tbody>
                 {rows.map((a) => (
                   <tr key={a.id}>
-                    <td>
-                      <IdentityCell name={a.name} href={`/accounts/${a.id}`} />
+                    <td className="cell-name">
+                      <IdentityCell name={a.name} href={`/accounts/${a.id}`} sub={a.domain && a.domain.toLowerCase() !== a.name.toLowerCase() ? a.domain : null} />
                     </td>
                     {[a.pods, a.fos, a.products].map((items, index) =>
-                      <td key={index}>
+                      <td key={index} data-label={['Pods', 'FOs', 'Product'][index]} className={index === 1 ? undefined : 'hidden xl:table-cell'}>
                         {items.length ? (
                           <PillList
                             max={1}
                             noun={index === 0 ? 'pods' : index === 1 ? 'FOs' : 'products'}
-                            items={items.map((value) => ({ label: optionLabel(value), node: <Badge tone={index === 2 ? 'green' : 'gray'}>{optionLabel(value)}</Badge> }))}
+                            items={items.map((value) => ({ label: optionLabel(value), node: index === 2 ? <Badge tone="green">{optionLabel(value)}</Badge> : <span title={optionLabel(value)} className="block truncate text-[12.5px] text-ink-800">{optionLabel(value)}</span> }))}
                           />
                         ) : <Empty />}
                       </td>
                     )}
-                    <td className="num"><Count value={a.people} /></td>
-                    <td className="text-[12.5px]">
+                    <td data-label="People" className="num"><Count value={a.people} /></td>
+                    <td data-label="In campaign" className="text-[12.5px]">
                       {/* Part of an account can be in a campaign: the count against everyone there, and a bar for the share. */}
                       {a.people ? (
                         <div className="min-w-0">
@@ -129,9 +127,9 @@ export default async function AccountsPage({ searchParams }: { searchParams: Pro
                         </div>
                       ) : <Empty />}
                     </td>
-                    <td className="num"><Count value={a.replied} /></td>
-                    <td className="num"><Count value={a.meetings} /></td>
-                    <td className="text-[12px] text-ink-500">{a.lastTouchAt ? formatInstant(a.lastTouchAt, user.timezone) : <Empty />}</td>
+                    <td data-label="Replies" className="num"><Count value={a.replied} /></td>
+                    <td data-label="Meetings" className="num"><Count value={a.meetings} /></td>
+                    <td data-label="Last touch" className="text-[12px] text-ink-600">{a.lastTouchAt ? formatInstant(a.lastTouchAt, user.timezone) : <Empty />}</td>
                   </tr>
                 ))}
               </tbody>
