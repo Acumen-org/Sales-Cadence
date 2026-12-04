@@ -88,7 +88,7 @@ describe('stress: concurrent work and directory scale', () => {
     const start = performance.now();
     const results = await Promise.all(Array.from({ length: 12 }, (_, i) => listAccounts(user, { q: 'Stress company', sort: 'name', page: i + 1 })));
     for (const result of results) { expect(result.total).toBe(6000); expect(result.rows).toHaveLength(ACCOUNTS_PAGE_SIZE); }
-    expect(new Set(results.flatMap((r) => r.rows.map((row) => row.id))).size).toBe(1200);
+    expect(new Set(results.flatMap((r) => r.rows.map((row) => row.id))).size).toBe(12 * ACCOUNTS_PAGE_SIZE);
     expect(await prisma.personCache.count({ where: { AND: [await peopleScopeWhere(user), { id: { startsWith: 'stress-person-' } }] } })).toBe(20000);
     process.stdout.write(`[stress] 12 concurrent account pages: ${Math.round(performance.now() - start)}ms; 20,000 people / 6,000 accounts\n`);
   }, 60000);
