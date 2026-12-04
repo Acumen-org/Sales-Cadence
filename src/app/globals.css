@@ -164,7 +164,7 @@
   }
   /* A status is a word (owner, 2 Dec 2026): no fill, no border. Side by side, a middle dot parts them. */
   .badge {
-    @apply inline-flex max-w-full items-center whitespace-nowrap text-[12px] font-medium leading-[18px];
+    @apply inline-flex max-w-full items-center whitespace-nowrap text-[13px] font-semibold leading-5;
   }
   .badge + .badge::before {
     content: '\00b7';
@@ -558,3 +558,13 @@ html[data-up] .logo-then-full-load > .logo-then-shape { opacity: 1; animation: n
 .teach-flash { outline: 3px solid #24735e !important; outline-offset: 4px; animation: teach-ring 0.85s ease-in-out 3; }
 @keyframes teach-ring { 0%, 100% { outline-color: #24735e; } 50% { outline-color: rgb(36 115 94 / 0.25); } }
 @media (prefers-reduced-motion: reduce) { .teach-flash { animation: none; } }
+
+/*
+ * The Meetings scoreboard keeps the shapes it had before the redesign of 3 Dec 2026 (owner, 4 Dec:
+ * "I did not want you to redesign it ... please revert back"): its hairline outline, its corners
+ * and its flat shadow. Scoped to the scoreboard; nothing else reads these.
+ */
+.scoreboard .surface { border: 1px solid #e3e8e2; border-radius: 12px; box-shadow: 0 2px 3px -2px rgba(25, 43, 41, 0.06); }
+.scoreboard .champions { border-radius: 16px; }
+.scoreboard .rounded-t-lg { border-top-left-radius: 8px; border-top-right-radius: 8px; }
+.scoreboard .rounded-md { border-radius: 6px; }

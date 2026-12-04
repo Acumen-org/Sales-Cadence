@@ -8,5 +8,5 @@ import { ordinal } from '@/lib/meetings/numbering';
  */
 export function MeetingNumberWord({ n, short, followUp, className }: { n: number; /** "1st meeting" rather than "First meeting", in a row of names. */ short?: boolean; /** "Follow-up · 2nd meeting", where the page is about the one meeting. */ followUp?: boolean; className?: string }) {
   if (n === 1) return <Badge tone="green" className={className}>{short ? '1st meeting' : 'First meeting'}</Badge>;
-  return <Badge tone="gray" className={['!text-ink-800', className].filter(Boolean).join(' ')}>{followUp ? `Follow-up · ${ordinal(n)} meeting` : `${ordinal(n)} meeting`}</Badge>;
+  return <Badge tone="blue" className={className}>{followUp ? `Follow-up · ${ordinal(n)} meeting` : `${ordinal(n)} meeting`}</Badge>;
 }
