@@ -4,7 +4,7 @@ import { formatLocalDate } from '@/lib/dates';
 import { ACTION_LABELS } from '@/lib/sequences/steps';
 import { CallButton } from '@/components/calls/call-button';
 import { ActionIcon } from '@/components/icons';
-import { Avatar, Badge, enrollmentStatusLabel, enrollmentTone, KeyValue, RecordFields, Surface } from '@/components/ui';
+import { Avatar, Badge, enrollmentStatusLabel, enrollmentTone, KeyValue, PersonName, RecordFields, Surface } from '@/components/ui';
 import { Section, TimelineRow } from './task-brief';
 
 const filled = (items: { k: string; v: React.ReactNode }[]) => items.filter((i) => i.v !== null && i.v !== undefined && i.v !== '');
@@ -23,7 +23,7 @@ export function ColdBriefPanel({ brief, timezone, callTemplate, gate }: { brief:
         // N013: a call ties to the task only when the task is a call step.
         { k: 'Phone', v: c.phone ? <CallButton phone={c.phone} template={callTemplate ?? null} taskId={brief.task.action === 'CALL' ? brief.task.id : null} sandboxContactId={c.id} blocked={gate?.blocked} warning={gate?.warning} label={c.phone} ariaLabel={`Call ${brief.name}`} className="inline-flex items-center gap-1 text-brand-700 hover:underline" /> : null },
         { k: 'City', v: [c.state, c.country].filter(Boolean).join(', ') || null },
-        { k: 'Owner', v: c.ownerName ? `${c.ownerName}${c.ownerActive ? '' : ' (removed)'}` : 'Unclaimed' },
+        { k: 'Owner', v: c.ownerName ? <PersonName name={c.ownerName}>{`${c.ownerName}${c.ownerActive ? '' : ' (removed)'}`}</PersonName> : 'Unclaimed' },
         { k: 'Pod', v: c.podName },
       ])} />
       {c.linkedinHref ? <div className="mt-3"><a href={c.linkedinHref} target="_blank" rel="noreferrer" className="btn-secondary btn-sm"><ActionIcon action="LINKEDIN_MESSAGE" size={13} />LinkedIn</a></div> : null}
@@ -33,7 +33,7 @@ export function ColdBriefPanel({ brief, timezone, callTemplate, gate }: { brief:
       <KeyValue items={[
         { k: 'Outreach', v: brief.enrollment.campaignName ?? brief.enrollment.sequenceName },
         { k: 'Channels', v: [...new Set(brief.modules.map((module) => ACTION_LABELS[module.task.action]))].join(' + ') },
-        { k: 'FO', v: brief.enrollment.foName }, { k: 'Started', v: formatLocalDate(brief.enrollment.startDate, 'long') },
+        { k: 'FO', v: <PersonName name={brief.enrollment.foName} /> }, { k: 'Started', v: formatLocalDate(brief.enrollment.startDate, 'long') },
       ]} />
       {brief.nextStep ? <div className="mt-4 rounded-xl bg-canvas p-3"><div className="mb-3 text-sm font-medium text-ink-900">Next step</div><RecordFields items={[{ label: 'Day', value: brief.nextStep.step.day }, { label: 'Scheduled', value: formatLocalDate(brief.nextStep.plannedDate) }, { label: 'Channels', value: [...new Set(brief.nextStep.step.actions.map((a) => ACTION_LABELS[a.type]))].join(' + ') }]} /></div> : <div className="mt-3"><Badge tone="gray">Final step</Badge></div>}
     </Section>

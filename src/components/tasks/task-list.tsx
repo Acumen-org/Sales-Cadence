@@ -8,7 +8,7 @@ import { bulkTasksAction } from '@/lib/actions/tasks';
 import type { ActionResult } from '@/lib/actions/users';
 import { relativeDays, formatLocalDate, type LocalDate } from '@/lib/dates';
 import { ActionIcon } from '@/components/icons';
-import { Avatar, Badge } from '@/components/ui';
+import { Avatar, Badge, PersonName } from '@/components/ui';
 import { SubjectBadges } from '@/components/subject-badges';
 import type { Cue } from '@/lib/sandbox/cues';
 import type { DispositionOption, SkipReasonOption } from './task-actions';
@@ -208,7 +208,7 @@ export function TaskList({ rows, selectedId, today, showFo, hrefTemplate, dispos
                     {t.chips?.length ? <SubjectBadges badge={null} chips={t.chips} limit={1} links={false} className="shrink-0 flex-nowrap" /> : t.warning ? <Badge tone="amber">{t.warning}</Badge> : null}
                     {t.snoozed ? <Badge tone="sky">snoozed</Badge> : null}
                   </span>
-                  {showFo ? <span className="mt-1 block truncate text-[11px] text-ink-500">FO <span className="font-medium text-ink-700">{t.foName}</span></span> : null}
+                  {showFo ? <span className="mt-1 flex min-w-0 items-center gap-1 text-[11px] text-ink-500">FO <PersonName name={t.foName} size={18} className="min-w-0 font-medium text-ink-700" /></span> : null}
                 </span>
               </Link>
             </li>

@@ -12,7 +12,7 @@ import { ActionButton } from '@/components/action-form';
 import { MeetingsTabs } from '@/components/meetings/meetings-tabs';
 import { Flash } from '@/components/flash';
 import { IconCalendar, IconPlus } from '@/components/icons';
-import { Empty, EmptyState, IdentityCell, Surface, ViewHeader } from '@/components/ui';
+import { Empty, EmptyState, IdentityCell, PersonName, Surface, ViewHeader } from '@/components/ui';
 
 /**
  * Meetings > Approval (owner, 20 and 21 Nov 2026). A meeting saved with no recording link waits here for
@@ -65,7 +65,7 @@ function MeetingCell({ r }: { r: ApprovalRow }) {
 
 function BookedCell({ r }: { r: ApprovalRow }) {
   return <>
-    <span className="block text-ink-900">{r.bookedBy ?? <Empty />}</span>
+    <span className="block text-ink-900">{r.bookedBy ? <PersonName name={r.bookedBy} size={18} /> : <Empty />}</span>
     {r.pods.length ? <span className="block text-[12px] text-ink-500">{r.pods.join(', ')}</span> : null}
   </>;
 }
@@ -116,7 +116,7 @@ function DeclinedTable({ rows, tz }: { rows: ApprovalRow[]; tz: string }) {
             <td data-label="Date" className="whitespace-nowrap text-[12.5px] font-medium text-ink-900">{formatLocalDate(r.day, 'long')}</td>
             <td data-label="Booked by" className="break-words text-[12.5px]"><BookedCell r={r} /></td>
             <td data-label="Declined" className="text-[12.5px]">
-              <span className="block text-ink-900">{r.declinedBy ?? 'Someone'}</span>
+              <span className="block text-ink-900">{r.declinedBy ? <PersonName name={r.declinedBy} size={18} /> : 'Someone'}</span>
               {r.declinedAt ? <span className="block text-[12px] text-ink-500">{formatInstant(r.declinedAt, tz)}</span> : null}
             </td>
             <td data-label="Why" className="break-words text-[12.5px] text-ink-700">{r.declineReason ?? <Empty />}</td>

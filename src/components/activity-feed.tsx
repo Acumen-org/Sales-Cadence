@@ -7,6 +7,7 @@ import { formatInTimeZone } from 'date-fns-tz';
 import { addDays, formatLocalDate, type LocalDate } from '@/lib/dates';
 import type { FeedItem, FeedKind } from '@/lib/feed';
 import { IconCalendar, IconCampaigns, IconLinkedin, IconMail, IconNote, IconPhone } from '@/components/icons';
+import { PersonName } from '@/components/ui';
 
 /** Each kind of event looks the same wherever it is shown: its icon, its colour, its word. */
 const KIND: Record<FeedKind, { label: string; plural: string; chip: string; Icon: typeof IconMail }> = {
@@ -35,7 +36,8 @@ function Item({ item, timezone, showPerson }: { item: FeedItem; timezone: string
   const [open, setOpen] = useState(false);
   const k = KIND[item.kind];
   const long = Boolean(item.body && (item.body.length > LONG || item.body.split('\n').length > 4));
-  const meta = [item.who ? `by ${item.who}` : null, item.source].filter((m): m is string => Boolean(m));
+  const meta = [item.who && !item.whoIsUser ? `by ${item.who}` : null, item.source].filter((m): m is string => Boolean(m));
+  const byUser = item.who && item.whoIsUser ? item.who : null;
   return <li className="flex gap-3 px-4 py-3">
     <span aria-hidden className={clsx('mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-line bg-white text-ink-600')}><k.Icon size={15} /></span>
     <div className="min-w-0 flex-1">
@@ -47,7 +49,8 @@ function Item({ item, timezone, showPerson }: { item: FeedItem; timezone: string
       <div className="mt-0.5 break-words text-[13.5px] font-medium text-ink-900">
         {item.href ? <Link href={item.href} className="hover:text-brand-700">{item.title}</Link> : item.title}
       </div>
-      {meta.length || item.fields?.length ? <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px] text-ink-600">
+      {byUser || meta.length || item.fields?.length ? <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px] text-ink-600">
+        {byUser ? <span className="inline-flex min-w-0 items-center gap-1">by <PersonName name={byUser} size={18} className="min-w-0" /></span> : null}
         {meta.map((m) => <span key={m}>{m}</span>)}
         {item.fields?.map((f) => <span key={`${f.label}${f.value}`}><span className="text-ink-500">{f.label}:</span> <span className="text-ink-800">{f.value}</span></span>)}
       </div> : null}

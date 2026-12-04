@@ -6,7 +6,7 @@ import { compareLocalDates, formatInstant, formatLocalDate, type LocalDate } fro
 import { ACTION_LABELS } from '@/lib/sequences/steps';
 import { ActionIcon, IconExternal, IconNote } from '@/components/icons';
 import { optionLabel, optionLabels } from '@/lib/twenty/labels';
-import { Avatar, Badge, contactWarnings, crmStanding, enrollmentTone, enrollmentStatusLabel, KeyValue, Notice, RecordFields, Surface, TierBadge, type BadgeTone } from '@/components/ui';
+import { Avatar, Badge, contactWarnings, crmStanding, enrollmentTone, enrollmentStatusLabel, KeyValue, Notice, PersonName, RecordFields, Surface, TierBadge, type BadgeTone } from '@/components/ui';
 
 export function Section({ title, children, right }: { title: string; children: React.ReactNode; right?: React.ReactNode }) {
   return <section className="border-b border-line px-4 py-4 last:border-b-0"><div className="mb-3 flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-semibold text-ink-900">{title}</h3>{right}</div>{children}</section>;
@@ -56,7 +56,7 @@ export function TaskBriefPanel({ brief, timezone, callTemplate, gate }: { brief:
         // N013: a call ties to the task only when the task is a call step; the import links any other call by its rule.
         { k: 'Phone', v: person.phone ? <CallButton phone={person.phone} template={callTemplate ?? null} taskId={brief.task.action === 'CALL' ? brief.task.id : null} personId={person.id} blocked={gate?.blocked} warning={gate?.warning} label={person.phone} className="inline-flex items-center gap-1 text-brand-700 hover:underline" /> : null },
         { k: 'Other phone', v: person.additionalPhone ? <CallButton phone={person.additionalPhone} template={callTemplate ?? null} taskId={brief.task.action === 'CALL' ? brief.task.id : null} personId={person.id} blocked={gate?.blocked} warning={gate?.warning} label={person.additionalPhone} className="inline-flex items-center gap-1 text-brand-700 hover:underline" /> : null },
-        { k: 'City', v: person.city }, { k: 'Owner', v: brief.ownerName }, { k: 'Pod', v: brief.podName ?? (person.podOwner ? optionLabel(person.podOwner) : null) },
+        { k: 'City', v: person.city }, { k: 'Owner', v: brief.ownerName ? <PersonName name={brief.ownerName} /> : null }, { k: 'Pod', v: brief.podName ?? (person.podOwner ? optionLabel(person.podOwner) : null) },
       ])} />
       <div className="mt-3 flex flex-wrap gap-2">{person.linkedinUrl ? <a href={person.linkedinUrl} target="_blank" rel="noreferrer" className="btn-secondary btn-sm"><ActionIcon action="LINKEDIN_MESSAGE" size={13} />LinkedIn</a> : null}{person.xUrl ? <a href={person.xUrl} target="_blank" rel="noreferrer" className="btn-secondary btn-sm">X profile<IconExternal size={12} /></a> : null}<Link href={`/people/${person.id}`} className="btn-ghost btn-sm">Full overview</Link></div>
     </Section>
@@ -87,7 +87,7 @@ export function TaskBriefPanel({ brief, timezone, callTemplate, gate }: { brief:
         // The campaign and the step lead the task in its band; this is the rest of the story.
         { k: 'Outreach', v: <Link href={`/sequences/${brief.task.enrollment.sequence.id}`} className="text-brand-700 hover:underline">{brief.enrollment.sequenceName}</Link> },
         { k: 'Channels', v: [...new Set(brief.modules.map((module) => ACTION_LABELS[module.task.action]))].join(' + ') },
-        { k: 'FO', v: brief.enrollment.foName }, { k: 'Started', v: formatLocalDate(brief.enrollment.startDate, 'long') },
+        { k: 'FO', v: <PersonName name={brief.enrollment.foName} /> }, { k: 'Started', v: formatLocalDate(brief.enrollment.startDate, 'long') },
       ]} />
       {brief.nextStep ? <div className="mt-4 rounded-xl bg-canvas p-3"><div className="mb-3 text-sm font-medium text-ink-900">Next step</div><RecordFields items={[{ label: 'Day', value: brief.nextStep.step.day }, { label: 'Scheduled', value: formatLocalDate(brief.nextStep.plannedDate) }, { label: 'Channels', value: [...new Set(brief.nextStep.step.actions.map((a) => ACTION_LABELS[a.type]))].join(' + ') }]} /></div> : <div className="mt-3"><Badge tone="gray">Final step</Badge></div>}
       <Link href={`/people/${person.id}?tab=sequences`} className="btn-ghost btn-sm mt-3">All campaigns & sequence history</Link>

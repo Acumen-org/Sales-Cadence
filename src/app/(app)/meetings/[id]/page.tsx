@@ -29,7 +29,7 @@ import { NUMBERING_STARTS_WORDS } from '@/lib/meetings/numbering';
 import { MeetingNumberWord } from '@/components/meetings/meeting-number-word';
 import { deleteMeetingConfirm } from '@/lib/confirms';
 import { prospectOptions, teamOptions } from '@/lib/meetings/people-search';
-import { Avatar, Badge, Card, EmptyState, Field, KeyValue, Notice, RecordFields, RecordHeader } from '@/components/ui';
+import { Avatar, Badge, Card, EmptyState, Field, KeyValue, Notice, PersonName, RecordFields, RecordHeader } from '@/components/ui';
 
 export default async function MeetingPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ flash?: string; flashTone?: string; celebrate?: string }> }) {
   const user = await requireUser();
@@ -164,9 +164,9 @@ export default async function MeetingPage({ params, searchParams }: { params: Pr
             { label: 'Date', value: formatLocalDate(meetingDay(meeting.occurredAt), 'long') },
             { label: 'Platform', value: meeting.sourceUrl ? platformLabel(meeting.provider, meeting.sourceUrl) : meeting.notRecorded ? 'Not recorded or in person' : null },
             { label: 'Account', value: meeting.companyId ? <Link href={`/accounts/${meeting.companyId}`} className="text-brand-700 hover:underline">{meeting.companyName}</Link> : meeting.companyName ?? null },
-            { label: 'Booked by', value: meeting.bookedBy?.name ?? null },
-            { label: 'Added by', value: meeting.createdBy?.name ?? null },
-            ...(approval?.state === 'APPROVED' ? [{ label: 'Approved by', value: `${approval.approvedBy ?? 'Someone'}${approval.approvedAt ? `, ${formatLocalDate(meetingDay(approval.approvedAt), 'short')}` : ''}` }] : []),
+            { label: 'Booked by', value: meeting.bookedBy?.name ? <PersonName name={meeting.bookedBy.name} /> : null },
+            { label: 'Added by', value: meeting.createdBy?.name ? <PersonName name={meeting.createdBy.name} /> : null },
+            ...(approval?.state === 'APPROVED' ? [{ label: 'Approved by', value: approval.approvedBy ? <PersonName name={approval.approvedBy}>{`${approval.approvedBy}${approval.approvedAt ? `, ${formatLocalDate(meetingDay(approval.approvedAt), 'short')}` : ''}`}</PersonName> : `Someone${approval.approvedAt ? `, ${formatLocalDate(meetingDay(approval.approvedAt), 'short')}` : ''}` }] : []),
           ]} />
           <div><div className="mb-2 text-[11px] font-medium uppercase tracking-wide text-ink-400">Products</div><ProductTags meetingId={meeting.id} products={meeting.products} canEdit={mayEdit} /></div>
         </div>

@@ -53,7 +53,7 @@ export function personFeed(input: {
       key: `t${t.id}`, at: t.occurredAt.toISOString(), kind: kindOf(t.channel), direction: byHand ? null : t.direction === 'INBOUND' ? 'in' : 'out',
       label: byHand ? `${KIND_WORD[kindOf(t.channel)]} step` : null,
       title: byHand ? `${step.label} done` : note ? cleanTitle(note.title, prefix) : touchTitle(t.summary, prefix),
-      who: byHand ? step.fo.name : t.actorLabel ?? note?.createdByName ?? null,
+      who: byHand ? step.fo.name : t.actorLabel ?? note?.createdByName ?? null, ...(byHand ? { whoIsUser: true } : {}),
       source: noteId ? 'CRM note' : null, body: clean.body ?? step?.note ?? null, fields: [...clean.fields, ...(step ? stepFields(step) : [])],
     });
   }
@@ -69,7 +69,7 @@ export function personFeed(input: {
     const kind = kindOf(t.chosenAction ?? t.action);
     items.push({
       key: `k${t.id}`, at: (t.completedAt ?? t.updatedAt).toISOString(), kind, direction: null, label: `${KIND_WORD[kind]} step`,
-      title: `${t.label} ${t.state === 'DONE' ? 'done' : 'skipped'}`, who: t.fo.name, body: t.note, fields: stepFields(t),
+      title: `${t.label} ${t.state === 'DONE' ? 'done' : 'skipped'}`, who: t.fo.name, whoIsUser: true, body: t.note, fields: stepFields(t),
     });
   }
   for (const a of audit) {

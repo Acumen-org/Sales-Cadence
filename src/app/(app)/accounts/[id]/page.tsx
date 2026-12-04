@@ -14,7 +14,7 @@ import { accentFor } from '@/lib/accent';
 import { membershipFor, membershipLabel, primaryMembership } from '@/lib/campaign-membership';
 import { OrgTree, type TreePerson } from '@/components/accounts/org-tree';
 import { ActionIcon, IconExternal, IconLock, IconPlus } from '@/components/icons';
-import { Badge, CAMPAIGN_TONE, Card, Count, enrollmentTone, Empty, EmptyState, IdentityCell, KeyValue, RecordHeader, Surface, Tabs, TierBadge, enrollmentStatusLabel } from '@/components/ui';
+import { Badge, CAMPAIGN_TONE, Card, Count, enrollmentTone, Empty, EmptyState, IdentityCell, KeyValue, PersonName, RecordHeader, Surface, Tabs, TierBadge, enrollmentStatusLabel } from '@/components/ui';
 import { campaignStatusLabel } from '@/lib/campaign-status';
 import { optionLabels } from '@/lib/twenty/labels';
 import { blockAccountConfirm, unblockAccountConfirm } from '@/lib/confirms';
@@ -107,7 +107,7 @@ export default async function AccountPage({ params, searchParams }: { params: Pr
           sub={sub.length ? <span className="flex flex-wrap items-center gap-x-1.5">{sub.map((s, i) => <span key={i} className="inline-flex items-center gap-1.5">{i ? <span aria-hidden className="text-ink-400">·</span> : null}{s}</span>)}</span> : null}
           badges={<>
             {detail.mine ? <Badge tone="blue">Mine</Badge> : null}
-            {ownerName ? <Badge tone="gray">{`Owner ${ownerName}`}</Badge> : null}
+            {ownerName ? <Badge tone="gray">Owner <PersonName name={ownerName} size={18} /></Badge> : null}
           </>}
           actions={<>
             {company.domain ? <a href={websiteHref(company.domain)} target="_blank" rel="noreferrer" className="btn-secondary btn-sm"><IconExternal size={13} /> Website</a> : null}
@@ -173,7 +173,7 @@ export default async function AccountPage({ params, searchParams }: { params: Pr
                     { k: 'City', v: company.city },
                     { k: 'Employees', v: company.employees },
                     { k: 'AUM', v: company.aum ? company.aum.toNumber().toLocaleString('en-US', { maximumFractionDigits: 0 }) : null },
-                    { k: 'Owner', v: ownerName },
+                    { k: 'Owner', v: ownerName ? <PersonName name={ownerName} /> : null },
                     { k: 'Website', v: company.domain ? <a href={websiteHref(company.domain)} target="_blank" rel="noreferrer" className="text-brand-700 hover:underline">{company.domain.replace(/^https?:\/\/(www\.)?/, '')}</a> : null },
                     // The handle, not the whole URL, matching the person record.
                     { k: 'LinkedIn', v: company.linkedinUrl ? <a href={company.linkedinUrl} target="_blank" rel="noreferrer" title={company.linkedinUrl} className="text-brand-700 hover:underline">{company.linkedinUrl.replace(/^https?:\/\/(www\.)?linkedin\.com\//i, '')}</a> : null },
@@ -184,7 +184,7 @@ export default async function AccountPage({ params, searchParams }: { params: Pr
               <Card title="Open tasks" actions={dueSoon.length > 5 ? <Link href={`/accounts/${id}?tab=tasks`} className="btn-ghost btn-sm">All {dueSoon.length}</Link> : null}>
                 {dueSoon.length ? <ul className="divide-y divide-line">{dueSoon.slice(0, 5).map((t) => <li key={t.id} className="flex items-start gap-2.5 px-4 py-2.5 text-[13px]">
                   <ActionIcon action={t.action} size={14} className="mt-0.5 shrink-0 text-ink-500" />
-                  <span className="min-w-0 flex-1"><span className="block truncate font-medium text-ink-900">{t.label}</span><Link href={`/people/${t.personId}`} className="block truncate text-[12px] text-ink-600 hover:text-brand-700">{t.personName} · {t.foName}</Link></span>
+                  <span className="min-w-0 flex-1"><span className="block truncate font-medium text-ink-900">{t.label}</span><Link href={`/people/${t.personId}`} className="flex min-w-0 items-center gap-1 whitespace-nowrap text-[12px] text-ink-600 hover:text-brand-700"><span className="truncate">{t.personName} ·</span><PersonName name={t.foName} size={18} className="min-w-0" /></Link></span>
                   <span className={clsx('shrink-0 text-[12px]', t.due < today ? 'font-medium text-red-700' : 'text-ink-500')}>{t.due < today ? 'Overdue' : formatLocalDate(t.due)}</span>
                 </li>)}</ul> : <p className="p-4 text-[13px] text-ink-500">Nothing due in the next 30 days.</p>}
               </Card>
@@ -228,7 +228,7 @@ export default async function AccountPage({ params, searchParams }: { params: Pr
                         <td className="text-[12.5px]">{optionLabels(p.contactType, ' / ') || <Empty />}</td>
                         <td className="text-[12px]">{p.nextAction || p.nextActionDueDate ? <><div className="max-w-[10rem] truncate text-ink-700">{p.nextAction ?? '-'}</div>{p.nextActionDueDate ? <div className="text-ink-500">{formatLocalDate(p.nextActionDueDate)}</div> : null}</> : <Empty />}</td>
                         <td className="text-[12.5px]">{m && label ? <><div className="truncate font-medium text-ink-900"><Link href={`/campaigns/${m.campaignId}`} className="hover:text-brand-700">{m.campaignName}</Link></div><Badge tone={label.tone}>{label.label}</Badge></> : p.dnd || p.optedOut ? <Badge tone="red">Do not contact</Badge> : <Empty />}</td>
-                        <td className="text-[12.5px]">{m ? <><div className="truncate text-ink-900"><Link href={`/sequences/${m.sequenceId}`} className="hover:text-brand-700">{m.sequenceName}</Link></div><div className="text-[12px] text-ink-500">{m.step === null ? 'Not started' : `Step ${m.step + 1} of ${m.steps}`}{p.enrollment?.foName ? <> · <span className="whitespace-nowrap">{p.enrollment.foName}</span></> : null}</div></> : <Empty />}</td>
+                        <td className="text-[12.5px]">{m ? <><div className="truncate text-ink-900"><Link href={`/sequences/${m.sequenceId}`} className="hover:text-brand-700">{m.sequenceName}</Link></div><div className="text-[12px] text-ink-500">{m.step === null ? 'Not started' : `Step ${m.step + 1} of ${m.steps}`}{p.enrollment?.foName ? <> · <PersonName name={p.enrollment.foName} size={18} /></> : null}</div></> : <Empty />}</td>
                         <td className="whitespace-nowrap text-[12px] text-ink-500">{p.lastTouchAt ? <>{formatInstant(p.lastTouchAt, user.timezone)}<div className="text-ink-400">{p.touches} touch{p.touches === 1 ? '' : 'es'}</div></> : <Empty />}</td>
                       </tr>;
                     })}
@@ -298,7 +298,7 @@ export default async function AccountPage({ params, searchParams }: { params: Pr
                     <td><Link href={`/people/${t.personId}`} className="font-medium text-ink-900 hover:text-brand-700">{t.personName}</Link></td>
                     <td className="text-[12.5px]"><span className="inline-flex items-center gap-1.5"><ActionIcon action={t.action} size={13} className="text-ink-500" />{t.label}</span></td>
                     <td className={t.due < today ? 'font-medium text-red-600' : undefined}>{formatLocalDate(t.due)}</td>
-                    <td className="whitespace-nowrap text-[12.5px]">{t.foName}</td>
+                    <td className="whitespace-nowrap text-[12.5px]"><PersonName name={t.foName} size={18} /></td>
                   </tr>)}
                 </tbody>
               </table>

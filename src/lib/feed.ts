@@ -19,6 +19,8 @@ export type FeedItem = {
   href?: string | null;
   /** Who did it: a rep, Cadence, or the person themselves. */
   who?: string | null;
+  /** `who` is a Cadence user (a step's FO), so the feed puts their initials beside the name. */
+  whoIsUser?: boolean;
   /** On an account: whom it was about. */
   person?: { name: string; href: string } | null;
   /** Where it came from when that is not obvious ("CRM note"). */

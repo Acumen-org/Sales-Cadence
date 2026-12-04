@@ -5,7 +5,7 @@ import { consoleProfileLink } from '@/lib/linkedin/keys';
 import { followUpLabel } from '@/lib/linkedin/follow-ups';
 import type { AccountView, FollowUpRow } from '@/lib/linkedin/tasks-view';
 import { ActionIcon, IconExternal } from '@/components/icons';
-import { Avatar, Badge, Notice, RecordFields, Surface } from '@/components/ui';
+import { Avatar, Badge, Notice, PersonName, RecordFields, Surface } from '@/components/ui';
 import { LinkedInFollowUpControls } from './linkedin-follow-up-controls';
 
 /*
@@ -47,7 +47,7 @@ export function LinkedInFollowUpList({ items, selectedId, today, showFo, href }:
           <span className="min-w-0 flex-1">
             <span className="flex items-center gap-2"><span className="min-w-0 flex-1 truncate text-[13px] font-medium text-ink-900">{name}</span><span className={`shrink-0 text-[12px] ${f.state === 'OPEN' && f.dueDate && f.dueDate < today ? 'text-red-700' : 'text-ink-500'}`}>{f.state === 'OPEN' ? dueLabel(f.dueDate, today) : 'Done'}</span></span>
             <span className="mt-0.5 flex items-start gap-1.5 text-[12.5px] text-ink-700"><span className="mt-0.5 shrink-0 text-ink-500"><ActionIcon action={actionOf(f)} size={12} /></span><span className="line-clamp-2 break-words">{followUpLabel(f)}</span></span>
-            {showFo && f.fo ? <span className="mt-0.5 block truncate text-[11.5px] text-ink-500">FO {f.fo.name}</span> : null}
+            {showFo && f.fo ? <span className="mt-0.5 flex min-w-0 items-center gap-1 text-[11.5px] text-ink-500">FO <PersonName name={f.fo.name} size={18} className="min-w-0" /></span> : null}
           </span>
         </Link>
       </li>;
@@ -83,7 +83,7 @@ export function LinkedInFollowUpPanel({ item: f, account, today, timezone, nextU
         { label: 'Why', value: followUpWhy(f, timezone) },
         ...(email ? [{ label: 'Email', value: who?.email ?? null }] : [{ label: 'From the account of', value: account ? `${account.name}${account.atLimit ? ' (at its weekly request limit)' : account.nearLimit ? ' (near its weekly request limit)' : ''}` : f.accountId }]),
         { label: 'Due', value: f.dueDate ? formatLocalDate(f.dueDate, 'long') : 'When someone takes it' },
-        { label: 'Assigned to', value: f.fo?.name ?? 'Nobody yet' },
+        { label: 'Assigned to', value: f.fo ? <PersonName name={f.fo.name} /> : 'Nobody yet' },
       ]} />
       {open ? <p className="mt-3 text-[12px] text-ink-500">{closesWhen}</p> : null}
     </header>

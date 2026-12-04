@@ -6,7 +6,7 @@ import { formatInstant } from '@/lib/dates';
 import { canWorkTickets, listTickets, ticketOutcomeWords } from '@/lib/tickets';
 import { workspaceTimezone } from '@/lib/workspace';
 import { PageFrame } from '@/components/page-frame';
-import { Avatar, Badge, Empty, EmptyState, Surface, Tabs, ViewHeader } from '@/components/ui';
+import { Avatar, Badge, Empty, EmptyState, PersonName, Surface, Tabs, ViewHeader } from '@/components/ui';
 
 /**
  * Tickets (D4): every question raised for Biz Ops, of every kind, in one list: "Think this is wrong?"
@@ -52,7 +52,7 @@ export default async function TicketsPage({ searchParams }: { searchParams: Prom
                   </td>
                   <td data-label="Notes" className="break-words text-[12.5px] text-ink-700">{(tab === 'open' ? r.what : r.resolution) ?? <Empty />}</td>
                   <td data-label="When" className="text-[12.5px]">
-                    <span className="block text-ink-900">{tab === 'open' ? r.raisedBy ?? 'Someone' : r.resolvedBy ?? 'Biz Ops'}</span>
+                    <span className="block text-ink-900">{(tab === 'open' ? r.raisedBy : r.resolvedBy) ? <PersonName name={(tab === 'open' ? r.raisedBy : r.resolvedBy)!} size={18} /> : tab === 'open' ? 'Someone' : 'Biz Ops'}</span>
                     <span className="block text-[12px] text-ink-500">{formatInstant(tab === 'open' ? r.raisedAt : r.resolvedAt ?? r.raisedAt, tz)}</span>
                     {tab === 'open' ? <Link href={r.href} className="btn-secondary btn-sm mt-1.5">Look into it</Link> : null}
                   </td>

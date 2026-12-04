@@ -7,7 +7,7 @@ import { ENROLL_CONFLICT_LABELS } from '@/lib/campaign-status';
 import { createCampaignAction, planCampaignAction, previewCampaignAction, type CampaignPreview, type CapacitySummary } from '@/lib/actions/campaigns';
 import type { ActionResult } from '@/lib/actions/users';
 import { optionLabel } from '@/lib/twenty/labels';
-import { Badge, Card, Count, Field, Notice } from '@/components/ui';
+import { Badge, Card, Count, Field, Notice, PersonName } from '@/components/ui';
 
 type Props = {
   sequences: { id: string; name: string; durationDays: number }[];
@@ -204,7 +204,7 @@ export function CampaignForm({ sequences, pods, products, defaultStartDate, defa
                 <thead><tr><th>Person</th><th>Company</th><th>FO</th><th>Starts</th></tr></thead>
                 <tbody>
                   {preview.candidates.slice(0, 50).map((c) => (
-                    <tr key={c.personId}><td className="text-[13px] text-ink-900">{c.name}</td><td className="text-[12.5px] text-ink-700">{c.companyName}</td><td className="text-[12.5px] text-ink-700">{c.foName}</td><td className="text-[12.5px] tabular-nums text-ink-700">{c.startDate}</td></tr>
+                    <tr key={c.personId}><td className="text-[13px] text-ink-900">{c.name}</td><td className="text-[12.5px] text-ink-700">{c.companyName}</td><td className="text-[12.5px] text-ink-700"><PersonName name={c.foName} size={18} /></td><td className="text-[12.5px] tabular-nums text-ink-700">{c.startDate}</td></tr>
                   ))}
                 </tbody>
               </table>

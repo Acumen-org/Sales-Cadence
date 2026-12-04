@@ -12,7 +12,7 @@ import { claimContactsAction, clearPossibleBounceAction, confirmPossibleBounceAc
 import { ActionButton } from '@/components/action-form';
 import { Flash } from '@/components/flash';
 import { ActionIcon, IconExternal } from '@/components/icons';
-import { Badge, Card, EventDetail, KeyValue, Notice, RecordHeader, Surface, Tabs, enrollmentStatusLabel, enrollmentTone } from '@/components/ui';
+import { Badge, Card, EventDetail, KeyValue, Notice, PersonName, RecordHeader, Surface, Tabs, enrollmentStatusLabel, enrollmentTone } from '@/components/ui';
 import { SubjectBadges } from '@/components/subject-badges';
 import { CallButton } from '@/components/calls/call-button';
 import { LogCallButton } from '@/components/calls/log-call';
@@ -233,14 +233,14 @@ function Overview({ m, timezone, linkedin }: { m: ContactPage; timezone: string;
     ...optional('Tags', ct.tags.length ? <Chips values={ct.tags} /> : null),
     ...optional('Product interest', m.details.products),
   ];
-  const owner = ct.owner ? <span className={ct.owner.active ? undefined : 'text-ink-500'}>{ct.owner.name}{ct.owner.active ? '' : ' (has left)'}</span> : null;
+  const owner = ct.owner ? <PersonName name={ct.owner.name} className={ct.owner.active ? undefined : 'text-ink-500'}>{ct.owner.name}{ct.owner.active ? '' : ' (has left)'}</PersonName> : null;
   const added = src.kind === 'BELLWETHER' ? <>From Bellwether{src.by ? <>, sent by <span title={src.byEmail ?? undefined}>{src.by}</span></> : null} on {src.on}</> : src.kind === 'MANUAL' ? <>Added in Cadence{src.by ? ` by ${src.by}` : ''} on {src.on}</> : <>Added from a call{src.by ? ` by ${src.by}` : ''} on {src.on}</>;
   return <div className="grid items-start gap-3 xl:grid-cols-[minmax(0,1fr)_380px]">
     <div className="min-w-0 space-y-3">
       {m.live ? <Card title="Next step" actions={m.nextStep.blocked || !m.sales ? null : <ColdNextStepButton id={m.id} today={m.today} workingDays={m.settings.rules.workingDays} label={n ? 'Change' : 'Set next step'} className="btn-ghost btn-sm" initial={n ? { label: n.label, action: n.action, dueDate: n.dueDate < m.today ? m.today : n.dueDate, repeat: 'NONE', foUserId: '' } : { label: '', action: 'CALL', dueDate: m.today, repeat: 'NONE', foUserId: '' }} existing={n ? { label: n.label, dueDate: n.dueDate } : null} />}>
         <div className="space-y-3 p-4 text-[13px]">
           {n ? <div>
-            <div className={n.dueDate < m.today ? 'font-medium text-red-700' : 'font-medium text-ink-900'}>{how} · {shortDay(n.dueDate)}{n.meetingAt ? ` at ${new Intl.DateTimeFormat('en-GB', { timeZone: timezone, hour: '2-digit', minute: '2-digit' }).format(n.meetingAt)}` : ''}{n.dueDate < m.today ? ' (overdue)' : ''} · {n.fo.name}</div>
+            <div className={n.dueDate < m.today ? 'font-medium text-red-700' : 'font-medium text-ink-900'}>{how} · {shortDay(n.dueDate)}{n.meetingAt ? ` at ${new Intl.DateTimeFormat('en-GB', { timeZone: timezone, hour: '2-digit', minute: '2-digit' }).format(n.meetingAt)}` : ''}{n.dueDate < m.today ? ' (overdue)' : ''} · <PersonName name={n.fo.name} size={18} /></div>
             {n.label && n.label !== how ? <div className="mt-0.5 text-ink-600">{n.label}</div> : null}
           </div> : <p className="text-ink-600">{m.cue.state === 'closed' ? `${m.cue.badge.label}. A new next step reopens ${m.firstName}.` : campaignNext ? 'No next step of its own: the campaign holds the next touch.' : 'None set yet.'}</p>}
           {campaignNext ? <div className="text-ink-700">Campaign: {campaignNext.label} · {shortDay(campaignNext.due)}{campaignNext.overdue ? ' (overdue)' : ''}</div> : null}
@@ -355,7 +355,7 @@ function Emails({ m, timezone }: { m: ContactPage; timezone: string }) {
         {m.emailSteps.map((e) => <li key={e.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 text-[13px]">
           <Badge tone="gray">Marked done</Badge>
           <span className="min-w-0 flex-1 truncate text-ink-800">{e.label} · {e.where}</span>
-          <span className="text-ink-500">{e.by} · {formatInstant(e.at, timezone)}</span>
+          <span className="inline-flex items-center gap-1 text-ink-500"><PersonName name={e.by} size={18} /> · {formatInstant(e.at, timezone)}</span>
         </li>)}
       </ol> : <div className="p-4 text-[13px] text-ink-500">No emails yet.</div>}
     </Card>

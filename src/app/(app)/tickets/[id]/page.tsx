@@ -10,7 +10,7 @@ import { coldRef, personRef, subjectHref } from '@/lib/subject';
 import { canWorkTickets, formOptOut, ticketOutcomeWords } from '@/lib/tickets';
 import { workspaceTimezone } from '@/lib/workspace';
 import { PageFrame } from '@/components/page-frame';
-import { Badge, Card, Empty, KeyValue, RecordHeader } from '@/components/ui';
+import { Badge, Card, Empty, KeyValue, PersonName, RecordHeader } from '@/components/ui';
 import { CloseTicketForm } from '@/components/tickets/close-ticket-form';
 
 /**
@@ -62,14 +62,14 @@ export default async function TicketPage({ params }: { params: Promise<{ id: str
         <aside className="space-y-3">
           <Card title="Raised">
             <div className="p-4"><KeyValue items={[
-              { k: 'By', v: `${ticket.raisedBy?.name ?? 'Someone'}, ${formatInstant(ticket.createdAt, tz)}` },
+              { k: 'By', v: ticket.raisedBy?.name ? <PersonName name={ticket.raisedBy.name}>{`${ticket.raisedBy.name}, ${formatInstant(ticket.createdAt, tz)}`}</PersonName> : `Someone, ${formatInstant(ticket.createdAt, tz)}` },
               { k: 'What they know', v: ticket.note ?? <Empty /> },
             ]} /></div>
           </Card>
           {ticket.open ? (worker ? <Card title="Close the ticket"><CloseTicketForm ticketId={ticket.id} name={name} mayLift={Boolean(opt)} /></Card> : <Card title="Open"><p className="p-4 text-[13px] text-ink-600">Biz Ops will look into it and answer here.</p></Card>) : (
             <Card title="Closed">
               <div className="p-4"><KeyValue items={[
-                { k: 'By', v: `${ticket.resolvedBy?.name ?? 'Biz Ops'}${ticket.resolvedAt ? `, ${formatInstant(ticket.resolvedAt, tz)}` : ''}` },
+                { k: 'By', v: ticket.resolvedBy?.name ? <PersonName name={ticket.resolvedBy.name}>{`${ticket.resolvedBy.name}${ticket.resolvedAt ? `, ${formatInstant(ticket.resolvedAt, tz)}` : ''}`}</PersonName> : `Biz Ops${ticket.resolvedAt ? `, ${formatInstant(ticket.resolvedAt, tz)}` : ''}` },
                 { k: 'Result', v: ticketOutcomeWords(ticket.outcome) ?? <Empty /> },
                 { k: 'What they found', v: ticket.resolution ?? <Empty /> },
               ]} /></div>
