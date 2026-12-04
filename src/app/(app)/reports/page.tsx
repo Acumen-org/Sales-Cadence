@@ -7,11 +7,11 @@ import { prisma } from '@/lib/db';
 import { notePageTime } from '@/lib/page-times';
 import { REPORT_DOCUMENT_STYLES, REPORT_VIEW_STYLES } from '@/lib/report-export-styles';
 import { REPORT_PERIODS, REPORT_TABS, reportsHref, TABS_WITH_AUDIENCE, type ReportParams } from '@/lib/report-keys';
-import { loadAudienceReport, loadCalls, loadCampaigns, loadOverview, loadReportFrame, loadTeam, loadTierChanges, loadTiers, type ReportSearch } from '@/lib/reports-bundle';
+import { loadAudienceReport, loadCalls, loadCampaigns, loadOverview, loadProducts, loadReportFrame, loadTeam, loadTierChanges, loadTiers, type ReportSearch } from '@/lib/reports-bundle';
 import { Notice } from '@/components/ui';
 import { ReportBody, ReportLink, ReportNavigation, ReportTabs } from '@/components/reports/report-navigation';
-import { ReportFilters } from '@/components/reports/report-filters';
-import { CallsView, CampaignsView, ColdView, LinkedInView, OverviewView, TeamView, TierActivityView, TierChangesView, Tip, type ReportNav } from '@/components/reports/report-views';
+import { ReportFilters, TierMoveFilter } from '@/components/reports/report-filters';
+import { CallsView, CampaignsView, ColdView, LinkedInView, OverviewView, ProductsView, TeamView, TierActivityView, TierChangesView, Tip, type ReportNav } from '@/components/reports/report-views';
 import { AssignCallRep, AttachCallContact, NewColdContactFromCall } from '@/components/calls/unmatched-controls';
 
 /**
@@ -41,9 +41,10 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
   let body;
   if (tab === 'overview') body = <OverviewView data={await loadOverview(user, frame)} params={params} podName={podName} nav={nav} fos={frame.fos} />;
   else if (tab === 'tiers') body = <TierActivityView data={await loadTiers(frame, params.tier, params.more)} params={params} podName={podName} foName={foName} periodWords={periodWords} nav={nav} />;
-  else if (tab === 'tier-changes') body = <TierChangesView data={await loadTierChanges(frame)} params={params} podName={podName} nav={nav} />;
+  else if (tab === 'tier-changes') body = <TierChangesView data={await loadTierChanges(frame)} params={params} podName={podName} nav={nav} moveFilter={<TierMoveFilter params={params} />} />;
   else if (tab === 'team') body = <TeamView data={await loadTeam(user, frame)} params={params} podName={podName} nav={nav} fos={frame.fos} />;
   else if (tab === 'campaigns') body = <CampaignsView data={await loadCampaigns(user, frame)} params={params} nav={nav} />;
+  else if (tab === 'products') body = <ProductsView data={await loadProducts(user, frame)} />;
   else if (tab === 'linkedin') body = <LinkedInView reports={await loadAudienceReport(user, frame, 'all')} />;
   else if (tab === 'cold') body = <ColdView reports={await loadAudienceReport(user, frame, 'cold')} />;
   else {

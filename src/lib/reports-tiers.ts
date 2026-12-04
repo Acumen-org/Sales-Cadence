@@ -1,7 +1,7 @@
 import { prisma } from './db';
 import { directoryRules, externalWhereFrom } from './internal-organizations';
 import { dialRows, heldRows, replyRows, sentRows } from './outreach/metrics';
-import type { Channel } from './report-keys';
+import { productRank, type Channel } from './report-keys';
 
 /**
  * Reports' two tier tabs (owner, 4 Dec 2026): are the best contacts being worked, and who moved
@@ -184,6 +184,38 @@ export async function tierActivity(opts: { scope: Scope; tier: Tier; current: Wi
     .map((c) => ({ id: c.id, name: c.name, company: c.company, podName: c.podName, foName: c.foName, lastContactedAt: last.get(c.id) ?? null }))
     .sort((a, b) => (a.lastContactedAt?.getTime() ?? 0) - (b.lastContactedAt?.getTime() ?? 0) || a.name.localeCompare(b.name));
   return { tier: opts.tier, byTier, groups, groupKind, notContacted: notContacted.slice(0, opts.listLimit), notContactedTotal: notContacted.length };
+}
+
+export type ProductInterestRow = { product: string; interested: number; tier1: number; contacted: number; contactedBefore: number };
+
+/**
+ * Reports > Products (owner, 4 Dec 2026): of the CRM contacts whose product interest names each
+ * product (today's interest, the pod and FO that own them), how many there are, how many are Tier 1,
+ * and how many were contacted in the period and in the one before, as Tier activity counts contact.
+ */
+export async function productInterest(opts: { scope: Scope; current: Window; previous: Window; now?: Date }): Promise<ProductInterestRow[]> {
+  const [o, rules] = await Promise.all([owners(), directoryRules()]);
+  const [rows, evidence] = await Promise.all([
+    prisma.personCache.findMany({
+      where: { AND: [{ deletedAt: null, productInterest: { isEmpty: false } }, externalWhereFrom(rules)] },
+      select: { id: true, productInterest: true, tier: true, podOwner: true, ownerMemberId: true },
+    }),
+    contactEvidence(opts.current, opts.previous, opts.now ?? new Date()),
+  ]);
+  const by = new Map<string, ProductInterestRow>();
+  for (const p of rows) {
+    if (opts.scope.podId && o.podOf(p.podOwner)?.id !== opts.scope.podId) continue;
+    if (opts.scope.foUserId && o.foOf(p.ownerMemberId)?.id !== opts.scope.foUserId) continue;
+    for (const product of new Set(p.productInterest)) {
+      const r = by.get(product) ?? { product, interested: 0, tier1: 0, contacted: 0, contactedBefore: 0 };
+      r.interested += 1;
+      if (p.tier === 'LEVEL_1') r.tier1 += 1;
+      if (evidence.contacted.has(p.id)) r.contacted += 1;
+      if (evidence.contactedBefore.has(p.id)) r.contactedBefore += 1;
+      by.set(product, r);
+    }
+  }
+  return [...by.values()].sort((a, b) => productRank(a.product) - productRank(b.product) || a.product.localeCompare(b.product));
 }
 
 /** Since when tier changes are on record (migration 20261204120000_tier_history). */

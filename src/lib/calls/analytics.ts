@@ -62,6 +62,24 @@ async function firstPodReps(podId: string): Promise<string[]> {
   return [...first].filter(([, p]) => p === podId).map(([u]) => u);
 }
 
+/**
+ * Reports > Products (owner, 4 Dec 2026): the period's calls whose form named each product as
+ * discussed, for the same pod, FO and outreach as the Calls tab.
+ */
+export async function productsDiscussed(f: CallFilters & { audience?: AudienceScope }): Promise<Map<string, number>> {
+  const forms = await prisma.callForm.findMany({
+    where: {
+      productsDiscussed: { isEmpty: false },
+      ...(f.audience === 'crm' ? { audience: 'CRM' } : f.audience === 'cold' ? { audience: 'SANDBOX' } : {}),
+      call: { AND: [await callScope(f), { startedAt: { gte: f.from, lt: f.to } }] },
+    },
+    select: { productsDiscussed: true },
+  });
+  const out = new Map<string, number>();
+  for (const form of forms) for (const p of new Set(form.productsDiscussed)) out.set(p, (out.get(p) ?? 0) + 1);
+  return out;
+}
+
 /** The calls of the filters: the rep who made them, the pod at the time (B040), a campaign, a direction, a source. */
 async function callScope(f: CallFilters): Promise<Prisma.CallLogWhereInput> {
   const pod: Prisma.CallLogWhereInput = f.podId ? { OR: [{ podId: f.podId }, { podId: null, userId: { in: await firstPodReps(f.podId) } }] } : {};

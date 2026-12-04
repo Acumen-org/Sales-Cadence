@@ -6,9 +6,9 @@ import { listCampaigns } from './campaigns-query';
 import { filterOptions } from './tasks-query';
 import { buildReports, comparisonRange, parseReportAudience, REPORT_AUDIENCES, reportingRange, reportingTimezone, type Reports } from './reports-query';
 import { DEFAULT_REPORT_DAYS, parseReportTab, REPORT_PERIODS, TABS_WITH_AUDIENCE, type ReportParams, type ReportTab } from './report-keys';
-import { parseTier, tierActivity, tierChanges, tierNumber, type TierActivity, type TierChanges } from './reports-tiers';
+import { parseTier, productInterest, tierActivity, tierChanges, tierNumber, type ProductInterestRow, type TierActivity, type TierChanges } from './reports-tiers';
 import { overdueByPerson, type PersonOverdue } from './overdue-by-person';
-import { callReport, type CallReport } from './calls/analytics';
+import { callReport, productsDiscussed, type CallReport } from './calls/analytics';
 import type { AudienceScope } from './subject';
 import { isJuniorFo, visiblePodIds } from './auth/rbac';
 import type { Tier } from './reports-tiers';
@@ -63,7 +63,7 @@ export async function loadReportFrame(user: SessionUser, sp: ReportSearch): Prom
   const params: ReportParams = {
     tab, from: range.from, to: range.to, custom: !preset, pod: podId ?? '', fo: foUserId ?? '', audience: parseReportAudience(sp.audience),
     tier: /^[1-4]$/.test(sp.tier ?? '') ? sp.tier! : '1', kind: sp.kind === 'up' || sp.kind === 'down' ? sp.kind : 'all',
-    move: /^[1-4]-[1-4]$/.test(sp.move ?? '') ? sp.move! : '', more: sp.more === '1', rank: sp.rank === 'booked' || sp.rank === 'sent' ? sp.rank : 'rate',
+    move: /^[1-4]?-[1-4]?$/.test(sp.move ?? '') && sp.move !== '-' ? sp.move! : '', more: sp.more === '1', rank: sp.rank === 'booked' || sp.rank === 'sent' ? sp.rank : 'rate',
   };
   const scope = [TABS_WITH_AUDIENCE.includes(tab) ? REPORT_AUDIENCES.find((a) => a.key === audience)!.label : null, podId ? options.pods.find((p) => p.id === podId)?.name : 'All pods', foUserId ? options.fos.find((f) => f.id === foUserId)?.name : null].filter(Boolean).join(' · ');
   return { today, tab, range, previousRange, preset, podId, foUserId, audience, pods: options.pods, fos: options.fos, params, scope };
@@ -211,6 +211,20 @@ export const loadTeam = async (user: SessionUser, f: ReportFrame): Promise<TeamD
 export const loadCampaigns = async (user: SessionUser, f: ReportFrame): Promise<CampaignsData> => {
   const [reports, running] = await Promise.all([reportFor(user, f, f.range), kept(['running', ...readerKey(user), ...frameKey(f)], () => runningCampaigns(user, f))]);
   return { reports, running };
+};
+
+export type ProductsData = { reports: Reports; previous: Reports; interest: ProductInterestRow[]; discussed: Map<string, number> };
+
+/** Products (owner, 4 Dec 2026): the period's report per product, the interest in each, and the calls that discussed it. */
+export const loadProducts = async (user: SessionUser, f: ReportFrame): Promise<ProductsData> => {
+  const scope = { podId: f.podId, foUserId: f.foUserId };
+  const [reports, previous, interest, discussed] = await Promise.all([
+    reportFor(user, f, f.range),
+    reportFor(user, f, f.previousRange),
+    kept(['product-interest', ...tierKey(f)], () => productInterest({ scope, current: windowOf(f.range), previous: windowOf(f.previousRange) })),
+    kept(['products-discussed', ...frameKey(f)], () => productsDiscussed({ ...windowOf(f.range), ...scope, audience: f.audience })),
+  ]);
+  return { reports, previous, interest, discussed };
 };
 
 export const loadCalls = (f: ReportFrame, opts: { page?: number; unmatchedPage?: number; allRows?: boolean } = {}): Promise<CallReport> =>
