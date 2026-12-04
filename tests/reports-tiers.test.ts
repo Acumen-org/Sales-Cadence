@@ -202,7 +202,7 @@ describe('Reports: Products and every campaign', () => {
     await prisma.personCache.updateMany({ data: { productInterest: [] } });
     const [p1, p2, p3] = await prisma.personCache.findMany({ where: { podOwner: 'ALISA', deletedAt: null }, orderBy: { id: 'asc' }, take: 3 });
     await prisma.personCache.update({ where: { id: p1.id }, data: { productInterest: ['PHH', 'GLYNAC'], tier: 'LEVEL_1' } });
-    await prisma.personCache.update({ where: { id: p2.id }, data: { productInterest: ['PHH'], tier: 'LEVEL_3' } });
+    await prisma.personCache.update({ where: { id: p2.id }, data: { productInterest: ['PHH', 'TOLLBOOTH'], tier: 'LEVEL_3' } });
     await prisma.personCache.update({ where: { id: p3.id }, data: { productInterest: ['PHH'], deletedAt: new Date() } });
     await prisma.touch.create({ data: { personId: p1.id, channel: 'EMAIL', direction: 'OUTBOUND', occurredAt: new Date('2026-11-12T15:00:00Z'), summary: 'Email', externalId: 'touch:p1' } });
     const all = await productInterest({ scope: { podId: null, foUserId: null }, current: win(CURRENT), previous: win(BEFORE), now: NOW });
@@ -220,9 +220,16 @@ describe('Reports: Products and every campaign', () => {
 
     const admin = await prisma.user.findUniqueOrThrow({ where: { id: b.users.ria.id } });
     const user = { id: admin.id, email: admin.email, name: admin.name, role: admin.role, timezone: admin.timezone, twentyMemberId: admin.twentyMemberId, dailyCap: admin.dailyCap, podIds: [], pods: [] };
+    // A meeting booked on a call that discussed Glynac counts for Glynac, though the call was in no campaign.
+    const booking = await prisma.callLog.create({ data: { source: 'MANUAL', direction: 'OUTBOUND', status: 'COMPLETED', userId: b.users.alisa.id, personId: p2.id, startedAt: new Date('2026-11-13T16:00:00Z'), formDoneAt: new Date('2026-11-13T16:10:00Z') } });
+    await prisma.callForm.create({ data: { callId: booking.id, userId: b.users.alisa.id, outcome: 'meeting_booked', nextStep: 'none', productsDiscussed: ['GLYNAC'], audience: 'CRM', submittedAt: new Date('2026-11-13T16:10:00Z') } });
     const reports = await buildReports(user, TODAY, { range: CURRENT });
+    expect(reports.byProduct.find((r) => r.key === 'GLYNAC')?.booked).toBe(1);
     const html = renderToStaticMarkup(createElement(ProductsView, { data: { reports, previous: reports, interest: all, discussed } }));
-    // The three products the team sells always have a card; one named only by interest or a call has one too.
+    // Tollbooth is known only from a contact's interest: a row in the table, not a card.
+    expect(html).not.toContain('rx-prod-name">Tollbooth');
+    expect(html).toContain('<td class="rx-name">Tollbooth</td>');
+    // The three products the team sells always have a card.
     for (const name of ['PHH', 'Acubooth', 'Glynac']) expect(html).toContain(`>${name}<`);
     expect(html).toContain('Interested contacts');
     expect(html).not.toContain('No product');

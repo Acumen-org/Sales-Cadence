@@ -55,7 +55,8 @@ export type SentRow = Row & { kind: 'step' | 'next_step' | 'call'; channel: Chan
 export type DialRow = Row & { connected: boolean };
 /** `channel`: what came back on (EMAIL, CALL, LINKEDIN), so Reports can show LinkedIn's part of Replies. */
 export type ReplyRow = Row & { channel: string };
-export type BookedRow = Row;
+/** A meeting booked on a call, with the products that call's form says were discussed (Reports > Products). */
+export type BookedRow = Row & { products: string[] };
 export type HeldRow = Row & { products: string[] };
 
 type RowOptions = { /** Fill each row's pod (one more read); the per-rep figures do not need it. */ pods?: boolean };
@@ -241,8 +242,8 @@ export async function repliesByRep(userIds: string[], audience: AudienceScope, p
 
 /** Post-call forms that booked a meeting, credited to the rep who filed them and the call's pod. */
 export async function bookedRows(audience: AudienceScope, period: Period, opts: RowOptions = {}): Promise<BookedRow[]> {
-  const forms = await prisma.callForm.findMany({ where: { ...countWhere(audience), outcome: 'meeting_booked', submittedAt: between(period) }, select: { userId: true, audience: true, submittedAt: true, call: { select: { podId: true, campaignId: true, personId: true, sandboxContactId: true } } } });
-  return fillPods(forms.map((f) => ({ at: f.submittedAt, rep: f.userId, pod: f.call.podId, campaignId: f.call.campaignId, personId: f.call.personId, sandboxContactId: f.call.sandboxContactId, audience: f.audience })), opts);
+  const forms = await prisma.callForm.findMany({ where: { ...countWhere(audience), outcome: 'meeting_booked', submittedAt: between(period) }, select: { userId: true, audience: true, submittedAt: true, productsDiscussed: true, call: { select: { podId: true, campaignId: true, personId: true, sandboxContactId: true } } } });
+  return fillPods(forms.map((f) => ({ at: f.submittedAt, rep: f.userId, pod: f.call.podId, campaignId: f.call.campaignId, personId: f.call.personId, sandboxContactId: f.call.sandboxContactId, audience: f.audience, products: f.productsDiscussed })), opts);
 }
 
 export async function meetingsBooked(scope: MetricScope, audience: AudienceScope, period: Period): Promise<number> {

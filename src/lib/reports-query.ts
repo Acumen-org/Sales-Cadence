@@ -296,7 +296,10 @@ export async function buildReports(user: SessionUser, today: LocalDate, filters?
     byFo.booked(f.rep ?? 'none');
     byPod.booked(f.pod ?? 'none');
     byCampaign.booked(f.campaignId ?? 'none');
-    for (const p of productsOf(f.campaignId)) byProduct.booked(p);
+    // A booking counts for the products discussed on the call that booked it, else its campaign's (owner,
+    // 4 Dec 2026: most bookings are on calls outside any campaign, and were all "No product").
+    const discussed = f.products.filter((p) => p !== NO_PRODUCT);
+    for (const p of discussed.length ? [...new Set(discussed)] : productsOf(f.campaignId)) byProduct.booked(p);
   }
 
   // Each channel: what was done and how we know, what was skipped, and what is still open.

@@ -487,10 +487,14 @@ export function ProductsView({ data }: { data: ProductsData }) {
   const before = new Map(data.previous.byProduct.map((r) => [r.key, r]));
   const interest = new Map(data.interest.map((r) => [r.product, r]));
   const zero = { sent: 0, replies: 0, booked: 0, meetings: 0, replyRate: 0 };
+  // A card for each product the team sells, and for another only when it has results in the period;
+  // one known only from contacts' interest is in the table below (seen on production, 4 Dec 2026).
+  const results = (p: string) => { const r = now.get(p); return Boolean(r && (r.sent || r.replies || r.booked || r.meetings)); };
+  const carded = products.filter((p) => (PRODUCTS as readonly string[]).includes(p) || results(p));
   return (
     <div className="rx">
-      <div className={`rx-stats ${products.length >= 4 ? 'rx-4' : 'rx-3'}`}>
-        {products.map((p, i) => {
+      <div className={`rx-stats ${carded.length >= 5 ? 'rx-5' : carded.length === 4 ? 'rx-4' : 'rx-3'}`}>
+        {carded.map((p, i) => {
           const r = now.get(p) ?? zero;
           const b = before.get(p);
           return (
