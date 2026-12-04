@@ -76,7 +76,7 @@ function PersonPicker({ chosen, onChoose }: { chosen: TaskPersonOption | null; o
               <button type="button" tabIndex={-1} disabled={p.dnd} onClick={() => onChoose(p)} className={`flex w-full items-center gap-3 px-3 py-2 text-left transition hover:bg-brand-50/60 disabled:cursor-not-allowed disabled:opacity-50 ${pickable[active]?.id === p.id ? 'bg-brand-50/70' : ''}`}>
                 <Avatar name={p.name} shape="circle" size={26} />
                 <span className="min-w-0 flex-1"><span className="block truncate text-[13px] text-ink-900">{p.name}</span>{p.sub ? <span className="block truncate text-[12px] text-ink-500">{p.sub}</span> : null}</span>
-                {p.dnd ? <span className="shrink-0 text-[11.5px] text-red-700">Do not contact</span> : p.openTask ? <span className="shrink-0 text-[11.5px] text-ink-500">Has a task</span> : null}
+                {p.dnd ? <span className="shrink-0 text-[13px] font-semibold text-red-700">Do not contact</span> : p.openTask ? <span className="shrink-0 text-[13px] font-semibold text-ink-700">Has a task</span> : null}
               </button>
             </li>
           ))}

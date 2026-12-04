@@ -19,7 +19,7 @@ import { PodList } from '@/components/meetings/pod-list';
  */
 export function ScoreboardPanel({ s, now }: { s: Scoreboard; now: number }) {
   return (
-    <div className="space-y-3" aria-label="Meetings scoreboard" role="region">
+    <div className="scoreboard space-y-3" aria-label="Meetings scoreboard" role="region">
       {s.champions ? <Champions c={s.champions} month={s.month.label} /> : null}
       <div className="surface grid lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)_minmax(0,1fr)] lg:py-4">
         {s.me ? <YourMonth s={s} me={s.me} /> : <TeamMonth s={s} />}

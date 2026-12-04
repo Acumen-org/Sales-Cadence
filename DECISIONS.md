@@ -1698,3 +1698,12 @@ The owner: "Every single button and thing in reports section is slow or does not
 - **Quick clicks are all kept**: a click made while another is still being read builds on it (`mergePending`), so a period and then an outreach gives both.
 - **A tab's figures are kept on the server** (`kept` in `src/lib/reports-bundle.ts`) until anything Reports counts changes, a minute at most, as Accounts does: going back to a tab or period already seen answers at once. Tier figures are shared by every reader; the rest are kept per reader.
 - Each tab notes its server time (`reports:<tab>`) for `/api/health/timings`.
+
+## A status is a word you can see; the scoreboard's shapes are put back (owner, 4 December 2026, second note)
+
+The owner, after the first pass: "The meeting scoreboard looks the same to me. 'Tick people to add them to a campaign or give them a next step' this is awkwardly put. 'First meeting' is visible now but you missed the point that similar things are still not visible. Second meeting is not visible still."
+
+- **Every status word is body size, semibold and dark** (`.badge`: 13 px, 600; the quiet tone is ink-700, the rest ink-900, good news green, what stops work red). Making one status green missed the point: a status at 12 px medium has the weight of the captions around it, whatever its colour. A meeting's number has a column of its own on the Meetings list ("First meeting", "2nd meeting", "Once approved", "Not counted", "No prospect"), not a line under the date.
+- **The scoreboard has the outline, corners and flat shadow it had before the redesign**, scoped to it (`.scoreboard` in globals.css). Three builds photographed side by side (2 December, before the redesign, today), each with a full month and an empty one, show the three are alike and that what differs is the month: a December with no meetings has no podium, no gold and no green bars in any of them. The pictures are on the proposal page.
+- **No sentence over the list.** People shows "0 selected" and its real buttons (Add to campaign, Create task) greyed until someone is ticked; Tasks shows its action menu and Apply the same way. The brief asked for "small design choices and elements, not through text".
+- **No yellow avatar.** The seventh avatar tone was pale amber; it is indigo.

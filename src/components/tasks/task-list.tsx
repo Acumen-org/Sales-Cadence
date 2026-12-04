@@ -129,16 +129,16 @@ export function TaskList({ rows, selectedId, today, showFo, hrefTemplate, dispos
             <input type="checkbox" checked={allSelected} onChange={toggleAll} disabled={!pendingRows.length} />
             {selected.size ? `${selected.size} selected` : pendingRows.length > 200 ? 'Select first 200' : 'Select all'}
           </label>
-          {!selected.size && pendingRows.length ? <span className="ml-auto text-ink-400">Tick rows to do several at once</span> : null}
-          {selected.size ? (
+          {/* The controls are always there, greyed until a row is ticked: they say what a tick is for. */}
+          {selected.size || pendingRows.length ? (
             <>
-              <select value={op} onChange={(e) => setOp(e.target.value as typeof op)} className="!w-auto !py-1 !text-[12px]">
+              <select value={op} onChange={(e) => setOp(e.target.value as typeof op)} disabled={!selected.size} aria-label="What to do with the ticked tasks" title={selected.size ? undefined : 'Tick tasks first'} className="!w-auto !py-1 !text-[12px]">
                 <option value="complete">Mark done</option>
                 <option value="skip">Skip</option>
                 <option value="snooze">Snooze</option>
                 {canReassign && fos.length > 1 ? <option value="reassign">Reassign</option> : null}
               </select>
-              {op === 'complete' && selectedHasCalls ? (
+              {selected.size && op === 'complete' && selectedHasCalls ? (
                 <select value={disposition} onChange={(e) => setDisposition(e.target.value)} className="!w-auto !py-1 !text-[12px]" title="Call outcome for the selected calls">
                   {dispositions.map((d) => (
                     <option key={d.key} value={d.key}>
@@ -147,7 +147,7 @@ export function TaskList({ rows, selectedId, today, showFo, hrefTemplate, dispos
                   ))}
                 </select>
               ) : null}
-              {op === 'skip' ? (
+              {selected.size && op === 'skip' ? (
                 <select value={reasonKey} onChange={(e) => setReasonKey(e.target.value)} className="!w-auto !py-1 !text-[12px]">
                   {skipReasons.map((r) => (
                     <option key={r.key} value={r.key}>
@@ -157,8 +157,8 @@ export function TaskList({ rows, selectedId, today, showFo, hrefTemplate, dispos
                   ))}
                 </select>
               ) : null}
-              {op === 'snooze' && canPickSnoozeDate ? <input type="date" value={toDate} min={nextWorkingDay} onChange={(e) => setToDate(e.target.value)} className="!w-auto !py-1 !text-[12px]" /> : null}
-              {op === 'reassign' ? (
+              {selected.size && op === 'snooze' && canPickSnoozeDate ? <input type="date" value={toDate} min={nextWorkingDay} onChange={(e) => setToDate(e.target.value)} className="!w-auto !py-1 !text-[12px]" /> : null}
+              {selected.size && op === 'reassign' ? (
                 <select value={foUserId} onChange={(e) => setFoUserId(e.target.value)} className="!w-auto !py-1 !text-[12px]">
                   {fos.map((f) => (
                     <option key={f.id} value={f.id}>
@@ -167,7 +167,7 @@ export function TaskList({ rows, selectedId, today, showFo, hrefTemplate, dispos
                   ))}
                 </select>
               ) : null}
-              <button type="button" className="btn-primary btn-sm" disabled={pending} onClick={() => { void runBulk(); }}>
+              <button type="button" className="btn-primary btn-sm" disabled={pending || !selected.size} title={selected.size ? undefined : 'Tick tasks first'} onClick={() => { void runBulk(); }}>
                 Apply
               </button>
             </>
