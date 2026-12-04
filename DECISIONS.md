@@ -1661,3 +1661,9 @@ Accounts took 1.3 to 3.8 s to open on production. `/api/health/timings?accounts=
 - **Those counts are the same whoever reads them**, so `accountAggregates` works them out for every account at once (no list of thousands of ids sent with each query) and keeps them on the server until something they count changes: the newest touch, enrollment, meeting, campaign or person copy (count and newest stamp, read in one query of a few milliseconds, as `companyKinds` already does for the company rules), or the directory's rules. Never longer than a minute, for a write that stamps nothing, such as a call's outcome written onto its touch. Unit tests read them fresh; `tests/accounts-shared-counts.test.ts` turns the sharing on and checks that an enrollment, a touch, a person and a meeting each show at once.
 - "Mine" is read for all of the reader's accounts, not filtered by the list's ids.
 - **People** spends about 1.5 s on production before it reads its list. The page now notes each step of that (`defaults`, `tags`, `scope`, `campaign choices`) in the recent page times, so the next change is made on numbers.
+
+## Green marks an outcome; search offers only what the reader may start (4 December 2026)
+
+- **Green is for what went well.** On People "Active" was the green word and "Meeting booked" and "Finished (Replied)" were dark, from a table of tones written when blue and purple still printed in their own colours. Now a reply and a booked meeting are green (`membershipLabel`, `ENROLLMENT_TONES`), and a campaign that is simply running is dark type.
+- **Search** suggests New campaign only to someone who may start one (`canCreateCampaign`), and finds the two Settings pages it missed: Cold outreach and Cadence AI.
+- **Meetings**: a meeting with no account leaves the cell blank, as People and Accounts do.

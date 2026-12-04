@@ -17,10 +17,10 @@ export type Place = {
   words: string;
   /** Shown before anything is typed. */
   suggested?: boolean;
-  needs?: 'reports' | 'tickets' | 'settings';
+  needs?: keyof PlaceAccess;
 };
 
-export type PlaceAccess = { reports: boolean; tickets: boolean; settings: boolean };
+export type PlaceAccess = { reports: boolean; tickets: boolean; settings: boolean; /** Start a campaign: `canCreateCampaign`. */ campaigns: boolean };
 
 const SETTINGS: [string, string, string][] = [
   ['users', 'Team & pods', 'team users people members roles pods invite add colleague remove'],
@@ -32,15 +32,17 @@ const SETTINGS: [string, string, string][] = [
   ['activity', 'Activity log', 'events errors review webhooks'],
   ['calling', 'Calling', 'twilio phone numbers dialer connect'],
   ['meetings', 'Meetings and email', 'meetings target recordings library emails baserow'],
+  ['cold-outreach', 'Cold outreach settings', 'bellwether moves retention suppression cold'],
   ['linkedin', 'LinkedIn', 'linkedin console accounts limits'],
   ['sales-portal', 'Sales Portal', 'portal events results'],
   ['api', 'API keys', 'api keys read'],
+  ['ai', 'Cadence AI', 'assistant ai analysis model provider talk time'],
 ];
 
 export const PLACES: Place[] = [
   { title: 'Start task flow', sub: "Work through today's tasks one at a time", href: '/tasks?tab=today&mode=flow', kind: 'Action', words: 'one at a time focus work start begin flow next task', suggested: true },
   { title: 'Add a meeting', sub: 'Log a meeting with its recording', href: '/meetings/new', kind: 'Action', words: 'new meeting log book booked recording teams zoom', suggested: true },
-  { title: 'New campaign', sub: 'Pick people, write the steps, set the dates', href: '/campaigns/new', kind: 'Action', words: 'create campaign sequence outreach start enrol enroll', suggested: true },
+  { title: 'New campaign', sub: 'Pick people, write the steps, set the dates', href: '/campaigns/new', kind: 'Action', words: 'create campaign sequence outreach start enrol enroll', suggested: true, needs: 'campaigns' },
   { title: "Today's tasks", sub: 'Tasks', href: '/tasks?tab=today', kind: 'Page', words: 'tasks today due to do calls emails linkedin' },
   { title: 'Overdue tasks', sub: 'Tasks past their day', href: '/tasks?tab=overdue', kind: 'Page', words: 'late overdue missed tasks' },
   { title: 'Upcoming tasks', sub: 'Tasks on later days', href: '/tasks?tab=upcoming', kind: 'Page', words: 'later future scheduled tasks' },

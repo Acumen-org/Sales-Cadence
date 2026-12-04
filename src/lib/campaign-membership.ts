@@ -50,10 +50,10 @@ const UPCOMING_LIVE: CampaignStatus[] = ['PENDING_APPROVAL', 'SCHEDULED'];
 export function membershipLabel(m: Membership): { label: string; tone: 'gray' | 'blue' | 'green' | 'amber' | 'red' | 'purple' } {
   if (m.kind === 'upcoming') return { label: m.campaignStatus === 'PENDING_APPROVAL' ? 'Awaiting approval' : 'Upcoming', tone: 'purple' };
   switch (m.enrollmentStatus) {
-    case 'ACTIVE': return { label: 'Active', tone: 'green' };
+    case 'ACTIVE': return { label: 'Active', tone: 'blue' };
     case 'PAUSED': return { label: 'Paused', tone: 'amber' };
-    case 'REPLIED': return { label: 'Finished (Replied)', tone: 'blue' };
-    case 'MEETING': return { label: 'Meeting booked', tone: 'blue' };
+    case 'REPLIED': return { label: 'Finished (Replied)', tone: 'green' };
+    case 'MEETING': return { label: 'Meeting booked', tone: 'green' };
     case 'COMPLETED': return { label: 'Finished (No reply)', tone: 'gray' };
     case 'EXITED': return { label: enrollmentStatusLabel({ status: 'EXITED', exitReason: m.exitReason }), tone: m.exitReason === 'moved_to_crm' ? 'green' : 'gray' };
     default: return { label: m.campaignStatus === 'STOPPED' ? 'Stopped' : 'Finished', tone: 'gray' };
