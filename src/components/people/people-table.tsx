@@ -152,7 +152,15 @@ function CrmPeopleTable({ rows, canMove = true, nextActions }: Props) {
           <RemoveFromCampaigns people={inCampaigns} onDone={message => { setSelected(new Set()); setNotice(message ?? 'People removed from campaign.'); }} /></> : null}
           {nextActions?.canSet ? <NextActionButton personIds={chosen} today={nextActions.today} fos={nextActions.fos} canAssign={nextActions.canAssign} onDone={(message) => { setSelected(new Set()); setNotice(message); }} /> : null}
         </SelectionBar>
-      ) : canSelect && selectable.length ? <p className="px-4 pb-2 text-right text-[12px] text-ink-400 max-md:text-left">{canMove ? 'Tick people to add them to a campaign or give them a next step' : 'Tick people to give them a next step'}</p> : null}
+      ) : canSelect && selectable.length ? (
+        // Always there (owner, 4 Dec 2026: the sentence that stood here was "awkwardly put"): what a
+        // tick will let you do, shown as the buttons themselves, greyed until someone is ticked.
+        <div className="flex flex-wrap items-center gap-3 border-y border-line/70 px-4 py-2 text-[12.5px] text-ink-500" aria-label="For ticked people">
+          <span>0 selected</span>
+          {canMove ? <button type="button" className="btn-primary btn-sm" disabled title="Tick people first">Add to campaign</button> : null}
+          {nextActions?.canSet ? <button type="button" className="btn-secondary btn-sm" disabled title="Tick people first">Create task</button> : null}
+        </div>
+      ) : null}
       <div className="overflow-x-auto scroll-thin">
         <table className="table table-people table-stack w-full table-fixed">
           <thead>

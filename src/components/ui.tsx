@@ -80,13 +80,13 @@ export function Card({ children, className, title, actions, flush }: { children:
  * Badges side by side are parted by a middle dot (globals.css, `.badge + .badge`).
  */
 const BADGE_TONES = {
-  gray: 'text-ink-500',
-  blue: 'text-ink-700',
+  gray: 'text-ink-700',
+  blue: 'text-ink-900',
   green: 'text-emerald-700',
   amber: 'text-ink-900',
   red: 'text-red-700',
-  purple: 'text-ink-700',
-  sky: 'text-ink-700',
+  purple: 'text-ink-900',
+  sky: 'text-ink-900',
 } as const;
 
 export type BadgeTone = keyof typeof BADGE_TONES;
@@ -112,7 +112,7 @@ export function StatusDot({ tone = 'green', children }: { tone?: BadgeTone; chil
 const AVATAR_TONES = [
   'bg-brand-100 text-brand-800',
   'bg-emerald-100 text-emerald-800',
-  'bg-amber-100 text-amber-800',
+  'bg-indigo-100 text-indigo-800',
   'bg-sky-100 text-sky-800',
   'bg-violet-100 text-violet-800',
   'bg-rose-100 text-rose-800',
