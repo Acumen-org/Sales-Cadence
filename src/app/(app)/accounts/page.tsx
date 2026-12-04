@@ -20,7 +20,7 @@ import { IconCampaigns } from '@/components/icons';
 import { AccountsToolbar } from '@/components/accounts/accounts-toolbar';
 import { PillList } from '@/components/pill-list';
 import { SortableHeader } from '@/components/sort-control';
-import { Badge, Count, Empty, EmptyState, IdentityCell, Surface, Toolbar, ViewHeader, Figures } from '@/components/ui';
+import { Count, Empty, EmptyState, IdentityCell, Surface, Toolbar, ViewHeader, Figures } from '@/components/ui';
 
 /** The domain under an account's name, as people say it: "aamcompany.com", not "https://aamcompany.com/". Nothing when it is the name. */
 function shortDomain(domain: string | null, name: string): string | null {
@@ -122,7 +122,7 @@ export default async function AccountsPage({ searchParams }: { searchParams: Pro
                           <PillList
                             max={1}
                             noun={index === 0 ? 'pods' : index === 1 ? 'FOs' : 'products'}
-                            items={items.map((value) => ({ label: optionLabel(value), node: index === 2 ? <Badge tone="green">{optionLabel(value)}</Badge> : <span title={optionLabel(value)} className="block truncate text-[12.5px] text-ink-800">{optionLabel(value)}</span> }))}
+                            items={items.map((value) => ({ label: optionLabel(value), node: <span title={optionLabel(value)} className="block truncate text-[12.5px] text-ink-800">{optionLabel(value)}</span> }))}
                           />
                         ) : <Empty />}
                       </td>
