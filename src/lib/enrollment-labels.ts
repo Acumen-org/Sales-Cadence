@@ -10,7 +10,7 @@ export const ENROLLMENT_TONES: Record<string, EnrollmentTone> = {
   ACTIVE: 'blue',
   PAUSED: 'amber',
   REPLIED: 'green',
-  MEETING: 'purple',
+  MEETING: 'green',
   COMPLETED: 'gray',
   EXITED: 'red',
 };

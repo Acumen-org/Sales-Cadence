@@ -1653,3 +1653,9 @@ The owner: Reports "shows too many stuff so nothing lands"; it needs tabs, and a
 - **Overdue by person** (`src/lib/overdue-by-person.ts`) counts as each person's own Overdue tab does: a step once on its earliest open action, a next step once, a LinkedIn task once; a paused campaign holds its steps. Tasks > Overdue shows it to admins, Biz Ops and pod leaders; Home's red overdue figure opens that person's list; Reports shows it as "Overdue now".
 - **The export is one file with every tab**, then the calls of the period and every figure the page used to show (the CRM, Cold and "in both" lines, the channel table).
 - **The sidebar's open section keeps its colour under the pointer**; any other item takes a faint wash of it.
+
+## Green marks an outcome; search offers only what the reader may start (4 December 2026)
+
+- **Green is for what went well.** On People "Active" was the green word and "Meeting booked" and "Finished (Replied)" were dark, from a table of tones written when blue and purple still printed in their own colours. Now a reply and a booked meeting are green (`membershipLabel`, `ENROLLMENT_TONES`), and a campaign that is simply running is dark type.
+- **Search** suggests New campaign only to someone who may start one (`canCreateCampaign`), and finds the two Settings pages it missed: Cold outreach and Cadence AI.
+- **Meetings**: a meeting with no account leaves the cell blank, as People and Accounts do.
