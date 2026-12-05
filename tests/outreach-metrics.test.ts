@@ -59,8 +59,9 @@ describe('outreach metrics and the subject layer', () => {
 
     const scope = { kind: 'rep' as const, userId: b.users.alisa.id };
     const cold = await outreachMetrics(scope, 'cold', period);
-    // Two replies: the email, and the call they answered (the form records the call's one touch, B043).
-    expect(cold).toEqual(expect.objectContaining({ dials: 1, connects: 1, meetingsBooked: 1, replies: 2, peopleReached: 1 }));
+    // One reply: the call they answered (the form records the call's one touch, B043) is that call's answer,
+    // and the email after it answers nothing new (owner, 5 Dec 2026: one reply per piece of outreach).
+    expect(cold).toEqual(expect.objectContaining({ dials: 1, connects: 1, meetingsBooked: 1, replies: 1, peopleReached: 1 }));
     expect(await outreachMetrics(scope, 'crm', period)).toEqual(expect.objectContaining({ dials: 1, connects: 0, meetingsBooked: 0, replies: 0 }));
     expect((await outreachMetrics({ kind: 'all' }, 'all', period)).dials).toBe(2);
     expect((await outreachMetrics({ kind: 'pod', podId: b.pods.Alisa.id }, 'all', period)).dials).toBe(2);

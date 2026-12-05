@@ -2,11 +2,12 @@ import type { Prisma } from '@prisma/client';
 import { prisma } from '../db';
 import { getSettings, type RulesSettings } from '../settings';
 import { callOutcomes } from '../call-outcomes';
-import { ANSWERED_CALL_PREFIX, enrollmentByReply, type CreditedEnrollment } from '../reply-credit';
+import { ANSWERED_CALL_PREFIX, enrollmentByReply, MARKED_REPLY_PREFIX, type CreditedEnrollment } from '../reply-credit';
 import { channelOf, type Channel } from '../report-keys';
 import { addDays, startOfLocalDay, todayIn, toLocalDate } from '../dates';
 import { workspaceTimezone } from '../workspace';
 import { countTaskWhere, countWhere, type AudienceScope } from '../subject';
+import { COUNTED_WHERE } from '../meetings/counted';
 
 /**
  * Shared metrics (cold outreach PLAN 8.14): every figure Home and Reports both show, defined once.
@@ -19,9 +20,15 @@ import { countTaskWhere, countWhere, type AudienceScope } from '../subject';
  *                  next steps done (not meetings), and outbound calls that closed no step
  *   dials          outbound calls (CallLog), discarded ones left out (B024)
  *   connects       those the person answered: the form says so, or 30+ seconds of talk before it is in
- *   replies        messages that came back, and calls they answered (the one reply rule)
- *   meetingsBooked post-call forms with "Meeting booked"
- *   meetingsHeld   CRM meetings recorded in Meetings; cold ones are meeting next steps marked done
+ *   replies        answers to our outreach (owner, 5 Dec 2026): the first message back on any channel
+ *                  after a piece of outreach to that person, within REPLY_WINDOW_DAYS, one per piece,
+ *                  credited to that piece; and calls they answered. Mail they send us unprompted is
+ *                  not a reply (it read 4,459 replies to 1,346 pieces sent over three months).
+ *   meetingsBooked CRM meetings that count (meetings/counted.ts) on the day they take place, as the
+ *                  Meetings scoreboard counts them (owner, 5 Dec 2026); cold ones are post-call forms
+ *                  with "Meeting booked". Meetings are entered after they happen, with their
+ *                  recording, so Cadence never sees the day one was booked.
+ *   meetingsHeld   the same CRM meetings, up to today; cold ones are meeting next steps marked done
  *   peopleReached  different people a step was done for or a call was made to; a cold contact and
  *                  the CRM person it is (moved, or "Also in CRM") are one person (PLAN 6, "1 in both")
  *
@@ -55,7 +62,7 @@ export type SentRow = Row & { kind: 'step' | 'next_step' | 'call'; channel: Chan
 export type DialRow = Row & { connected: boolean };
 /** `channel`: what came back on (EMAIL, CALL, LINKEDIN), so Reports can show LinkedIn's part of Replies. */
 export type ReplyRow = Row & { channel: string };
-/** A meeting booked on a call, with the products that call's form says were discussed (Reports > Products). */
+/** A meeting booked: a CRM meeting with the products it is tagged with, or a cold post-call form with the products it says were discussed. */
 export type BookedRow = Row & { products: string[] };
 export type HeldRow = Row & { products: string[] };
 
@@ -161,7 +168,7 @@ export async function callFigures(scope: MetricScope, audience: AudienceScope, p
 /** A touch that counts: not the CRM's copy of an email already counted as cold (PLAN 6 rule 2). */
 export const COUNTED_TOUCH: Prisma.TouchWhereInput = { copyOfTouchId: null };
 
-/** The one reply rule, for both audiences: an inbound email, call or LinkedIn touch (not an auto-reply), or a call they answered; each email once. */
+/** The one reply rule's candidates, for both audiences: an inbound email, call or LinkedIn touch (not an auto-reply), or a call they answered; each email once. */
 export const REPLY_WHERE: Prisma.TouchWhereInput = {
   AND: [
     COUNTED_TOUCH,
@@ -174,61 +181,136 @@ export const REPLY_WHERE: Prisma.TouchWhereInput = {
   ],
 };
 
+/** How long a piece of outreach waits for its answer: a message later than this answers nothing. */
+export const REPLY_WINDOW_DAYS = 30;
+const DAY_MS = 86_400_000;
+/** A step is often marked done a little after it was sent: an answer that came up to this long before it still answers it. */
+const DONE_LATE_MS = 60 * 60 * 1000;
+
+/** Something we sent that a message back can answer: outreach done (sentRows), or a LinkedIn request or message the Console saw. */
+type Outreach = Credit & Who & { at: Date; campaignId: string | null; answered: boolean; console: boolean };
+
+/** A teammate's own LinkedIn request or message, as the Console saw it. */
+const LINKEDIN_SENT: Prisma.TouchWhereInput = { AND: [COUNTED_TOUCH, { channel: 'LINKEDIN', direction: 'OUTBOUND' }] };
+/** A "They replied" mark joined to the email Outlook tracked: the email is the reply that counts, and the rep vouched for it. */
+const MARK_ON_EMAIL: Prisma.TouchWhereInput = { externalId: { startsWith: MARKED_REPLY_PREFIX }, copyOfTouchId: { not: null } };
+
 /**
- * Replies in the period, each credited (rule 5): a call they answered to the rep who made it, with
- * the call's pod and campaign (B121); anything else to the rep and pod of the outreach that was
- * running for that person when it came (the latest enrollment started by that day), else the
- * contact's owner.
+ * Replies in the period (owner, 5 Dec 2026: only answers to our outreach). A call they answered counts
+ * for the rep who made it, with the call's pod and campaign (B121). A reply a rep recorded with "They
+ * replied" (N031), or the tracked email such a mark was joined to, counts for that sequence. Any other
+ * message back counts when it is the first since a piece of outreach to that person (a cold contact and
+ * its CRM twin are one person) in the REPLY_WINDOW_DAYS before it, and counts for that piece: its rep,
+ * pod and campaign, so a reply lands in the row of what it answers and no row replies more than it sent.
+ * Else it counts when one of our campaigns was running for that person when it came, once per
+ * enrollment, for that campaign: a rep clicks Done after sending, and an answer that comes first ends
+ * the sequence before the step is ever done. Later messages in the same conversation answer nothing
+ * new. Outreach is what Outreach sent counts,
+ * plus a teammate's own LinkedIn request or message the Console saw. The window before the period is
+ * read too, so a conversation already answered before the period is not counted again in it.
  */
 export async function replyRows(audience: AudienceScope, period: Period, opts: RowOptions = {}): Promise<ReplyRow[]> {
-  const touches = await prisma.touch.findMany({ where: { AND: [countWhere(audience), REPLY_WHERE, { occurredAt: between(period) }] }, select: { id: true, occurredAt: true, personId: true, sandboxContactId: true, audience: true, channel: true, summary: true, actorUserId: true } });
-  if (!touches.length) return [];
-  const isAnswered = (t: (typeof touches)[number]) => t.channel === 'CALL' && t.summary.startsWith(ANSWERED_CALL_PREFIX);
+  const window = { from: new Date(period.from.getTime() - REPLY_WINDOW_DAYS * DAY_MS), to: period.to };
+  const read = await prisma.touch.findMany({ where: { AND: [{ occurredAt: between(window) }, { OR: [REPLY_WHERE, LINKEDIN_SENT, MARK_ON_EMAIL] }] }, select: { id: true, occurredAt: true, personId: true, sandboxContactId: true, audience: true, channel: true, direction: true, summary: true, actorUserId: true, externalId: true, copyOfTouchId: true }, orderBy: [{ occurredAt: 'asc' }, { id: 'asc' }] });
+  type Read = (typeof read)[number];
+  const isAnswered = (t: Read) => t.channel === 'CALL' && t.summary.startsWith(ANSWERED_CALL_PREFIX);
+  const isMarkOnEmail = (t: Read) => t.copyOfTouchId !== null;
+  const isLinkedInSent = (t: Read) => !isMarkOnEmail(t) && t.direction === 'OUTBOUND' && t.channel === 'LINKEDIN';
+  const candidate = (t: Read) => !isMarkOnEmail(t) && !isLinkedInSent(t) && inAudience(t.audience, audience);
+  const inPeriod = (at: Date) => at >= period.from;
+  const answered = read.filter((t) => candidate(t) && isAnswered(t) && inPeriod(t.occurredAt));
+  const messages = read.filter((t) => candidate(t) && !isAnswered(t));
+  const rows: ReplyRow[] = [];
+
   // The call is read for its pod and campaign (Reports), or for its rep when the touch has none.
-  const answered = touches.filter((t) => isAnswered(t) && (opts.pods !== false || !t.actorUserId));
-  const calls = answered.length ? await prisma.callLog.findMany({ where: { touchId: { in: answered.map((t) => t.id) } }, select: { touchId: true, userId: true, podId: true, campaignId: true } }) : [];
+  const lookUp = answered.filter((t) => opts.pods !== false || !t.actorUserId);
+  const calls = lookUp.length ? await prisma.callLog.findMany({ where: { touchId: { in: lookUp.map((t) => t.id) } }, select: { touchId: true, userId: true, podId: true, campaignId: true } }) : [];
   const callOf = new Map(calls.map((c) => [c.touchId!, c]));
-  const caller = (t: (typeof touches)[number]) => (isAnswered(t) ? t.actorUserId ?? callOf.get(t.id)?.userId ?? null : null);
-  const rest = touches.filter((t) => !caller(t));
-  const personIds = [...new Set(rest.flatMap((t) => (t.personId ? [t.personId] : [])))];
-  const coldIds = [...new Set(rest.flatMap((t) => (!t.personId && t.sandboxContactId ? [t.sandboxContactId] : [])))];
-  const enrollments = rest.length ? await prisma.enrollment.findMany({ where: { OR: [{ personId: { in: personIds } }, { sandboxContactId: { in: coldIds } }] }, select: { personId: true, sandboxContactId: true, foUserId: true, podId: true, campaignId: true, startDate: true }, orderBy: [{ startDate: 'desc' }, { createdAt: 'desc' }] }) : [];
-  const tz = workspaceTimezone();
-  const running = new Map(rest.map((t) => {
-    const day = toLocalDate(t.occurredAt, tz);
-    return [t.id, enrollments.find((x) => (t.personId ? x.personId === t.personId : x.sandboxContactId === t.sandboxContactId) && x.startDate <= day) ?? null] as const;
-  }));
-  // The owners are read only for replies no outreach explains.
-  const orphans = rest.filter((t) => !running.get(t.id));
-  const orphanPeople = [...new Set(orphans.flatMap((t) => (t.personId ? [t.personId] : [])))];
-  const orphanCold = [...new Set(orphans.flatMap((t) => (!t.personId && t.sandboxContactId ? [t.sandboxContactId] : [])))];
-  const [contacts, owners] = await Promise.all([
-    orphanCold.length ? prisma.sandboxContact.findMany({ where: { id: { in: orphanCold } }, select: { id: true, ownerId: true, podId: true } }) : [],
-    // Each person's owner in Cadence: the user behind their CRM owner, in one read.
-    orphanPeople.length ? prisma.$queryRaw<Array<{ personId: string; userId: string | null }>>`
-      SELECT p."id" AS "personId", u."id" AS "userId"
-      FROM "PersonCache" p LEFT JOIN "User" u ON u."twentyMemberId" = p."ownerMemberId"
-      WHERE p."id" = ANY(${orphanPeople}::text[])` : [],
-  ]);
-  const rows = touches.map((t): ReplyRow => {
-    const base = { at: t.occurredAt, personId: t.personId, sandboxContactId: t.sandboxContactId, audience: t.audience, channel: t.channel as string };
-    const rep = caller(t);
-    if (rep) {
-      const call = callOf.get(t.id);
-      return { ...base, rep, pod: call?.podId ?? null, campaignId: call?.campaignId ?? null };
+  for (const t of answered) {
+    const call = callOf.get(t.id);
+    rows.push({ at: t.occurredAt, personId: t.personId, sandboxContactId: t.sandboxContactId, audience: t.audience, channel: t.channel, rep: t.actorUserId ?? call?.userId ?? null, pod: call?.podId ?? null, campaignId: call?.campaignId ?? null });
+  }
+
+  if (messages.some((t) => inPeriod(t.occurredAt))) {
+    // What a rep vouched for: the mark itself, or the email a mark was joined to; with the mark's sequence.
+    const vouched = new Map<string, string>();
+    for (const t of read) {
+      if (!t.externalId.startsWith(MARKED_REPLY_PREFIX)) continue;
+      vouched.set(t.copyOfTouchId ?? t.id, t.externalId.slice(MARKED_REPLY_PREFIX.length));
     }
-    const e = running.get(t.id);
-    if (e) return { ...base, rep: e.foUserId, pod: e.podId, campaignId: e.campaignId };
-    if (t.personId) return { ...base, rep: owners.find((o) => o.personId === t.personId)?.userId ?? null, pod: null, campaignId: null };
-    const c = contacts.find((x) => x.id === t.sandboxContactId);
-    return { ...base, rep: c?.ownerId ?? null, pod: c?.podId ?? null, campaignId: null };
-  });
+    const people = [...new Set(messages.flatMap((t) => (t.personId ? [t.personId] : [])))];
+    const cold = [...new Set(messages.flatMap((t) => (!t.personId && t.sandboxContactId ? [t.sandboxContactId] : [])))];
+    const [done, sequences] = await Promise.all([
+      sentRows('all', window, opts),
+      // The sequences reps vouched for, and every campaign the people who wrote were in.
+      prisma.enrollment.findMany({ where: { OR: [{ id: { in: [...new Set(vouched.values())] } }, { personId: { in: people } }, { sandboxContactId: { in: cold } }] }, select: { id: true, personId: true, sandboxContactId: true, foUserId: true, podId: true, campaignId: true, startDate: true, status: true, repliedAt: true, meetingAt: true, completedAt: true, exitedAt: true } }),
+    ]);
+    const sequence = new Map(sequences.map((e) => [e.id, e]));
+    const answeredSequences = new Set<string>();
+    const tz = workspaceTimezone();
+    // A campaign was running for them when the message came: started by that day, and not ended before it.
+    const runningAt = (t: Read) => {
+      const day = toLocalDate(t.occurredAt, tz);
+      return sequences.filter((e) => (t.personId ? e.personId === t.personId : e.sandboxContactId === t.sandboxContactId) && e.startDate <= day && !answeredSequences.has(e.id) && (() => {
+        const ended = e.repliedAt ?? e.meetingAt ?? e.completedAt ?? e.exitedAt;
+        return !ended || ended >= t.occurredAt;
+      })()).sort((a, b) => b.startDate.localeCompare(a.startDate))[0];
+    };
+    const sequencesOf = (t: Read, campaignId: string | null) => sequences.filter((e) => campaignId && e.campaignId === campaignId && (t.personId ? e.personId === t.personId : e.sandboxContactId === t.sandboxContactId));
+    const outreach: Outreach[] = [
+      // A call they picked up is its own answer (counted above), so nothing else answers it.
+      ...done.map((r): Outreach => ({ at: r.at, rep: r.rep, pod: r.pod, campaignId: r.campaignId, personId: r.personId, sandboxContactId: r.sandboxContactId, answered: r.answered, console: false })),
+      ...(await fillPods(read.filter(isLinkedInSent).map((t): Outreach => ({ at: t.occurredAt, rep: t.actorUserId, pod: null, campaignId: null, personId: t.personId, sandboxContactId: t.sandboxContactId, answered: false, console: true })), opts)),
+    ];
+    const key = await personKeyOf([...outreach, ...messages]);
+    const byPerson = new Map<string, Outreach[]>();
+    for (const o of outreach) {
+      const k = key(o);
+      if (!k) continue;
+      const list = byPerson.get(k) ?? [];
+      list.push(o);
+      byPerson.set(k, list);
+    }
+    for (const [k, list] of byPerson) {
+      list.sort((a, b) => a.at.getTime() - b.at.getTime());
+      // The Console's sighting of a LinkedIn message that closed a step is that step: the step answers, with its campaign.
+      byPerson.set(k, list.filter((o) => !o.console || !list.some((x) => !x.console && Math.abs(x.at.getTime() - o.at.getTime()) <= 10 * 60 * 1000)));
+    }
+    const used = new Set<Outreach>(outreach.filter((o) => o.answered));
+    for (const t of messages) {
+      const k = key(t);
+      const list = (k ? byPerson.get(k) : undefined) ?? [];
+      const at = t.occurredAt.getTime();
+      // The latest piece sent before it, in the window; else one marked done just after it came.
+      let piece: Outreach | undefined;
+      for (let i = list.length - 1; i >= 0; i -= 1) if (list[i].at.getTime() <= at) { piece = list[i]; break; }
+      if (!piece || at - piece.at.getTime() > REPLY_WINDOW_DAYS * DAY_MS) piece = list.find((o) => o.at.getTime() > at && o.at.getTime() - at <= DONE_LATE_MS);
+      const enrollmentId = vouched.get(t.id);
+      if (enrollmentId !== undefined) {
+        // The rep said they replied: a reply, for that sequence (else for what it answers).
+        if (piece) used.add(piece);
+        answeredSequences.add(enrollmentId);
+        const e = sequence.get(enrollmentId);
+        if (inPeriod(t.occurredAt)) rows.push({ at: t.occurredAt, personId: t.personId, sandboxContactId: t.sandboxContactId, audience: t.audience, channel: t.channel, rep: e?.foUserId ?? piece?.rep ?? null, pod: e?.podId ?? piece?.pod ?? null, campaignId: e?.campaignId ?? piece?.campaignId ?? null });
+        continue;
+      }
+      if (piece && !used.has(piece)) {
+        used.add(piece);
+        for (const e of sequencesOf(t, piece.campaignId)) answeredSequences.add(e.id);
+        if (inPeriod(t.occurredAt)) rows.push({ at: t.occurredAt, personId: t.personId, sandboxContactId: t.sandboxContactId, audience: t.audience, channel: t.channel, rep: piece.rep, pod: piece.pod, campaignId: piece.campaignId });
+        continue;
+      }
+      const running = runningAt(t);
+      if (!running) continue;
+      answeredSequences.add(running.id);
+      if (inPeriod(t.occurredAt)) rows.push({ at: t.occurredAt, personId: t.personId, sandboxContactId: t.sandboxContactId, audience: t.audience, channel: t.channel, rep: running.foUserId, pod: running.podId, campaignId: running.campaignId });
+    }
+  }
   return fillPods(rows, opts);
 }
 
 /** Replies in the period for everyone, one pod, or one rep: credited as replyRows says. */
 export async function replyCount(scope: MetricScope, audience: AudienceScope, period: Period): Promise<number> {
-  if (scope.kind === 'all') return prisma.touch.count({ where: { AND: [countWhere(audience), REPLY_WHERE, { occurredAt: between(period) }] } });
   return (await replyRows(audience, period, { pods: scope.kind === 'pod' })).filter((r) => creditIn(scope, r)).length;
 }
 
@@ -240,10 +322,38 @@ export async function repliesByRep(userIds: string[], audience: AudienceScope, p
   return by;
 }
 
-/** Post-call forms that booked a meeting, credited to the rep who filed them and the call's pod. */
-export async function bookedRows(audience: AudienceScope, period: Period, opts: RowOptions = {}): Promise<BookedRow[]> {
-  const forms = await prisma.callForm.findMany({ where: { ...countWhere(audience), outcome: 'meeting_booked', submittedAt: between(period) }, select: { userId: true, audience: true, submittedAt: true, productsDiscussed: true, call: { select: { podId: true, campaignId: true, personId: true, sandboxContactId: true } } } });
-  return fillPods(forms.map((f) => ({ at: f.submittedAt, rep: f.userId, pod: f.call.podId, campaignId: f.call.campaignId, personId: f.call.personId, sandboxContactId: f.call.sandboxContactId, audience: f.audience, products: f.productsDiscussed })), opts);
+/**
+ * CRM meetings that count (approved, or recorded: meetings/counted.ts) on days in [from, to), each credited
+ * to whoever booked it, else whoever added it, else the rep of the outreach that was reaching an attendee
+ * (B096: one credit for Home and Reports); its pod and campaign are that outreach's.
+ */
+async function crmMeetingRows(from: Date, to: Date, opts: RowOptions & { full?: boolean }): Promise<HeldRow[]> {
+  const meetings = await prisma.meeting.findMany({ where: { AND: [COUNTED_WHERE, { occurredAt: { gte: from, lt: to } }] }, select: { id: true, occurredAt: true, products: true, bookedById: true, createdById: true } });
+  // The attendees, and the outreach reaching them, are read only for what needs them.
+  const needs = meetings.filter((m) => opts.full || !(m.bookedById ?? m.createdById));
+  const attendees = needs.length ? await prisma.meetingAttendee.findMany({ where: { meetingId: { in: needs.map((m) => m.id) }, personId: { not: null } }, select: { meetingId: true, personId: true }, orderBy: { id: 'asc' } }) : [];
+  const at = new Map(meetings.map((m) => [m.id, m.occurredAt]));
+  const keys = attendees.map((a) => ({ id: `${a.meetingId}:${a.personId}`, personId: a.personId!, occurredAt: at.get(a.meetingId)! }));
+  const credited: Map<string, CreditedEnrollment> = keys.length ? await enrollmentByReply(keys) : new Map();
+  return meetings.map((m): HeldRow => {
+    const mine = attendees.filter((a) => a.meetingId === m.id);
+    const e = mine.map((a) => credited.get(`${m.id}:${a.personId}`)).find(Boolean) ?? null;
+    return { at: m.occurredAt, rep: m.bookedById ?? m.createdById ?? e?.foUserId ?? null, pod: e?.podId ?? null, campaignId: e?.campaignId ?? null, personId: mine[0]?.personId ?? null, sandboxContactId: null, audience: 'CRM', products: m.products };
+  });
+}
+
+/**
+ * Meetings booked in the period (owner, 5 Dec 2026: as the Meetings scoreboard counts them). CRM: the
+ * meetings that count, on the day they take place, a day later in the period included; cold: post-call
+ * forms with "Meeting booked", credited to the rep who filed them and the call's pod, with the products
+ * the form says were discussed.
+ */
+export async function bookedRows(audience: AudienceScope, period: Period, opts: RowOptions & { /** Read each meeting's outreach even when someone booked it (Reports' pods and campaigns). */ full?: boolean } = {}): Promise<BookedRow[]> {
+  const [meetings, forms] = await Promise.all([
+    audience !== 'cold' ? crmMeetingRows(period.from, period.to, opts) : Promise.resolve([]),
+    audience !== 'crm' ? prisma.callForm.findMany({ where: { audience: 'SANDBOX', outcome: 'meeting_booked', submittedAt: between(period) }, select: { userId: true, audience: true, submittedAt: true, productsDiscussed: true, call: { select: { podId: true, campaignId: true, personId: true, sandboxContactId: true } } } }) : Promise.resolve([]),
+  ]);
+  return fillPods([...meetings, ...forms.map((f): BookedRow => ({ at: f.submittedAt, rep: f.userId, pod: f.call.podId, campaignId: f.call.campaignId, personId: f.call.personId, sandboxContactId: f.call.sandboxContactId, audience: f.audience, products: f.productsDiscussed }))], opts);
 }
 
 export async function meetingsBooked(scope: MetricScope, audience: AudienceScope, period: Period): Promise<number> {
@@ -261,30 +371,19 @@ function heldUntil(period: Period, now: Date): Date {
 }
 
 /**
- * Meetings that took place in the period (up to today). CRM: approved meetings in Meetings, credited
- * to whoever booked them, else whoever added them, else the rep of the outreach that was reaching an
- * attendee (B096: one credit for Home and Reports); its pod and campaign are that outreach's. Cold: a
- * contact's meeting next step marked done (B183).
+ * Meetings that took place in the period (up to today). CRM: the meetings that count, as booked counts
+ * them (one waiting for its Sales Leader's approval counts once approved, as on the scoreboard and in the
+ * CRM). Cold: a contact's meeting next step marked done (B183).
  */
 export async function heldRows(audience: AudienceScope, period: Period, now = new Date(), opts: RowOptions & { /** Read each meeting's outreach even when someone booked it (Reports' pods and campaigns). */ full?: boolean } = {}): Promise<HeldRow[]> {
   const until = heldUntil(period, now);
   const [meetings, cold] = await Promise.all([
-    audience !== 'cold' ? prisma.meeting.findMany({ where: { review: 'APPROVED', occurredAt: { gte: period.from, lt: until } }, select: { id: true, occurredAt: true, products: true, bookedById: true, createdById: true } }) : Promise.resolve([]),
+    audience !== 'cold' ? crmMeetingRows(period.from, until, opts) : Promise.resolve([]),
     // The contact's pod is read only when pods are wanted (Home's board needs none).
     audience !== 'crm' ? prisma.nextAction.findMany({ where: { audience: 'SANDBOX', kind: 'MEETING', state: 'DONE', lastDoneAt: { gte: period.from, lt: until } }, select: { lastDoneAt: true, foUserId: true, personId: true, sandboxContactId: true, ...(opts.pods === false ? {} : { sandboxContact: { select: { podId: true } } }) } }) : Promise.resolve([]),
   ]);
-  // The attendees, and the outreach reaching them, are read only for what needs them.
-  const needs = meetings.filter((m) => opts.full || !(m.bookedById ?? m.createdById));
-  const attendees = needs.length ? await prisma.meetingAttendee.findMany({ where: { meetingId: { in: needs.map((m) => m.id) }, personId: { not: null } }, select: { meetingId: true, personId: true }, orderBy: { id: 'asc' } }) : [];
-  const at = new Map(meetings.map((m) => [m.id, m.occurredAt]));
-  const keys = attendees.map((a) => ({ id: `${a.meetingId}:${a.personId}`, personId: a.personId!, occurredAt: at.get(a.meetingId)! }));
-  const credited: Map<string, CreditedEnrollment> = keys.length ? await enrollmentByReply(keys) : new Map();
   const rows: HeldRow[] = [
-    ...meetings.map((m): HeldRow => {
-      const mine = attendees.filter((a) => a.meetingId === m.id);
-      const e = mine.map((a) => credited.get(`${m.id}:${a.personId}`)).find(Boolean) ?? null;
-      return { at: m.occurredAt, rep: m.bookedById ?? m.createdById ?? e?.foUserId ?? null, pod: e?.podId ?? null, campaignId: e?.campaignId ?? null, personId: mine[0]?.personId ?? null, sandboxContactId: null, audience: 'CRM', products: m.products };
-    }),
+    ...meetings,
     ...cold.map((x): HeldRow => ({ at: x.lastDoneAt!, rep: x.foUserId, pod: (x as { sandboxContact?: { podId: string | null } | null }).sandboxContact?.podId ?? null, campaignId: null, personId: x.personId, sandboxContactId: x.sandboxContactId, audience: 'SANDBOX', products: [] })),
   ];
   return fillPods(rows, opts);

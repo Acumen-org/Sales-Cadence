@@ -501,7 +501,7 @@ export function ProductsView({ data }: { data: ProductsData }) {
   const mostInterested = Math.max(1, ...data.interest.map((r) => r.interested));
   return (
     <div className="rx">
-      <Card title="Results by product" tip={<Tip label="product figures">A meeting held counts for the products it was tagged with. A meeting booked counts for the products discussed on the call that booked it, else for its campaign&apos;s. Outreach and replies count for the products of their campaign, so outreach for two products counts for both.</Tip>}>
+      <Card title="Results by product" tip={<Tip label="product figures">A meeting counts for the products it was tagged with. Outreach counts for the products of its campaign, and a reply for those of the outreach it answers, so outreach for two products counts for both.</Tip>}>
         <div className="rx-scroll"><table className="rx-table rx-even">
           <thead><tr><th className="rx-w">Product</th><th className="rx-wide">Meetings held</th><th className="rx-n">Against before</th><th className="rx-n">Meetings booked</th><th className="rx-n">Replies</th><th className="rx-n">Reply rate</th><th className="rx-n">Outreach sent</th></tr></thead>
           <tbody>{worked.map((p) => {
@@ -566,7 +566,7 @@ export function CallsView({ data, timezone, nav, links, unmatchedControls }: { d
         <Stat label="Calls out" value={fmt(t.dials)} change={<Moved now={t.dials} before={b?.dials} />} />
         <Stat label="Connects" value={fmt(t.connects)} change={<Moved now={t.connects} before={b?.connects} />} />
         <Stat label="Connect rate" value={t.dials ? pct(t.connectRate) : '–'} change={t.dials && b?.dials ? <Moved now={t.connectRate} before={b.connectRate} rate /> : null} />
-        <Stat label="Meetings booked" value={fmt(t.meetings)} change={<Moved now={t.meetings} before={b?.meetings} />} />
+        <Stat label="Booked on calls" value={fmt(t.meetings)} change={<Moved now={t.meetings} before={b?.meetings} />} />
         <Stat label="Talk time" value={hours(t.talkSec)} change={<Moved now={t.talkSec} before={b?.talkSec} show={hours} />} />
       </div>
       {t.formsOutstanding ? <p className="rx-card rx-alert"><span className="rx-red"><b>{fmt(t.formsOutstanding)}</b> post-call {t.formsOutstanding === 1 ? 'form is' : 'forms are'} waiting now.</span></p> : null}
@@ -574,7 +574,7 @@ export function CallsView({ data, timezone, nav, links, unmatchedControls }: { d
         <div className="rx-pad-x"><Legend items={[{ label: 'Connected', colour: '#24735e' }, { label: 'Not connected', colour: '#b3ddcc' }]} /></div>
         {data.byRep.length ? (
           <div className="rx-scroll"><table className="rx-table">
-            <thead><tr><th>Rep</th><th className="rx-wide">Calls out</th><th className="rx-n">Connect rate</th><th className="rx-n">Talk time</th><th className="rx-n">Meetings booked</th><th className="rx-n">Forms waiting</th></tr></thead>
+            <thead><tr><th>Rep</th><th className="rx-wide">Calls out</th><th className="rx-n">Connect rate</th><th className="rx-n">Talk time</th><th className="rx-n">Booked on calls</th><th className="rx-n">Forms waiting</th></tr></thead>
             <tbody>{data.byRep.map((r) => (
               <tr key={r.userId}>
                 <td className="rx-name"><Who name={r.name} /></td>

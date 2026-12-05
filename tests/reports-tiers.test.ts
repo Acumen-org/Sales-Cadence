@@ -220,9 +220,11 @@ describe('Reports: Products and every campaign', () => {
 
     const admin = await prisma.user.findUniqueOrThrow({ where: { id: b.users.ria.id } });
     const user = { id: admin.id, email: admin.email, name: admin.name, role: admin.role, timezone: admin.timezone, twentyMemberId: admin.twentyMemberId, dailyCap: admin.dailyCap, podIds: [], pods: [] };
-    // A meeting booked on a call that discussed Glynac counts for Glynac, though the call was in no campaign.
+    // A meeting booked counts for the products it is tagged with, as the scoreboard counts it (owner, 5 Dec 2026),
+    // though no campaign reached its contact; a post-call form's "Meeting booked" on a CRM call is not a second booking.
     const booking = await prisma.callLog.create({ data: { source: 'MANUAL', direction: 'OUTBOUND', status: 'COMPLETED', userId: b.users.alisa.id, personId: p2.id, startedAt: new Date('2026-11-13T16:00:00Z'), formDoneAt: new Date('2026-11-13T16:10:00Z') } });
     await prisma.callForm.create({ data: { callId: booking.id, userId: b.users.alisa.id, outcome: 'meeting_booked', nextStep: 'none', productsDiscussed: ['GLYNAC'], audience: 'CRM', submittedAt: new Date('2026-11-13T16:10:00Z') } });
+    await prisma.meeting.create({ data: { title: 'Glynac intro', sourceUrl: 'https://example.com/r', occurredAt: new Date('2026-11-16T12:00:00Z'), bookedById: b.users.alisa.id, products: ['GLYNAC'] } });
     const reports = await buildReports(user, TODAY, { range: CURRENT });
     expect(reports.byProduct.find((r) => r.key === 'GLYNAC')?.booked).toBe(1);
     const html = renderToStaticMarkup(createElement(ProductsView, { data: { reports, previous: reports, interest: all, discussed } }));

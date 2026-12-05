@@ -117,7 +117,7 @@ export function ReportDocument({ reports, previous, range, compared, scope, camp
       <div className="rp-facts">
         <Fact label="Calls" tip={ACTIVITY_TIP} value={t.dials} previous={p?.totals.dials ?? null} parts={parts('dials')} />
         <Fact label="Connects" tip={`${ACTIVITY_TIP}. Calls out that the person answered.`} value={t.connects} previous={p?.totals.connects ?? null} parts={parts('connects')} />
-        <Fact label="Meetings booked" tip={`${ACTIVITY_TIP}. Booked on the post-call form; never added to meetings held.`} value={t.booked} previous={p?.totals.booked ?? null} parts={parts('booked')} />
+        <Fact label="Meetings booked" tip={`${ACTIVITY_TIP}. Meetings that count, on the day they take place, as the Meetings scoreboard counts them; never added to meetings held.`} value={t.booked} previous={p?.totals.booked ?? null} parts={parts('booked')} />
         <Fact label="People reached" tip={PEOPLE_TIP} value={people(r.people.reached)} previous={p ? people(p.people.reached) : null} parts={all ? peopleParts(r.people.reached) : null} />
         <Fact label="People who replied" tip={PEOPLE_TIP} value={people(r.people.replied)} previous={p ? people(p.people.replied) : null} parts={all ? peopleParts(r.people.replied) : null} />
         <Fact label="Emails to people who must not be contacted" tip="Emails seen in a sales mailbox to someone who opted out or was removed. Nothing about them was stored; the rep and pod leaders were told." value={t.doNotContactEmails} previous={null} warn />
