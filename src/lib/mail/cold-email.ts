@@ -130,8 +130,8 @@ export async function coldTouchOf(crm: { personId: string; direction: 'INBOUND' 
   return near.find((t) => sameEmail(t, crm))?.id ?? null;
 }
 
-/** The reply touch a rep records with "They replied" on a cold step (actions/tasks.ts): one per enrollment. */
-export const MARKED_REPLY_PREFIX = 'replied:';
+import { MARKED_REPLY_PREFIX } from '../reply-credit';
+export { MARKED_REPLY_PREFIX };
 /** A rep marks a reply after it came, sometimes days after; a clock may be a few minutes out. */
 const MARKED_AFTER_MS = 7 * 86_400_000;
 

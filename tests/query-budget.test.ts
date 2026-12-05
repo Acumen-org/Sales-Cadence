@@ -129,7 +129,9 @@ describe('query budget per page', () => {
     // Going from empty to non-empty can add a query, because a section that had nothing to show
     // now has rows whose relations must be resolved. That is a one-off, not per-row growth, so
     // the real test is the next step: much more data again, and the count must not move.
-    for (const [label, n] of Object.entries(after)) expect(n, `${label} issued ${n} queries`).toBeLessThan(30);
+    // Home's board reads the outreach each reply answers (owner, 5 Dec 2026: a reply answers our outreach),
+    // two reads more than before (31 with this data); the ceiling moved from 30 to 33 for that, not per row.
+    for (const [label, n] of Object.entries(after)) expect(n, `${label} issued ${n} queries`).toBeLessThan(33);
 
     await prisma.touch.createMany({
       data: people.flatMap((p, i) =>
@@ -171,7 +173,9 @@ describe('query budget per page', () => {
     // 3 December 2026: the directory's rules (the team's own people, our own companies, blocked
     // accounts) are read once and passed along, not once per query that needs them. A page that
     // starts reading them again, or grows a read per figure, fails here by name.
-    const ceiling: Record<string, number> = { 'home (senior)': 28, 'home (admin)': 29, 'accounts list': 16, 'ownership tiles': 10 };
+    // 5 December 2026: Home's board reads the outreach each reply answers (Outreach sent's three reads, over
+    // the week and the 30 days before it), so Home went from 28 and 29 to 31.
+    const ceiling: Record<string, number> = { 'home (senior)': 31, 'home (admin)': 31, 'accounts list': 16, 'ownership tiles': 10 };
     for (const [label, most] of Object.entries(ceiling)) expect(bigger[label], `${label} issued ${bigger[label]} queries; it had come down to ${most}`).toBeLessThanOrEqual(most);
   });
 });

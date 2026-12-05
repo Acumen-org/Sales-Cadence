@@ -110,7 +110,8 @@ describe('Reports: All outreach, CRM and Cold outreach', () => {
       expect(v.all.parts.cold[k], k).toBe(value(v.cold, k));
     }
     // The CRM step, the call with no step, the cold step, the cold next step, the cold call, and the unmatched call.
-    expect(v.all.totals).toEqual(expect.objectContaining({ sent: 6, dials: 3, replies: 2, meetings: 2, booked: 1 }));
+    // Booked: the CRM meeting on its day, as the scoreboard counts it (owner, 5 Dec 2026), and the cold call's form.
+    expect(v.all.totals).toEqual(expect.objectContaining({ sent: 6, dials: 3, replies: 2, meetings: 2, booked: 2 }));
     expect(v.all.parts.unmatched).toEqual(expect.objectContaining({ sent: 1, dials: 1 }));
     expect(v.cold.totals).toEqual(expect.objectContaining({ sent: 3, replies: 1, meetings: 1, booked: 1 }));
     // The sub-line reads as PLAN 6 shows it.
@@ -192,6 +193,8 @@ describe('Reports: All outreach, CRM and Cold outreach', () => {
 
   it('every new touch figure leaves copies out: the CRM\'s copy of a cold reply is no CRM reply', async () => {
     const c = await readyContact(b.users.alisa.id, b.pods.Alisa.id, { crmMatchPersonId: 'person-03' });
+    // The call it answers (owner, 5 Dec 2026: a reply answers our outreach).
+    await call({ userId: b.users.alisa.id, sandboxContactId: c.id, startedAt: '2026-11-04T10:00:00Z', status: 'NO_ANSWER', talkSec: 0 });
     const cold = await reply({ sandboxContactId: c.id }, '2026-11-04T15:00:00Z', 'once');
     await reply({ personId: 'person-03' }, '2026-11-04T15:02:00Z', 'copy', { copyOfTouchId: cold.id });
     const v = await views(admin);
@@ -423,10 +426,11 @@ describe('one reply counts once: "They replied" and the reply Outlook tracks (S8
     const mark = await prisma.touch.findFirstOrThrow({ where: { sandboxContactId: c.id, externalId: { startsWith: MARKED_REPLY_PREFIX } } });
     expect([tracked.copyOfTouchId, mark.copyOfTouchId]).toEqual([null, tracked.id]);
     expect(await replies(around(atTime))).toEqual({ all: 1, cold: 1 });
-    // A second, later email is a second reply; an out-of-office answers nothing and joins nothing.
+    // A second, later email in the same conversation answers nothing new (owner, 5 Dec 2026: one reply
+    // per piece of outreach); an out-of-office answers nothing and joins nothing.
     await recordColdReply(c.email!, { ...outlook('<r3@x>', new Date(atTime.getTime() + 3_600_000)), subject: 'Re: One more thing' }, false);
     await recordColdReply(c.email!, { ...outlook('<r4@x>', new Date(atTime.getTime() + 7_200_000)), subject: 'Automatic reply: away' }, true);
-    expect(await replies(around(atTime))).toEqual({ all: 2, cold: 2 });
+    expect(await replies(around(atTime))).toEqual({ all: 1, cold: 1 });
   });
 
   it('an "Also in CRM" contact: the mark, the tracked email and the CRM copy of it are one reply', async () => {

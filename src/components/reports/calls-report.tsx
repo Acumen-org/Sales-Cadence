@@ -23,7 +23,7 @@ const MEASURES: { key: keyof CallTotals; label: string; show: (v: number | null)
   { key: 'inbound', label: 'Calls in', show: (v) => fmt(v ?? 0) },
   { key: 'conversations', label: 'Conversations', show: (v) => fmt(v ?? 0) },
   { key: 'talkSec', label: 'Talk time', show: (v) => mins(v ?? 0) },
-  { key: 'meetings', label: 'Meetings booked', show: (v) => fmt(v ?? 0) },
+  { key: 'meetings', label: 'Booked on calls', show: (v) => fmt(v ?? 0) },
   { key: 'avgRating', label: 'Average rating', show: (v) => (v == null ? '-' : String(v)) },
   { key: 'costUsd', label: 'Cost', show: (v) => `$${(v ?? 0).toFixed(2)}` },
 ];
@@ -97,7 +97,7 @@ export function CallsDocument({ data, timezone, compared, links, unmatchedContro
         <Figure title="By rep">
           {data.byRep.length ? (
             <div className="rp-scroll"><table className="rp-table">
-              <thead><tr><th>Rep</th><th className="rp-r">Calls out</th><th className="rp-r">Connects</th><th className="rp-r">Rate</th><th className="rp-r">Meetings booked</th><th className="rp-r">Forms waiting now</th></tr></thead>
+              <thead><tr><th>Rep</th><th className="rp-r">Calls out</th><th className="rp-r">Connects</th><th className="rp-r">Rate</th><th className="rp-r">Booked on calls</th><th className="rp-r">Forms waiting now</th></tr></thead>
               <tbody>{data.byRep.map((r) => <tr key={r.userId}><td className="rp-name rp-nowrap">{r.name}</td><td className="rp-r">{fmt(r.dials)}</td><td className="rp-r">{fmt(r.connects)}</td><td className="rp-r">{pct(r.connectRate)}</td><td className="rp-r">{fmt(r.meetings)}</td><td className="rp-r">{fmt(r.formsOutstanding)}{r.oldestFormDue ? <div className="rp-small">oldest {formatInstant(r.oldestFormDue, timezone)}</div> : null}</td></tr>)}</tbody>
             </table></div>
           ) : <p className="rp-empty">No calls in this period</p>}

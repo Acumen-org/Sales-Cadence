@@ -103,7 +103,7 @@ describe('Home: CRM and cold work together', () => {
     await crmStep('person-01', b.users.alisa.id);
     await prisma.touch.create({ data: { sandboxContactId: contact.id, channel: 'EMAIL', direction: 'INBOUND', occurredAt: new Date('2026-11-03T10:00:00Z'), summary: 'Reply: yes', externalId: 'b096-cold', audience: 'SANDBOX' } });
     await prisma.touch.create({ data: { personId: 'person-01', channel: 'EMAIL', direction: 'INBOUND', occurredAt: new Date('2026-11-03T11:00:00Z'), summary: 'Reply: sure', externalId: 'b096-crm', audience: 'CRM' } });
-    // A reply from someone nobody reached out to is credited to their owner (person-03 is Alisa's).
+    // A message from someone nobody reached out to is no reply (owner, 5 Dec 2026), though person-03 is Alisa's.
     await prisma.touch.create({ data: { personId: 'person-03', channel: 'EMAIL', direction: 'INBOUND', occurredAt: new Date('2026-11-03T12:00:00Z'), summary: 'Reply: hello', externalId: 'b096-owner', audience: 'CRM' } });
     await prisma.meeting.create({ data: { title: 'Intro', sourceUrl: 'https://example.com/rec/b096', occurredAt: new Date('2026-11-04T17:00:00Z'), bookedById: b.users.alisa.id } });
     await prisma.nextAction.create({ data: { sandboxContactId: contact.id, foUserId: b.users.alisa.id, label: 'Meeting', action: 'CALL', kind: 'MEETING', dueDate: TODAY, state: 'DONE', lastDoneAt: new Date('2026-11-04T10:00:00Z'), audience: 'SANDBOX' } });
@@ -114,7 +114,7 @@ describe('Home: CRM and cold work together', () => {
     const rep = { kind: 'rep' as const, userId: b.users.alisa.id };
     const reports = await outreachMetrics(rep, 'all', week, NOW);
     expect(row.replies).toBe(reports.replies);
-    expect(row.replies).toBe(3);
+    expect(row.replies).toBe(2);
     // A meeting carries its day only: today's counts all day, on both screens.
     expect(row.meetings).toBe(reports.meetingsHeld);
     expect(row.meetings).toBe(2);
@@ -193,9 +193,12 @@ describe('one email counts once in All outreach (PLAN 6 rule 2, 8.14)', () => {
     return ingestEvent({ source: 'WEBHOOK', objectType: 'message', eventName: 'message.created', record: rawFromMessage(msg), now: new Date(at.getTime() + 60_000) });
   };
   const replies = async () => ({ all: await replyCount({ kind: 'all' }, 'all', period), cold: await replyCount({ kind: 'all' }, 'cold', period), crm: await replyCount({ kind: 'all' }, 'crm', period) });
+  /** The outreach the reply answers (owner, 5 Dec 2026: a reply answers our outreach): a call to the contact that morning. */
+  const reachedOut = (c: { id: string }) => prisma.callLog.create({ data: { source: 'MANUAL', direction: 'OUTBOUND', status: 'NO_ANSWER', userId: b.users.alisa.id, podId: b.pods.Alisa.id, sandboxContactId: c.id, startedAt: new Date(T0.getTime() - 3_600_000), audience: 'SANDBOX' } });
 
   it('a reply from an "Also in CRM" contact, seen by Outlook and then by the CRM\'s mail sync, is one reply, counted as cold', async () => {
     const c = await alsoInCrm();
+    await reachedOut(c);
     await recordColdReply(c.email!, outlook('<r1@x>', 'Re: A quick idea', T0), false);
     await crmReply(c, 'Re: A quick idea', new Date(T0.getTime() + 2 * 60_000));
     // Both records stay: the contact's, and the person's timeline. The person's is the copy.
@@ -206,6 +209,7 @@ describe('one email counts once in All outreach (PLAN 6 rule 2, 8.14)', () => {
 
   it('the same, the other way round: the CRM\'s mail sync first, then Outlook', async () => {
     const c = await alsoInCrm();
+    await reachedOut(c);
     await crmReply(c, 'Re: Pricing', T0);
     expect(await replies()).toEqual({ all: 1, cold: 0, crm: 1 });
     await recordColdReply(c.email!, outlook('<r2@x>', 'Re: Pricing', new Date(T0.getTime() + 3 * 60_000)), false);

@@ -186,7 +186,7 @@ export async function buildReports(user: SessionUser, today: LocalDate, filters?
     sentRows('all', period),
     dialRows('all', period),
     replyRows('all', period),
-    bookedRows('all', period),
+    bookedRows('all', period, { full: true }),
     heldRows('all', period, now, { full: true }),
     // For the channel table: what was skipped in the period, and what is due in it and still open.
     prisma.task.findMany({
@@ -296,10 +296,10 @@ export async function buildReports(user: SessionUser, today: LocalDate, filters?
     byFo.booked(f.rep ?? 'none');
     byPod.booked(f.pod ?? 'none');
     byCampaign.booked(f.campaignId ?? 'none');
-    // A booking counts for the products discussed on the call that booked it, else its campaign's (owner,
-    // 4 Dec 2026: most bookings are on calls outside any campaign, and were all "No product").
-    const discussed = f.products.filter((p) => p !== NO_PRODUCT);
-    for (const p of discussed.length ? [...new Set(discussed)] : productsOf(f.campaignId)) byProduct.booked(p);
+    // A meeting booked counts for the products it is tagged with (a cold booking: those its call's form
+    // says were discussed), else its campaign's.
+    const tagged = f.products.filter((p) => p !== NO_PRODUCT);
+    for (const p of tagged.length ? [...new Set(tagged)] : productsOf(f.campaignId)) byProduct.booked(p);
   }
 
   // Each channel: what was done and how we know, what was skipped, and what is still open.

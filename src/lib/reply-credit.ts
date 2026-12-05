@@ -6,6 +6,9 @@ import { prisma } from './db';
 /** The summary a logged call takes when the person answered: the one outbound touch that is a reply. */
 export const ANSWERED_CALL_PREFIX = 'Answered call:';
 
+/** The reply touch a rep records with "They replied" on a cold step (actions/tasks.ts): one per enrollment, its id after the prefix. */
+export const MARKED_REPLY_PREFIX = 'replied:';
+
 /**
  * A reply is a response from the person: a message that came in - an inbound email, call or
  * LinkedIn touch, machine answers (out-of-office, bounces, receipts, stored as `Auto-reply:`)
