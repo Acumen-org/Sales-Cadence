@@ -586,8 +586,11 @@ describe('a meeting Cadence already has', () => {
     // A recording made on 27 Nov for a meeting on 30 Nov. Microsoft is asked only once nothing else is wrong.
     microsoft({ item: { name: 'Tech Operation, Biz-ops and Data Squad deliverables-20261127_140057UTC-Meeting Recording.mp4', createdDateTime: '2026-11-27T14:35:12Z' } });
     expect(await reasonOf(bs, 94, {})).toBe(REASONS.recordingOtherDay('Tech Operation, Biz-ops and Data Squad deliverables-20261127_140057UTC-Meeting Recording.mp4', 'Fri, 27 Nov 2026', 'Mon, 30 Nov 2026'));
-    // A day either side is the time zones' doing: added.
-    microsoft({ item: { createdDateTime: '2026-12-01T03:10:00Z' } });
+    // The day before the meeting is never its recording (production, 8 Dec 2026: 7 Dec's team meeting on a row of 8 Dec).
+    microsoft({ item: { createdDateTime: '2026-11-29T22:00:00Z' } });
+    expect(await reasonOf(bs, 97, {})).toBe(REASONS.recordingOtherDay('Intro with Acme-20261130_140512-Meeting Recording.mp4', 'Sun, 29 Nov 2026', 'Mon, 30 Nov 2026'));
+    // The next day is a meeting that ran past midnight: added.
+    microsoft({ item: { createdDateTime: '2026-12-01T07:10:00Z' } });
     bs.state.rows.push(row(95, { 'External Attendee': `${otto.name} (${otto.email})` }));
     expect(await pass(bs)).toMatchObject({ imported: 1 });
 
