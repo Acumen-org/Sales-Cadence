@@ -11,7 +11,7 @@ const FORM_FIELDS: [FieldKey, string][] = [
   ['recording', 'Recording'],
   ['title', 'Title'],
   ['date', 'Date'],
-  ['bookedBy', 'Booked by'],
+  ['bookedBy', 'Booked by (when it names someone from Biz Ops: the prospect\'s owner in the CRM)'],
   ['team', 'Our team on the call'],
   ['prospects', 'Prospects'],
   ['products', 'Products'],

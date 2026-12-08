@@ -4,7 +4,7 @@ import { prisma } from '@/lib/db';
 import { getSettings, saveSettingsSection } from '@/lib/settings';
 import { baserowOverview, baserowStatus, classifyRecordingLink, runBaserowImport } from '@/lib/baserow/import';
 import { saveBaserowConnection, startBaserowFromNow } from '@/lib/baserow/setup';
-import { matchBooker, matchTeam, type TeamUser } from '@/lib/baserow/match';
+import { matchBooker, matchTeam, ownerAsBooker, type TeamUser } from '@/lib/baserow/match';
 import { cellText, parseAttendees, parseMeetingDate, parseOutcome, parseProducts, parseRow, parseTeam, MAPPED_FIELDS } from '@/lib/baserow/parse';
 import { REASONS } from '@/lib/baserow/reasons';
 import { NOT_EMAILED_KINDS } from '@/lib/bell-email/run';
@@ -206,9 +206,28 @@ describe('matching Baserow names to Cadence users', () => {
     expect(matchBooker('PIA.JALAN', users())).toMatchObject({ user: { id: pia.id } });
     expect(matchBooker('brij.mehra@acumen.example', users())).toMatchObject({ user: { id: brij.id } });
     expect(matchBooker('Alina Kolodny', users())).toMatchObject({ user: { id: alina.id } });
-    expect(matchBooker('bea.ops', users())).toEqual({ reason: REASONS.bookerRole('Bea Ops', 'Biz Ops') });
+    // A full name the email spells out, where Cadence knows them by less ("CS" is chandan.shah@).
+    expect(matchBooker('Chandan Shah', users())).toMatchObject({ user: { id: cs.id } });
+    // Biz Ops set the meeting up; they are not its booker, so the CRM owner is asked (ownerAsBooker).
+    expect(matchBooker('bea.ops', users())).toMatchObject({ scheduler: { id: bea.id } });
+    expect(matchBooker('Bea Ops', users())).toMatchObject({ scheduler: { id: bea.id } });
     expect(matchBooker('gone.person', users())).toEqual({ reason: 'Booked By "gone.person" is not an active Cadence user' });
     expect(matchBooker('', users())).toEqual({ reason: 'Booked By is empty' });
+    // A full name two addresses spell is nobody's.
+    const twins = [...users(), { id: 'u-3', name: 'Chandan S', email: 'chandan.shah@other.example', aliases: [], role: 'JUNIOR_FO' as const }];
+    expect(matchBooker('Chandan Shah', twins)).toEqual({ reason: REASONS.bookerAmbiguous('Chandan Shah', ['CS', 'Chandan S']) });
+  });
+
+  it('takes the booker from the prospects\' owner in the CRM when Biz Ops set the meeting up', () => {
+    const member: Record<string, string> = { [pia.id]: 'm-pia', [brij.id]: 'm-brij', [bea.id]: 'm-bea' };
+    const us = users().map((u) => ({ ...u, twentyMemberId: member[u.id] ?? null }));
+    const scheduler = us.find((u) => u.id === bea.id)!;
+    expect(ownerAsBooker(scheduler, ['m-pia'], us)).toMatchObject({ user: { id: pia.id } });
+    // The same owner twice, beside a prospect with none, is one booker.
+    expect(ownerAsBooker(scheduler, ['m-pia', null, 'm-pia'], us)).toMatchObject({ user: { id: pia.id } });
+    // An owner who does not book (Biz Ops), or who is not an active user, is nobody's booker.
+    expect(ownerAsBooker(scheduler, ['m-bea', 'm-gone', null], us)).toEqual({ reason: REASONS.bookerNoOwner('Bea Ops', 'Biz Ops') });
+    expect(ownerAsBooker(scheduler, ['m-pia', 'm-brij'], us)).toEqual({ reason: REASONS.bookerOwnersDiffer('Bea Ops', 'Biz Ops', ['Brij Mehra', 'Pia Jalan']) });
   });
 
   it('finds the team by full name, first name, initials or a cut-off name, and keeps the rest as guests', () => {
@@ -410,11 +429,13 @@ describe('when a row is ready', () => {
 
   it('names exactly what is wrong, each thing, and holds the row', async () => {
     microsoft();
+    // Nina has no owner in the CRM, so a row Biz Ops set up has no booker.
+    await prisma.personCache.update({ where: { id: nina.id }, data: { ownerMemberId: null } });
     const bs = await switchOn();
     const held = async (id: number, over: Record<string, unknown>) => { bs.state.rows.push(row(id, over)); await pass(bs); const s = await stateOf(id); expect(s?.status).toBe('WAITING'); return s!.reason; };
     expect(await held(20, { 'Meeting Subject': '  ' })).toBe('Meeting Subject is empty');
     expect(await held(21, { 'Meeting Date': 'sometime soon' })).toBe('Meeting Date "sometime soon" is not a date Cadence can read');
-    expect(await held(22, { 'Booked By': 'bea.ops' })).toBe('Booked By is Bea Ops, who is Biz Ops: the meeting form takes only a Junior FO, Senior FO, Sales Leader or Pod Manager as the booker');
+    expect(await held(22, { 'Booked By': 'bea.ops' })).toBe('Booked By is Bea Ops, who is Biz Ops, so the booker is the prospect\'s owner in the CRM, and no prospect here has an owner there who is a Junior FO, Senior FO, Sales Leader or Pod Manager');
     expect(await held(23, { 'Booked By': 'nobody.here' })).toBe('Booked By "nobody.here" is not an active Cadence user');
     expect(await held(24, { 'Our Team in a Call': 'Gurpreet Khanna' })).toBe('Nobody in Our Team in a Call (Gurpreet Khanna) is an active Cadence user');
     expect(await held(25, { 'External Attendee': 'Fairman, Curtis (Curtis.Fairman@Schwarz-Bank.example)' })).toBe('Curtis Fairman (curtis.fairman@schwarz-bank.example) is not in the CRM');
@@ -428,6 +449,38 @@ describe('when a row is ready', () => {
     // Everything wrong at once is listed at once.
     expect(await held(33, { 'Meeting Subject': null, 'Booked By': '', Product: '', 'External Attendee': '', 'Our Team in a Call': '' })).toBe('Meeting Subject is empty; Booked By is empty; Our Team in a Call is empty; External Attendee is empty; Product is empty');
     expect(await prisma.meeting.count()).toBe(0);
+  });
+
+  it('a meeting Biz Ops set up is booked by the prospect\'s owner in the CRM (production, 8 Dec 2026)', async () => {
+    microsoft();
+    await prisma.user.update({ where: { id: pia.id }, data: { twentyMemberId: 'm-pia' } });
+    await prisma.user.update({ where: { id: brij.id }, data: { twentyMemberId: 'm-brij' } });
+    // Known in Cadence by her first name; the workflow writes her full name, which her email spells.
+    await prisma.user.update({ where: { id: bea.id }, data: { name: 'Bea', twentyMemberId: 'm-bea' } });
+    await prisma.personCache.update({ where: { id: nina.id }, data: { ownerMemberId: 'm-brij' } });
+    // A second prospect owned by Biz Ops does not change who booked it.
+    await prisma.personCache.update({ where: { id: otto.id }, data: { ownerMemberId: 'm-bea' } });
+    const bs = await switchOn();
+    const both = `${nina.name} (${nina.email}), ${otto.name} (${otto.email})`;
+    bs.state.rows.push(row(60, { 'Booked By': 'Bea Ops', 'External Attendee': both }));
+    expect(await pass(bs)).toMatchObject({ imported: 1, held: 0, error: null });
+    const m = await prisma.meeting.findFirstOrThrow();
+    expect(m).toMatchObject({ bookedById: brij.id, createdById: null });
+    const audit = await prisma.auditLog.findFirstOrThrow({ where: { entityType: 'meeting', entityId: m.id, action: 'created' } });
+    expect(audit.details).toMatchObject({ baserowRowId: 60, bookerFrom: 'CRM owner', baserowBookedBy: 'Bea' });
+
+    // Prospects owned by two people who book: held, and the reason names both.
+    await prisma.personCache.update({ where: { id: otto.id }, data: { ownerMemberId: 'm-pia' } });
+    bs.state.rows.push(row(61, { 'Booked By': 'bea.ops', 'Meeting Date': 'December 1, 2026', 'External Attendee': both }));
+    await pass(bs);
+    expect(await stateOf(61)).toMatchObject({ status: 'WAITING', problem: true, reason: REASONS.bookerOwnersDiffer('Bea', 'Biz Ops', ['Brij Mehra', 'Pia Jalan']) });
+    // A row that names someone who books keeps them, whoever owns the prospect.
+    bs.state.rows.push(row(62, { 'Meeting Date': 'December 2, 2026', 'External Attendee': both, 'Meeting Outcome': 'no_recording', 'Recording Link': '' }));
+    expect(await pass(bs)).toMatchObject({ imported: 1 });
+    const named = await prisma.baserowMeetingRow.findUniqueOrThrow({ where: { tableId_rowId: { tableId: TABLE, rowId: 62 } }, include: { meeting: true } });
+    expect(named.meeting).toMatchObject({ bookedById: pia.id });
+    const namedAudit = await prisma.auditLog.findFirstOrThrow({ where: { entityType: 'meeting', entityId: named.meetingId!, action: 'created' } });
+    expect(namedAudit.details).not.toHaveProperty('bookerFrom');
   });
 
   it('finds a prospect listed under an additional address the CRM holds for them', async () => {

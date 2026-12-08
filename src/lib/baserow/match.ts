@@ -9,7 +9,7 @@ import { REASONS } from './reasons';
  * name, a first name, initials. A name that could be two people is nobody's: it is never guessed.
  */
 
-export type TeamUser = { id: string; name: string; email: string; aliases: string[]; role: Role };
+export type TeamUser = { id: string; name: string; email: string; aliases: string[]; role: Role; /** Their member id in Twenty: how a CRM person's owner is known. */ twentyMemberId?: string | null };
 
 const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ');
 const localPart = (email: string) => norm(email.split('@')[0] ?? '');
@@ -19,26 +19,44 @@ const addresses = (u: TeamUser) => [u.email, ...u.aliases.filter((a) => a.includ
 const only = <T>(hits: T[]): T | null => (hits.length === 1 ? hits[0] : null);
 
 /**
- * Who booked it: the active user whose email starts with this username, else whose email is exactly
- * this, else whose name is. The form takes only someone who does sales work as the booker
- * (ROLES_NEEDING_POD), and so does this.
+ * Who "Booked By" names: the active user whose email starts with this username, else whose email is
+ * exactly this, else whose name is, else whose email spells this name ("Shrutkirti Parasher" for
+ * shrutkirti.parasher@). The form takes only someone who does sales work as the booker
+ * (ROLES_NEEDING_POD). Someone else, Biz Ops who set the meeting up, comes back as `scheduler`: the
+ * booker is then the prospect's owner in the CRM (ownerAsBooker; owner, 8 Dec 2026).
  */
-export function matchBooker(raw: string, users: TeamUser[]): { user: TeamUser } | { reason: string } {
+export function matchBooker(raw: string, users: TeamUser[]): { user: TeamUser } | { scheduler: TeamUser } | { reason: string } {
   const text = norm(raw);
   if (!text) return { reason: REASONS.noBooker };
+  const dotted = words(text).join('.');
   for (const test of [
     (u: TeamUser) => addresses(u).some((a) => localPart(a) === text),
     (u: TeamUser) => addresses(u).includes(text),
     (u: TeamUser) => norm(u.name) === text,
+    (u: TeamUser) => Boolean(dotted) && addresses(u).some((a) => localPart(a) === dotted),
   ]) {
     const hits = users.filter(test);
     if (hits.length > 1) return { reason: REASONS.bookerAmbiguous(raw.trim(), hits.map((u) => u.name)) };
-    if (hits.length === 1) {
-      const user = hits[0];
-      return ROLES_NEEDING_POD.includes(user.role) ? { user } : { reason: REASONS.bookerRole(user.name, ROLE_LABELS[user.role]) };
-    }
+    if (hits.length === 1) return ROLES_NEEDING_POD.includes(hits[0].role) ? { user: hits[0] } : { scheduler: hits[0] };
   }
   return { reason: REASONS.bookerUnknown(raw.trim()) };
+}
+
+/**
+ * The booker when "Booked By" names someone who set the meeting up rather than booked it (Biz Ops):
+ * the prospects' owner in the CRM, as the team names the booker when they add a meeting by hand (30 of
+ * the 32 meetings in production on 8 Dec 2026 that had both). Owners who do not do sales work, or are
+ * not active users, do not count. One owner is the booker; none, or two different ones, is a reason.
+ */
+export function ownerAsBooker(scheduler: TeamUser, ownerMemberIds: (string | null)[], users: TeamUser[]): { user: TeamUser } | { reason: string } {
+  const role = ROLE_LABELS[scheduler.role];
+  const owners: TeamUser[] = [];
+  for (const id of ownerMemberIds) {
+    const owner = id ? users.find((u) => u.twentyMemberId === id && ROLES_NEEDING_POD.includes(u.role)) : undefined;
+    if (owner && !owners.includes(owner)) owners.push(owner);
+  }
+  if (owners.length === 1) return { user: owners[0] };
+  return { reason: owners.length ? REASONS.bookerOwnersDiffer(scheduler.name, role, owners.map((u) => u.name).sort((a, b) => a.localeCompare(b))) : REASONS.bookerNoOwner(scheduler.name, role) };
 }
 
 /**

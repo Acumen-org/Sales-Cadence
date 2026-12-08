@@ -15,7 +15,7 @@ import { extractRecordingUrl, parseMeetingLink } from '../meetings/providers';
 import { currentToken, mayReadFiles } from '../meetings/sharepoint-player';
 import { isRecapLink, parseRecapLink, recapRecording, type RecapIds } from '../meetings/teams-recap';
 import { cleanBaserowUrl, listFields, listRows, type BaserowConnection, type Failed } from './client';
-import { matchBooker, matchTeam, type TeamUser } from './match';
+import { matchBooker, matchTeam, ownerAsBooker, type TeamUser } from './match';
 import { FIELDS, ROW_ID_FIELD, parseRow, type FieldKey, type ListedPerson, type ParsedRow } from './parse';
 import { REASONS, joinReasons, personWords } from './reasons';
 
@@ -97,7 +97,11 @@ export async function highestRowId(c: BaserowConnection, rowIdFieldId: number | 
 // One row
 // ---------------------------------------------------------------------------
 
-type Ready = { fields: MeetingFields; teamIds: string[]; prospectIds: string[]; guests: ListedPerson[]; lookedUp: (RecapIds & { name: string }) | null };
+type Ready = {
+  fields: MeetingFields; teamIds: string[]; prospectIds: string[]; guests: ListedPerson[]; lookedUp: (RecapIds & { name: string }) | null;
+  /** Who "Booked By" named, when the booker was taken from the prospect's owner in the CRM instead. */
+  scheduledBy: string | null;
+};
 export type Decision =
   | { status: 'WAITING'; reason: string; /** Something an admin should put right; false for what clears by itself. */ problem: boolean }
   | { status: 'SKIPPED'; reason: string }
@@ -117,7 +121,7 @@ const NETWORK = /fetch failed|timeout|timed out|abort|ECONN|ENOTFOUND|EAI_AGAIN|
 
 export async function passContext(): Promise<PassContext> {
   const [users, notTeam] = await Promise.all([
-    prisma.user.findMany({ where: { active: true }, select: { id: true, name: true, email: true, aliases: true, role: true } }),
+    prisma.user.findMany({ where: { active: true }, select: { id: true, name: true, email: true, aliases: true, role: true, twentyMemberId: true } }),
     externalPeopleWhere({ keepBlocked: true }),
   ]);
   let access: Promise<GraphAccess> | null = null;
@@ -228,12 +232,21 @@ export async function evaluateRow(row: ParsedRow, ctx: PassContext, graphFetch: 
   if (!row.title) problems.push(REASONS.noTitle);
   if (!row.dateText) problems.push(REASONS.noDate);
   else if (!row.day) problems.push(REASONS.badDate(row.dateText));
-  const booker = matchBooker(row.bookedBy, ctx.users);
-  if ('reason' in booker) problems.push(booker.reason);
+  const prospects = await matchProspects(row.attendees, ctx);
+  // Biz Ops who set the meeting up is not its booker: the prospects' owner in the CRM is. Asked only
+  // once every prospect is found, so a row held for a prospect is not also held for their owner.
+  const named = matchBooker(row.bookedBy, ctx.users);
+  let booker: TeamUser | null = null;
+  if ('user' in named) booker = named.user;
+  else if ('reason' in named) problems.push(named.reason);
+  else if (prospects.ids.length && !prospects.problems.length) {
+    const owners = await prisma.personCache.findMany({ where: { id: { in: prospects.ids } }, select: { ownerMemberId: true } });
+    const owner = ownerAsBooker(named.scheduler, owners.map((p) => p.ownerMemberId), ctx.users);
+    if ('user' in owner) booker = owner.user; else problems.push(owner.reason);
+  }
   const team = matchTeam(row.team, ctx.users);
   if (!row.team.length) problems.push(REASONS.noTeam);
   else if (!team.userIds.length) problems.push(REASONS.teamUnknown(row.team.map((p) => p.name || p.email || '')));
-  const prospects = await matchProspects(row.attendees, ctx);
   problems.push(...prospects.problems);
 
   // Already in Cadence, whatever else the row lacks: same prospects, same day.
@@ -248,7 +261,8 @@ export async function evaluateRow(row: ParsedRow, ctx: PassContext, graphFetch: 
   const link: Link = notRecorded ? { kind: 'empty' } : classifyRecordingLink(row.recordingLink);
   if (!notRecorded && link.kind === 'empty') problems.push(REASONS.noRecording);
   if (link.kind === 'bad') problems.push(REASONS.notRecording);
-  if (problems.length || 'reason' in booker || !row.day) return hold(problems);
+  // A booker left unknown always comes with a reason: a prospect's, or its own.
+  if (problems.length || !booker || !row.day) return hold(problems);
 
   let sourceUrl = link.kind === 'url' ? link.url : '';
   let lookedUp: Ready['lookedUp'] = null;
@@ -268,9 +282,9 @@ export async function evaluateRow(row: ParsedRow, ctx: PassContext, graphFetch: 
     if (meetingId) return { status: 'DUPLICATE', meetingId, reason: REASONS.duplicateRecording };
   }
   // The form's own validation, on the same fields.
-  const parsed = MeetingSchema.safeParse({ title: row.title.slice(0, 200), sourceUrl, bookedById: booker.user.id, occurredAt: row.day, products: row.products.known, transcript: null, notRecorded });
+  const parsed = MeetingSchema.safeParse({ title: row.title.slice(0, 200), sourceUrl, bookedById: booker.id, occurredAt: row.day, products: row.products.known, transcript: null, notRecorded });
   if (!parsed.success) return hold([REASONS.notSaved(issueText(parsed.error.issues))]);
-  return { status: 'READY', ready: { fields: parsed.data, teamIds: team.userIds, prospectIds: prospects.ids, guests: team.guests, lookedUp } };
+  return { status: 'READY', ready: { fields: parsed.data, teamIds: team.userIds, prospectIds: prospects.ids, guests: team.guests, lookedUp, scheduledBy: 'scheduler' in named ? named.scheduler.name : null } };
 }
 
 // ---------------------------------------------------------------------------
@@ -345,7 +359,8 @@ export async function runBaserowImport(opts: { now?: Date; fetchImpl?: typeof fe
         const saved = await createMeeting(
           ready.fields,
           { teamIds: ready.teamIds, prospectIds: ready.prospectIds, guests: ready.guests.map((g) => ({ name: g.name || g.email, email: g.email })) },
-          { system: BASEROW_ACTOR, details: { baserowRowId: row.id, baserowTableId: tableId } },
+          // Where the booker came from, when Baserow named someone else: Activity shows both.
+          { system: BASEROW_ACTOR, details: { baserowRowId: row.id, baserowTableId: tableId, ...(ready.scheduledBy ? { bookerFrom: 'CRM owner', baserowBookedBy: ready.scheduledBy } : {}) } },
           {
             // The row turns IMPORTED in the meeting's own transaction: a row never makes two meetings.
             withMeeting: async (tx, meeting) => {
