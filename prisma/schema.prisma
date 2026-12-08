@@ -2112,6 +2112,8 @@ model ContactImport {
   leaseUntil  DateTime?
   /// What confirming did: counts and the contacts made, for the window's last step and the studio.
   result      Json?
+  /// The owners chosen at confirm (OwnerPlan), kept while the contacts are added after the answer.
+  plan        Json?
   appliedAt   DateTime?
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt

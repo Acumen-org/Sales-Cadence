@@ -5,8 +5,8 @@ import { userActor } from '@/lib/audit';
 import { resetEnvCache } from '@/lib/env';
 import { AI_NOT_SET_UP } from '@/lib/ai/connection';
 import { POST as fakeAi } from '@/app/api/test/fake-ai/chat/completions/route';
-import { createImport, importView, READ_STOPPED, runRead } from '@/lib/contact-import/store';
-import { applyImport } from '@/lib/contact-import/apply';
+import { ADD_STOPPED, createImport, importView, READ_STOPPED, runRead } from '@/lib/contact-import/store';
+import { applyImport, finishApply, startApply } from '@/lib/contact-import/apply';
 import { ownerChoices } from '@/lib/contact-import/owners';
 import type { ImportRow, OwnerPlan } from '@/lib/contact-import/types';
 import { resetDb, seedBasics, type Basics } from './helpers/db';
@@ -178,6 +178,59 @@ describe('Import contacts with Cadence AI (owner, 8 Dec 2026)', () => {
     await prisma.contactImport.update({ where: { id }, data: { leaseUntil: new Date(Date.now() - 1000) } });
     const v = await view(id, b.users.alisa.id);
     expect(v).toMatchObject({ status: 'FAILED', error: READ_STOPPED });
+  });
+
+  it('a read that finishes after the import was discarded does not bring it back', async () => {
+    const id = await createImport({ userId: b.users.alisa.id, fileName: 'a.csv', decoded: { kind: 'table', rows: TABLE, note: null }, podId: null, forCampaign: false });
+    const slow = (async (url: string, init: RequestInit) => {
+      // The person discards while the model is still answering.
+      await prisma.contactImport.update({ where: { id }, data: { status: 'DISCARDED' } });
+      return fetchImpl(url, init);
+    }) as unknown as typeof fetch;
+    await runRead(id, { fetchImpl: slow });
+    expect((await prisma.contactImport.findUniqueOrThrow({ where: { id } })).status).toBe('DISCARDED');
+  });
+
+  it('adds 500 people in one confirm, each owned as shared, and says how far it got', async () => {
+    const rows = [TABLE[0], ...Array.from({ length: 500 }, (_, i) => [`P${i}`, `L${i}`, `p${i}@f${i}.com`, `Firm ${i % 40}`, 'Advisor', ''])];
+    const id = await readyImport(b.users.alisa.id, rows);
+    const alisa = rep(b.users.alisa, 'SENIOR_FO', [b.pods.Alisa.id]);
+    const v = await view(id, alisa.id);
+    const t0 = Date.now();
+    const r = await applyImport(id, alisa, { rows: asSent(v.rows), plan: { mode: 'share', podId: b.pods.Alisa.id, foIds: [alisa.id, b.users.karson.id], method: 'even', keepFirms: true } }, actorOf(alisa));
+    const ms = Date.now() - t0;
+    console.log(`[contact-import] 500 people confirmed in ${ms} ms`);
+    expect(r).toMatchObject({ ok: true, result: { added: 500 } });
+    expect(await prisma.sandboxContact.count({ where: { source: 'CSV' } })).toBe(500);
+    const owners = await prisma.sandboxContact.groupBy({ by: ['ownerId'], where: { source: 'CSV' }, _count: { _all: true } });
+    // 40 firms of 12 or 13 people, kept together: evenly is 250 each.
+    expect(owners.map((o) => o._count._all)).toEqual([250, 250]);
+  }, 300_000);
+
+  it('adding that died part way can be confirmed again: those already added are not made twice', async () => {
+    const id = await readyImport(b.users.alisa.id);
+    const alisa = rep(b.users.alisa, 'SENIOR_FO', [b.pods.Alisa.id]);
+    const v = await view(id, alisa.id);
+    expect(await startApply(id, alisa, { rows: asSent(v.rows), plan: { mode: 'me', podId: b.pods.Alisa.id } })).toEqual({ ok: true });
+    // One of the two was added before the restart.
+    await readyContact(alisa.id, b.pods.Alisa.id, { firstName: 'Nora', lastName: 'Quinn', email: 'nora@quinn-wealth.com', source: 'CSV' });
+    await prisma.contactImport.update({ where: { id }, data: { leaseUntil: new Date(Date.now() - 1000) } });
+    const stopped = await view(id, alisa.id);
+    expect(stopped).toMatchObject({ status: 'READY', error: ADD_STOPPED });
+    const again = await applyImport(id, alisa, { rows: asSent(stopped.rows), plan: { mode: 'me', podId: b.pods.Alisa.id } }, actorOf(alisa));
+    expect(again).toMatchObject({ ok: true, result: { added: 1, leftOut: [{ name: 'Nora Quinn', reason: expect.stringMatching(/Already in Cold outreach/) }] } });
+    expect(await prisma.sandboxContact.count({ where: { email: 'nora@quinn-wealth.com' } })).toBe(1);
+  });
+
+  it('numbers typed for each FO still work when fewer turn out new at the moment of adding', async () => {
+    const id = await readyImport(b.users.alisa.id);
+    const alisa = rep(b.users.alisa, 'SENIOR_FO', [b.pods.Alisa.id]);
+    const v = await view(id, alisa.id);
+    const plan: OwnerPlan = { mode: 'share', podId: b.pods.Alisa.id, foIds: [alisa.id, b.users.karson.id], method: 'numbers', numbers: { [alisa.id]: 1, [b.users.karson.id]: 1 }, keepFirms: true };
+    expect(await startApply(id, alisa, { rows: asSent(v.rows), plan })).toEqual({ ok: true });
+    await readyContact(b.users.karson.id, b.pods.Alisa.id, { firstName: 'Omar', lastName: 'Reyes', email: 'omar@reyes-capital.com' });
+    const r = await finishApply(id, alisa, actorOf(alisa));
+    expect(r).toMatchObject({ ok: true, result: { added: 1 } });
   });
 
   it('reads a picture with the picture model, and says to check what it read', async () => {

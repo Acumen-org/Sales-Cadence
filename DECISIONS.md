@@ -1784,7 +1784,7 @@ Alyssa rang The Brasserie (a restaurant, booking the Kirk Baker lunch) six times
 
 - **Not a sales call, at any age.** The rep marks a waiting call from its form (under "Who did you speak to?", and in the form's footer); a Sales Leader or Pod Manager of the call's pod, or an admin, marks any call with no filled form, closed without one included, from the call page. It counts nowhere (it sets `discardedAt`, which every count and queue already leaves out), its touch goes, the step it was for stays open, and what it was is kept on the call for leaders. A call whose form was filled in was a sales call and stays one. An unmatched call can take the rep's other waiting calls to the same number with it. Discard (a call made by mistake, within a day) is unchanged.
 - **A firm's line names the firm.** When everyone a shared line rings works at one firm, the waiting notice, the Call button's block, the form and the call page say "Dahring | Cusmano and Associates (firm line)" instead of the number.
-- Alyssa's six Brasserie calls were closed without a form on production the same day, at the owner's request.
+- Alyssa's six Brasserie calls were closed without a form on production the same day, at the owner's request, and once this shipped, marked Not a sales call, so they count nowhere.
 
 ## Import contacts with Cadence AI (owner, 8 December 2026)
 
@@ -1797,4 +1797,5 @@ The owner: "when someone starts a campaign, I want them to be able to upload a f
 - **At most 500 people at once**, in the window and on the server. A table over 5,000 rows, text over about 80 pages and files over 15 MB are refused with what to do instead.
 - **In a cold campaign**, "Import a file" beside Your contacts: new contacts and people already in Cold outreach join the campaign, and their owners join the FOs who run it.
 - **When the model fails**, the importer is told and Biz Ops get one Cadence AI ticket, kept up to date, closed by the next read that works or by an admin changing the settings. No model connected is no ticket: the window says so.
+- **Reading and adding run after the answer, and the window counts.** A slow self-hosted model can take minutes on a part, and 500 contacts took 16 s on a fast machine (more on the small server), so neither waits inside one request. Each holds a lease kept fresh every minute while it works: one that died with a restart says so ("Import the file again"; "confirm again to add the rest"), and nothing it writes late brings back an import that was discarded or given up on. Numbers typed for each FO are the most each gets when fewer turn out new at the moment of adding.
 - Imports nobody confirms are deleted after a day; what was uploaded is cleared as soon as it is read. New contacts' history says "Imported from a file with Cadence AI"; their source is From a file.

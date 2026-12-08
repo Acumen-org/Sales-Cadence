@@ -85,6 +85,29 @@ test('an admin cannot own contacts: the window needs FOs before it goes on, and 
   expect(owned.every((c) => c.ownerId)).toBe(true);
 });
 
+test('starting a cold campaign: the imported people become its contacts, and their owner one of the FOs who run it', async ({ page }) => {
+  await signIn(page, 'alisa@cadence.local');
+  await page.goto('/campaigns/new?audience=cold');
+  await page.getByLabel('Campaign pod').selectOption({ label: "Alisa's pod" });
+  const contacts = page.getByRole('heading', { name: /Your contacts/ });
+  await expect(contacts).toContainText('0');
+  await page.getByRole('button', { name: 'Import a file' }).click();
+  const win = page.getByRole('dialog', { name: 'Import contacts' });
+  await expect(win.getByRole('heading', { name: 'Import contacts into this campaign' })).toBeVisible();
+  await win.getByLabel(/Or paste the text/).fill([`Dana Pike${stamp}, Partner, Pike Wealth, dana${stamp}@pike-wealth.com`, `Eli Moss${stamp}, CIO, Moss Capital, eli${stamp}@moss-capital.com`].join('\n'));
+  await win.getByRole('button', { name: 'Read with Cadence AI' }).click();
+  await expect(win.getByText(/Read 2 people/)).toBeVisible({ timeout: 30_000 });
+  await win.getByRole('button', { name: 'Next: owners' }).click();
+  await expect(win.getByText("Pod: Alisa's pod (the campaign's)")).toBeVisible();
+  await win.getByLabel(/^Me/).check();
+  await win.getByRole('button', { name: 'Next: confirm' }).click();
+  await win.getByRole('button', { name: 'Add 2 to the campaign' }).click();
+  await expect(win.getByText('Added 2 contacts.')).toBeVisible({ timeout: 60_000 });
+  await win.getByRole('button', { name: 'Close' }).click();
+  await expect(contacts).toContainText('2');
+  await expect(page.getByRole('checkbox', { name: 'Alisa Senior' })).toBeChecked();
+});
+
 test('discarding adds nothing', async ({ page }) => {
   await signIn(page, 'alisa@cadence.local');
   await page.goto('/cold-outreach');
