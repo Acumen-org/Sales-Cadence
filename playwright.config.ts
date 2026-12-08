@@ -59,6 +59,11 @@ export default defineConfig({
       // reads calls from the in-memory Twilio stand-in.
       BELLWETHER_API_KEY: 'e2e-bellwether-key-not-a-secret-000000000000',
       CADENCE_FAKE_TWILIO: '1',
+      // Cadence AI's model: the stand-in model server the app serves itself in mock mode (contact import).
+      // 127.0.0.1, not localhost: the server's own fetch resolves localhost to ::1, where nothing listens.
+      CADENCE_AI_URL: `http://127.0.0.1:${PORT}/api/test/fake-ai`,
+      CADENCE_AI_MODEL: 'fake-model',
+      CADENCE_AI_PICTURE_MODEL: 'fake-vision',
       ...(process.env.E2E_MICROSOFT_LOGIN_URL ? {
         MICROSOFT_CLIENT_ID: '0f0f0f0f-0000-4000-8000-00000000c1d0',
         MICROSOFT_TENANT_ID: '0e0e0e0e-0000-4000-8000-0000000071d0',

@@ -281,6 +281,20 @@ export const BaserowSettingsSchema = z.object({
   turnedOnAt: z.string().nullable().default(null),
 });
 
+/**
+ * Cadence AI's model (owner, 8 Dec 2026): any server that speaks the OpenAI chat completions API, so an
+ * open-source model the team runs itself (vLLM, Ollama, LM Studio, llama.cpp) or a hosted one (OpenRouter,
+ * Together, Groq). Entered by an admin in Settings > Cadence AI; CADENCE_AI_URL, CADENCE_AI_KEY,
+ * CADENCE_AI_MODEL and CADENCE_AI_PICTURE_MODEL, when set, win. The key is stored like the Twenty key and
+ * never sent to a browser. `pictureModel` reads photos and screenshots; blank: pictures are not read.
+ */
+export const AiSettingsSchema = z.object({
+  url: z.string().trim().max(300).default(''),
+  key: z.string().trim().max(500).default(''),
+  model: z.string().trim().max(200).default(''),
+  pictureModel: z.string().trim().max(200).default(''),
+});
+
 // .prefault, not .default: Zod 4 returns a default as given, so only a parsed {} fills in each
 // section's own defaults (what .default({}) did in Zod 3).
 export const SettingsSchema = z.object({
@@ -296,6 +310,7 @@ export const SettingsSchema = z.object({
   email: EmailSettingsSchema.prefault({}),
   salesPortal: SalesPortalSettingsSchema.prefault({}),
   baserow: BaserowSettingsSchema.prefault({}),
+  ai: AiSettingsSchema.prefault({}),
 });
 
 export type Settings = z.infer<typeof SettingsSchema>;

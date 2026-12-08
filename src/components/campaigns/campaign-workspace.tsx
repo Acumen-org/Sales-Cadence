@@ -9,6 +9,8 @@ import { eventChoicesAction } from '@/lib/actions/sales-portal';
 import type { PortalEvent } from '@/lib/sales-portal';
 import { optionLabel } from '@/lib/twenty/labels';
 import { PeoplePicker } from './people-picker';
+import { ImportContactsButton } from '@/components/sandbox/import-contacts';
+import type { ImportResult } from '@/lib/contact-import/types';
 import { OutreachBuilder } from './outreach-builder';
 import { CampaignCalendarView } from './campaign-calendar';
 import { Field } from '@/components/ui';
@@ -27,8 +29,10 @@ type SaveState = 'idle' | 'saving' | 'saved' | 'failed';
  * reached, the paces that fill the most working days, and who was left out and why. Publishing
  * sends the request again and the server refits it; the fingerprint proves it is the plan shown.
  */
-export function CampaignWorkspace({ initial, pods, products, campaignId, revision: initialRevision, canPublish = true, status, today, audience = 'CRM', contactBase = '/people', section, eventsConnected = false }: {
+export function CampaignWorkspace({ initial, pods, products, campaignId, revision: initialRevision, canPublish = true, status, today, audience = 'CRM', contactBase = '/people', section, eventsConnected = false, importAvailable = false }: {
   initial: CampaignDraft; pods: WorkspacePod[]; products: string[]; campaignId?: string; revision?: string; canPublish?: boolean; status?: string; today: string;
+  /** A cold campaign: Cadence AI is connected, so "Import a file" reads a file into its contacts (owner, 8 Dec 2026). */
+  importAvailable?: boolean;
   /** The Sales Portal is connected (Settings > Sales Portal): People asks whether this is an event campaign. */
   eventsConnected?: boolean;
   /** SANDBOX: a cold campaign, fixed when it is made (W7, B045): cold contacts, the cold checks, and who claims whom. */
@@ -115,6 +119,13 @@ export function CampaignWorkspace({ initial, pods, products, campaignId, revisio
 
   const change = (next: CampaignDraft) => { setHold(null); setUndo(null); generation.current++; edits.current++; dirty.current = true; setDraft(next); setReview(null); setSaveState(s => s === 'saving' ? s : 'idle'); setError(null); };
   const patch = (part: Partial<CampaignDraft>) => change({ ...draft, ...part });
+  // A file imported with Cadence AI (owner, 8 Dec 2026): its contacts join the campaign, and their owners join the FOs who run it.
+  const addImported = (r: ImportResult) => {
+    const d = latest.current;
+    const podFos = pods.find(p => p.id === d.podId)?.fos ?? [];
+    const newFos = r.ownerIds.filter(oid => podFos.some(f => f.id === oid) && !d.fos.some(f => f.id === oid));
+    change({ ...d, personIds: [...new Set([...d.personIds, ...r.contactIds])], fos: [...d.fos, ...newFos.map(oid => ({ id: oid, batchSize: d.defaultBatchSize }))] });
+  };
   const flow = draft.flows.find(f => f.id === activeFlow) ?? draft.flows[0];
   const pod = pods.find(p => p.id === draft.podId);
   // While step 02 re-checks after an edit, the last plan stays on screen with its buttons waiting,
@@ -264,7 +275,7 @@ export function CampaignWorkspace({ initial, pods, products, campaignId, revisio
       </section>
       {(eventsConnected || draft.event) && <EventQuestion value={draft.event ?? null} podId={draft.podId} connected={eventsConnected} onChange={event => patch({ event })} />}
       <section className="surface p-5"><div className="mb-4 flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-semibold">Who will run this campaign?</h2>{cold && <p className="mt-1 text-sm text-ink-600">A contact nobody owns is claimed by the FO who runs it when the campaign starts. A contact someone owns stays theirs, so pick its owner too.</p>}</div><label className="flex items-center gap-3 text-sm">New people a day<input aria-label="Default new people per day" className="!w-20 !font-medium" type="number" min={1} max={500} value={draft.defaultBatchSize || ''} onChange={e => { const n = Number(e.target.value); patch({ defaultBatchSize: n, fos: draft.fos.map(f => f.batchSize === draft.defaultBatchSize ? { ...f, batchSize: n } : f) }); }} /></label></div>{pod && !pod.fos.length && <p className="text-sm text-ink-500">No FOs work in {pod.name}.</p>}<div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{pod?.fos.map(fo => { const selected = draft.fos.find(f => f.id === fo.id); return <div key={fo.id} className={`flex items-center justify-between gap-2 rounded-xl border p-3 ${selected ? 'border-brand-200 bg-brand-50/40' : 'border-line'}`}><label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" checked={!!selected} onChange={() => patch({ fos: selected ? draft.fos.filter(f => f.id !== fo.id) : [...draft.fos, { id: fo.id, batchSize: draft.defaultBatchSize }] })} />{fo.name}{selected && review?.droppedFos.some(d => d.id === fo.id) && <span className="text-xs font-normal text-ink-500">Sends nothing: {review.droppedFos.find(d => d.id === fo.id)!.reason}</span>}</label>{selected && <input type="number" aria-label={`${fo.name} new people per day`} min={1} max={500} value={selected.batchSize || ''} className="!w-20 !font-medium" onChange={e => patch({ fos: draft.fos.map(f => f.id === fo.id ? { ...f, batchSize: Number(e.target.value) } : f) })} />}</div>; })}</div></section>
-      <section className="surface p-5"><div className="mb-4 flex flex-wrap items-center justify-between gap-2"><h2 className="font-semibold">{cold ? 'Your contacts' : 'Your audience'} <span className="ml-1.5 font-normal tabular-nums text-ink-500">{draft.personIds.length}</span></h2></div><PeoplePicker audience={audience} campaignPodId={draft.podId} campaignFoIds={draft.fos.map(f => f.id)} campaignId={id} key={draft.podId} initialPod={pod?.podOwnerValue} value={draft.personIds} onChange={personIds => { setSubset(s => s.filter(id => personIds.includes(id))); patch({ personIds, assignments: Object.fromEntries(Object.entries(draft.assignments).filter(([id]) => personIds.includes(id))) }); }} /></section>
+      <section className="surface p-5"><div className="mb-4 flex flex-wrap items-center justify-between gap-2"><h2 className="font-semibold">{cold ? 'Your contacts' : 'Your audience'} <span className="ml-1.5 font-normal tabular-nums text-ink-500">{draft.personIds.length}</span></h2>{cold && draft.podId && <ImportContactsButton available={importAvailable} campaign={{ podId: draft.podId, onAdded: addImported }} />}</div><PeoplePicker audience={audience} campaignPodId={draft.podId} campaignFoIds={draft.fos.map(f => f.id)} campaignId={id} key={draft.podId} initialPod={pod?.podOwnerValue} value={draft.personIds} onChange={personIds => { setSubset(s => s.filter(id => personIds.includes(id))); patch({ personIds, assignments: Object.fromEntries(Object.entries(draft.assignments).filter(([id]) => personIds.includes(id))) }); }} /></section>
     </>}
     {tab === 0 && review && !review.calendar.valid && review.stage === 'people' && <div ref={feedback} className="space-y-3"><PlannerFeedback review={review} onApply={applySuggestion} busy={pending || planning} />{review.leftOut.length > 0 && <LeftOutList leftOut={review.leftOut} pod={pod} contactBase={contactBase} onAddFo={addFo} busy={pending} />}</div>}
     {tab === 1 && view && !view.calendar.valid && <div ref={feedback} className="scroll-mt-4"><PlannerFeedback review={view} onApply={applySuggestion} onBack={() => setTab(0)} busy={pending || planning || stale} /></div>}

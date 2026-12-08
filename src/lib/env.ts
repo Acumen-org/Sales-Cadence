@@ -78,6 +78,14 @@ const EnvSchema = z.object({
    */
   SALES_PORTAL_URL: z.string().optional(),
   SALES_PORTAL_EVENTS_KEY: z.string().optional(),
+  /**
+   * Cadence AI's model server (owner, 8 Dec 2026): any OpenAI-compatible chat completions server. Each
+   * overrides what an admin saved under Settings > Cadence AI.
+   */
+  CADENCE_AI_URL: z.string().optional(),
+  CADENCE_AI_KEY: z.string().optional(),
+  CADENCE_AI_MODEL: z.string().optional(),
+  CADENCE_AI_PICTURE_MODEL: z.string().optional(),
   WORKER_TICK_SECONDS: z.coerce.number().int().positive().default(300),
   CRM_SYNC_SECONDS: z.coerce.number().int().min(15).max(300).default(60),
   RECONCILE_HOUR: z.coerce.number().int().min(0).max(23).default(2),

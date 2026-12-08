@@ -16,6 +16,8 @@ import { PeopleToolbar } from '@/components/people/people-toolbar';
 import { NeedsNewOwner } from '@/components/sandbox/needs-new-owner';
 import { ColdOutreachHeader } from '@/components/sandbox/section-tabs';
 import { AddContactButton } from '@/components/sandbox/add-contact';
+import { ImportContactsButton } from '@/components/sandbox/import-contacts';
+import { aiConnection } from '@/lib/ai/connection';
 import { QuickViews } from '@/components/sandbox/quick-views';
 import { RememberList } from '@/components/sandbox/list-link';
 import { TaskFlash } from '@/components/tasks/task-flash';
@@ -34,12 +36,14 @@ export default async function ColdOutreachPage({ searchParams }: { searchParams:
   const sp = await searchParams;
   const mayWork = !isBizOps(user) && (isAdmin(user) || needsPod(user.role));
   const looksAfterLeavers = isAdmin(user) || isPodLeader(user);
-  const [list, owners, stranded, settings] = await Promise.all([
+  const [list, owners, stranded, settings, ai] = await Promise.all([
     listContacts(user, sp),
     // Assign offers the reps this reader may give contacts to (B119, B208).
     assignableOwners(user),
     looksAfterLeavers ? needsNewOwner(isAdmin(user) ? null : user.podIds) : Promise.resolve([]),
     getSettings(),
+    // Import a file needs a model (owner, 8 Dec 2026); without one its window says so.
+    mayWork ? aiConnection() : Promise.resolve(null),
   ]);
   const { params, scope } = list;
   const myPods = list.pods.filter((p) => isAdmin(user) || user.podIds.includes(p.id));
@@ -54,7 +58,7 @@ export default async function ColdOutreachPage({ searchParams }: { searchParams:
       <ViewHeader
         title={params.view === 'any' ? 'Search results' : VIEW_LABELS[params.view]}
         meta={`${list.total} result${list.total === 1 ? '' : 's'}`}
-        actions={mayWork ? <AddContactButton pods={myPods} owns={needsPod(user.role)} /> : null}
+        actions={mayWork ? <span className="flex flex-wrap items-center gap-2"><ImportContactsButton available={Boolean(ai)} /><AddContactButton pods={myPods} owns={needsPod(user.role)} /></span> : null}
       />
       <QuickViews tabs={list.tabs} current={params.view} />
       <Toolbar className="pt-3">

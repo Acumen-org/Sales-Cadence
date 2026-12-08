@@ -1817,6 +1817,10 @@ enum TicketKind {
   BASEROW_ROW
   /// Meetings from Baserow stopped working: Baserow refused or could not be reached, or a pass failed.
   BASEROW_CONNECTION
+  /// Cadence AI could not read a file someone imported: the model server refused, could not be reached,
+  /// or answered with something unusable (owner, 8 Dec 2026). One open at a time; it closes itself
+  /// once a file is read again.
+  AI_IMPORT
 }
 
 /// A question someone raises for Biz Ops, who look into it and close it with a note (D4, owner, 5
@@ -2076,4 +2080,42 @@ model LinkedInFollowUp {
   @@index([state, foUserId])
   @@index([personId, state])
   @@index([sandboxContactId, state])
+}
+
+/// A file of contacts someone is importing into Cold outreach with Cadence AI (owner, 8 Dec 2026). It
+/// lives while the import window is open: read, checked and given owners there, and nothing reaches
+/// Cold outreach until the person confirms. What was uploaded is cleared once it is read; an import
+/// not confirmed within a day is deleted.
+model ContactImport {
+  id          String    @id @default(uuid())
+  /// Who uploaded it: only they see it and confirm it.
+  createdById String
+  /// READING (the model is reading it), READY (rows to check), FAILED, APPLIED, DISCARDED.
+  status      String    @default("READING")
+  fileName    String
+  /// table | text | picture: how it is read.
+  fileKind    String
+  /// What was uploaded, until it is read: the text or table as JSON, or a picture as base64.
+  source      String?
+  mediaType   String?
+  /// From a cold campaign: its pod, which every new contact goes to.
+  podId       String?
+  forCampaign Boolean   @default(false)
+  /// { step, done, total } while reading, for the window.
+  progress    Json?
+  /// The people read: ImportRow[] (src/lib/contact-import/types.ts).
+  rows        Json?
+  /// What the reader wants the person to know: a table's header row, rows it could not use.
+  notes       Json?
+  error       String?
+  /// While a read runs, until when: a read past it died and says so.
+  leaseUntil  DateTime?
+  /// What confirming did: counts and the contacts made, for the window's last step and the studio.
+  result      Json?
+  appliedAt   DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([createdById, createdAt])
+  @@index([status, updatedAt])
 }

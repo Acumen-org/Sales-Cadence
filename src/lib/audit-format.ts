@@ -95,6 +95,7 @@ const TITLES: Record<string, string> = {
   call_placed: 'Call started from Cadence',
   call_discarded: 'Call discarded as a mistake',
   call_not_sales: 'Call marked not a sales call',
+  applied: 'Contacts imported',
   contact_chosen: 'Who the call was with chosen',
   rep_chosen: 'Rep given to the call',
   form_reassigned: 'Call form handed to a colleague',
@@ -395,6 +396,8 @@ function describe(action: string, details: Details, actorLabel: string | null, e
     case 'deleted':
     case 'restored':
       if (entityType === 'ticket' && action === 'updated' && str(d.kind) === 'BASEROW_ROW') return { title: `Ticket brought up to date: the row is held for something else now${by}`, fields: str(d.reason) ? [{ label: 'Now', value: str(d.reason)! }] : [] };
+      // Owner, 8 Dec 2026: imported from a file with Cadence AI.
+      if (entityType === 'sandbox_contact' && action === 'created' && str(d.source) === 'CSV') return { title: `Imported from a file with Cadence AI${by}`, fields: [] };
       if (titled) return { title: `${titled}${by}`, fields: [] };
       return { title: `${action === 'created' ? 'Created' : action === 'updated' ? 'Changed' : action === 'deleted' ? 'Deleted' : 'Restored'}${by}`, fields: [] };
     default:

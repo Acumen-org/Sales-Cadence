@@ -303,6 +303,7 @@ New environment variables. Secrets go in the Nomad variable `nomad/jobs/cadence`
 | `TWILIO_API_URL` | no | tests only | - | Points the Twilio client at a stand-in. Leave unset in production. |
 | `CADENCE_FAKE_TWILIO` | no | tests only | - | `1` uses the in-memory Twilio. Refused in production unless mock mode is allowed. |
 | `SALES_PORTAL_URL`, `SALES_PORTAL_EVENTS_KEY` | the key is | not needed (December 2026) | web | Optional. An admin enters the Sales Portal's address and its events key in Settings > Sales Portal; these override that page if set. Unset in both: the campaign studio does not ask about events. |
+| `CADENCE_AI_URL`, `CADENCE_AI_KEY`, `CADENCE_AI_MODEL`, `CADENCE_AI_PICTURE_MODEL` | the key is | not needed (December 2026) | web | Optional. Cadence AI's model server for importing contacts: any OpenAI-compatible server (vLLM, Ollama, LM Studio, llama.cpp, or hosted). An admin enters them in Settings > Cadence AI; these override that page if set. http only for a server on your own network. Unset in both: Import a file says no model is connected. |
 
 Existing variables the feature relies on: `TWENTY_API_KEY` (its role must allow creating People,
 Companies and Notes, and deleting People and Companies for undo), `CADENCE_DRY_RUN` (still stops

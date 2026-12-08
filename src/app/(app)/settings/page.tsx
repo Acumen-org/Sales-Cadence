@@ -28,9 +28,8 @@ import { SyncNowButton } from '@/components/settings/sync-now-button';
 import type { ContinuousSyncState } from '@/lib/continuous-sync';
 import { DiscardWriteButton, RetryWriteButton } from '@/components/settings/retry-write-button';
 import { MatchingForm, RulesForm, SyncForm, TwentyConnectionForm } from '@/components/settings/settings-forms';
-import { getMeetingAnalyzer } from '@/lib/meetings/analysis';
 import { ASSISTANT_NAME, ASSISTANT_SETTINGS_TAB } from '@/lib/workspace';
-import { IconAssistant } from '@/components/icons';
+import { AiTab } from '@/components/settings/ai-tab';
 import { describeEventResult } from '@/lib/event-results';
 import { microsoftRedirectUri, signInMethods } from '@/lib/auth/microsoft';
 import { SignInForm } from '@/components/settings/sign-in-form';
@@ -82,7 +81,7 @@ const GROUPS = [
   ] },
   { label: 'Integrations', items: [
     { key: 'api', label: 'API keys', about: 'Keys other systems use to read Cadence.' },
-    { key: ASSISTANT_SETTINGS_TAB, label: ASSISTANT_NAME, about: 'The assistant that analyses meetings and drafts.' },
+    { key: ASSISTANT_SETTINGS_TAB, label: ASSISTANT_NAME, about: 'The model that reads imported contact files, and later meetings and drafts.' },
   ] },
 ];
 const TABS = GROUPS.flatMap((g) => g.items);
@@ -139,7 +138,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       {tab === 'linkedin' ? <Suspense fallback={loading}><LinkedInTab timezone={user.timezone} /></Suspense> : null}
       {tab === 'sales-portal' ? <SalesPortalTab /> : null}
       {tab === 'blocked' ? <BlockedTab timezone={user.timezone} /> : null}
-      {tab === ASSISTANT_SETTINGS_TAB ? <AssistantTab /> : null}
+      {tab === ASSISTANT_SETTINGS_TAB ? <AiTab /> : null}
       {tab === 'api' ? <ApiKeysTab timezone={user.timezone} /> : null}
       {tab === 'activity' ? <ActivityTab /> : null}
       </div>
@@ -148,18 +147,6 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   );
 }
 
-function AssistantTab() {
-  const analyzer = getMeetingAnalyzer();
-  const connected = analyzer.name !== 'local-stats';
-  return <Card title={<span className="flex items-center gap-2"><IconAssistant size={18} />{ASSISTANT_NAME}</span>}>
-    <div className="space-y-4 p-5"><KeyValue items={[
-      { k: 'Model provider', v: <Badge tone={connected ? 'green' : 'gray'}>{connected ? analyzer.name : 'Not connected'}</Badge> },
-      { k: 'Meeting analysis', v: <Badge tone={connected ? 'green' : 'gray'}>{connected ? 'Available' : 'Needs a provider'}</Badge> },
-      { k: 'Suggested approach', v: <Badge tone={connected ? 'green' : 'gray'}>{connected ? 'Available' : 'Needs a provider'}</Badge> },
-      { k: 'Talk time', v: <Badge tone="green">Local</Badge> },
-    ]} /></div>
-  </Card>;
-}
 
 /** Read API keys (Notes/public-api-2026-11-08/CONTRACT.md): each with its last 25 requests. */
 async function ApiKeysTab({ timezone }: { timezone: string }) {
