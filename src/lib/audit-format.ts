@@ -45,6 +45,9 @@ export function seenWords(evidenceId: string | null | undefined): string {
  * Actions whose words need nothing from their details: the title, before " by <who>". Entity-specific
  * ones are keyed "<entityType>:<action>" and win over the plain key.
  */
+/** What closing a Baserow ticket did (src/lib/baserow/tickets.ts). */
+const BASEROW_OUTCOMES: Record<string, string> = { added: 'Added as a meeting', already_in_cadence: 'Already in Cadence', put_right: 'Put right', left_out: 'Row left out', working: 'Working again', switched_off: 'Switched off' };
+
 const TITLES: Record<string, string> = {
   // A cold contact: in, worked, handed on, out (W2, W3, W5).
   'sandbox_contact:created': 'Added to Cold outreach',
@@ -361,8 +364,12 @@ function describe(action: string, details: Details, actorLabel: string | null, e
       return { title: `Call form filled in${by}`, fields: str(d.outcome) ? [{ label: 'Outcome', value: words(str(d.outcome)!) }] : [] };
     case 'closed':
       if (entityType === 'numberCheck') return { title: `${TITLES['numberCheck:closed']}${by}`, fields: [] };
+      // Baserow tickets (8 Dec 2026) say what became of the row or the connection.
+      if (str(d.kind)?.startsWith('BASEROW')) return { title: `Ticket closed${by}`, fields: str(d.outcome) ? [{ label: 'Result', value: BASEROW_OUTCOMES[str(d.outcome)!] ?? words(str(d.outcome)!) }] : [] };
       return { title: `Ticket closed${by}`, fields: str(d.outcome) ? [{ label: 'Opt-out', value: str(d.outcome) === 'lifted' ? 'Lifted' : 'Kept' }] : [] };
     case 'raised':
+      if (str(d.kind) === 'BASEROW_ROW') return { title: `Ticket raised: a Baserow row Cadence could not add as a meeting${by}`, fields: num(d.baserowRowId) ? [{ label: 'Baserow row', value: String(num(d.baserowRowId)) }] : [] };
+      if (str(d.kind) === 'BASEROW_CONNECTION') return { title: `Ticket raised: meetings from Baserow stopped coming in${by}`, fields: [] };
       return { title: `${TITLES[`${entityType}:raised`] ?? TITLES['ticket:raised']}${by}`, fields: [] };
     case 'started': {
       const left = Array.isArray(d.leftOut) ? d.leftOut.length : num(d.leftOut);
@@ -386,6 +393,7 @@ function describe(action: string, details: Details, actorLabel: string | null, e
     case 'updated':
     case 'deleted':
     case 'restored':
+      if (entityType === 'ticket' && action === 'updated' && str(d.kind) === 'BASEROW_ROW') return { title: `Ticket brought up to date: the row is held for something else now${by}`, fields: str(d.reason) ? [{ label: 'Now', value: str(d.reason)! }] : [] };
       if (titled) return { title: `${titled}${by}`, fields: [] };
       return { title: `${action === 'created' ? 'Created' : action === 'updated' ? 'Changed' : action === 'deleted' ? 'Deleted' : 'Restored'}${by}`, fields: [] };
     default:

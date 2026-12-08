@@ -24,14 +24,16 @@ import { COLD_CONTACT_BASE, coldRef, personRef, subjectHref } from './subject';
  *   meeting_declined      a meeting was declined: Biz Ops, the booked-by FO and whoever added it are told why
  *   meeting_added_back    a declined meeting was added back, for the booked-by FO and whoever added it
  *   meeting_kudos         a colleague's cheer on a meeting you booked (Meetings > Top bookers > Latest wins)
- *   baserow_row_held      a row of the Baserow meetings table cannot become a meeting until something is put right; admins and Biz Ops, once per row
+ *   baserow_row_held      a row of the Baserow meetings table cannot become a meeting until something is put right: a ticket
+ *                         opened for it (8 Dec 2026); admins and Biz Ops, once per ticket
+ *   baserow_connection    Meetings from Baserow has not worked for 30 minutes: a ticket opened for it; admins and Biz Ops
  *
  * Read and unread work as they always have: "Mark read" marks everything up to the moment the list
  * was opened (`User.notificationsReadAt`); a Notification row also keeps its own `readAt`, set then
  * or when it is answered (a suggestion accepted or dismissed).
  */
 
-export type NotificationKind = 'reply' | 'bounce' | 'possible_bounce' | 'compliance_alert' | 'next_step_suggestion' | 'call_flag' | 'move_finished' | 'retention_warning' | 'campaign_published' | 'campaign_back_to_draft' | 'health_alert' | 'campaign_launch_failed' | 'meeting_approval' | 'meeting_declined' | 'meeting_added_back' | 'meeting_kudos' | 'baserow_row_held';
+export type NotificationKind = 'reply' | 'bounce' | 'possible_bounce' | 'compliance_alert' | 'next_step_suggestion' | 'call_flag' | 'move_finished' | 'retention_warning' | 'campaign_published' | 'campaign_back_to_draft' | 'health_alert' | 'campaign_launch_failed' | 'meeting_approval' | 'meeting_declined' | 'meeting_added_back' | 'meeting_kudos' | 'baserow_row_held' | 'baserow_connection';
 
 type Tx = Prisma.TransactionClient | typeof prisma;
 
@@ -224,13 +226,26 @@ export function bellWords(n: Pick<Row, 'id' | 'kind' | 'personId' | 'sandboxCont
       return { kind, name: str(p.title) ?? 'A meeting', company: null, title: `${from} cheered the meeting you booked`, detail: null, href: meetingId ? `/meetings/${meetingId}` : null, linkLabel: 'Open the meeting' };
     }
     case 'baserow_row_held': {
-      // Owner, 2 Dec 2026: a meeting from Baserow that cannot be added yet, and why. Only admins open Settings.
+      // Owner, 2 Dec 2026: a meeting from Baserow that cannot be added yet, and why. Since 8 Dec 2026 it is a
+      // ticket, which Biz Ops and admins both open; an older bell with no ticket still points admins to Settings.
       const row = num(p.rowId);
+      const ticketId = str(p.ticketId);
       return {
         kind, name: str(p.title) ?? 'A meeting from Baserow', company: null,
-        title: `Baserow row ${row} cannot be added as a meeting yet`,
-        detail: `${str(p.reason) ?? 'Something on the row needs putting right'}. Cadence reads the row again every 5 minutes.`,
-        href: viewer?.role === 'ADMIN' ? '/settings?tab=meetings#baserow' : null, linkLabel: viewer?.role === 'ADMIN' ? 'Open Settings' : '',
+        title: ticketId ? `Ticket: Baserow row ${row} needs putting right before it can be added as a meeting` : `Baserow row ${row} cannot be added as a meeting yet`,
+        detail: `${str(p.reason) ?? 'Something on the row needs putting right'}. ${ticketId ? 'The ticket says where to put each thing right; it closes itself once the meeting is added.' : 'Cadence reads the row again every 5 minutes.'}`,
+        href: ticketId ? `/tickets/${ticketId}` : viewer?.role === 'ADMIN' ? '/settings?tab=meetings#baserow' : null,
+        linkLabel: ticketId ? 'Open the ticket' : viewer?.role === 'ADMIN' ? 'Open Settings' : '',
+      };
+    }
+    case 'baserow_connection': {
+      // Owner, 8 Dec 2026: the import has failed for 30 minutes; a ticket says what is wrong and who puts it right.
+      const ticketId = str(p.ticketId);
+      return {
+        kind, name: 'Meetings from Baserow', company: null,
+        title: 'Ticket: meetings from Baserow have stopped coming in',
+        detail: `${str(p.reason) ?? 'Cadence cannot read the Baserow table'}. The ticket says who puts it right; it closes itself once Cadence reads the table again.`,
+        href: ticketId ? `/tickets/${ticketId}` : null, linkLabel: ticketId ? 'Open the ticket' : '',
       };
     }
     case 'retention_warning': {

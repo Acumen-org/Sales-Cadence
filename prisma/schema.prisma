@@ -838,6 +838,10 @@ model BaserowMeetingRow {
   meeting       Meeting?         @relation(fields: [meetingId], references: [id], onDelete: SetNull)
   /// When admins and Biz Ops were told it is held; once per row.
   notifiedAt    DateTime?
+  /// The ticket Biz Ops work while the row is held for something to put right (owner, 8 Dec 2026):
+  /// one open at a time, updated in place, closed by Cadence once the row is added or settled.
+  ticketId      String?          @unique
+  ticket        Ticket?          @relation(fields: [ticketId], references: [id], onDelete: SetNull)
   firstSeenAt   DateTime         @default(now())
   lastCheckedAt DateTime         @default(now())
 
@@ -1806,6 +1810,10 @@ enum TicketKind {
   /// "Think this is wrong?" on an opt-out from the post-call form (D4).
   OPT_OUT
   MEETING_NUMBER
+  /// A row of the Baserow meetings table Cadence could not add as a meeting (owner, 8 Dec 2026).
+  BASEROW_ROW
+  /// Meetings from Baserow stopped working: Baserow refused or could not be reached, or a pass failed.
+  BASEROW_CONNECTION
 }
 
 /// A question someone raises for Biz Ops, who look into it and close it with a note (D4, owner, 5
@@ -1825,7 +1833,8 @@ model Ticket {
   /// What the person raising it says.
   note             String?
   /// What Cadence showed when it was raised, by kind. OPT_OUT: { optedOutAt, source, reason, callId }.
-  /// MEETING_NUMBER: { meetingDay, shownNumber, expectedNumber }.
+  /// MEETING_NUMBER: { meetingDay, shownNumber, expectedNumber }. BASEROW_ROW, BASEROW_CONNECTION:
+  /// BaserowTicketDetails (src/lib/baserow/tickets.ts).
   details          Json?
   open             Boolean         @default(true)
   raisedById       String?
@@ -1835,6 +1844,8 @@ model Ticket {
   resolvedAt       DateTime?
   /// The note it was closed with, for whoever raised it.
   resolution       String?
+  /// BASEROW_ROW: the row it is about.
+  baserowRow       BaserowMeetingRow?
   /// What closing it did. OPT_OUT: lifted | kept. MEETING_NUMBER: number_set | unchanged.
   outcome          String?
   createdAt        DateTime        @default(now())

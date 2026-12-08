@@ -7,15 +7,18 @@ import { getSettings } from '@/lib/settings';
 import { callOutcomes } from '@/lib/call-outcomes';
 import { mayHearCall } from '@/lib/calls/access';
 import { coldRef, personRef, subjectHref } from '@/lib/subject';
-import { canWorkTickets, formOptOut, ticketOutcomeWords } from '@/lib/tickets';
+import { CADENCE_RAISED, canWorkTickets, formOptOut, ticketOutcomeWords } from '@/lib/tickets';
+import { isAdmin } from '@/lib/auth/rbac';
 import { workspaceTimezone } from '@/lib/workspace';
 import { PageFrame } from '@/components/page-frame';
 import { Badge, Card, Empty, KeyValue, PersonName, RecordHeader } from '@/components/ui';
 import { CloseTicketForm } from '@/components/tickets/close-ticket-form';
+import { BaserowTicketView } from '@/components/tickets/baserow-ticket';
 
 /**
  * One opt-out ticket (D4): what was raised, the opt-out it is about (the call and its form), and Biz Ops'
- * close with a note, which may lift the opt-out. A meeting-number check keeps its own page.
+ * close with a note, which may lift the opt-out. A meeting-number check keeps its own page; a ticket
+ * Cadence raised about Meetings from Baserow is drawn by BaserowTicketView.
  */
 export default async function TicketPage({ params }: { params: Promise<{ id: string }> }) {
   const user = await requireUser();
@@ -24,6 +27,7 @@ export default async function TicketPage({ params }: { params: Promise<{ id: str
   if (!ticket) notFound();
   const worker = canWorkTickets(user);
   if (!worker && ticket.raisedById !== user.id) redirect('/home');
+  if (CADENCE_RAISED.includes(ticket.kind)) return <BaserowTicketView ticket={ticket} worker={worker} admin={isAdmin(user)} timezone={workspaceTimezone()} />;
   const who = ticket.person ?? ticket.sandboxContact;
   const name = who ? `${who.firstName} ${who.lastName}`.trim() || 'Removed contact' : 'Removed contact';
   const ref = ticket.sandboxContactId && ticket.sandboxContact?.status !== 'MOVED' ? coldRef(ticket.sandboxContactId) : ticket.personId ? personRef(ticket.personId) : null;
