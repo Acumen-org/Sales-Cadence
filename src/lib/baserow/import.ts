@@ -286,9 +286,11 @@ export async function evaluateRow(row: ParsedRow, ctx: PassContext, graphFetch: 
     if ('gone' in answer) return hold([problem('microsoftGone')]);
     if ('notRecording' in answer) return hold([problem('notRecording')]);
     // Recorded on another day than the meeting: another meeting's recording (production, 8 Dec 2026: a
-    // team meeting's recording on two prospect rows). A day either side is the time zones' doing.
+    // team meeting's recording of 7 Dec on prospect rows of 8 and 9 Dec). Meeting Date is written in
+    // workspace time, and a meeting is never recorded before it happens; one that runs past midnight
+    // makes its file the next day.
     const made = answer.recordedAt ? toLocalDate(answer.recordedAt, workspaceTimezone()) : null;
-    if (made && (made < addDays(row.day, -1) || made > addDays(row.day, 1))) return hold([problem('recordingOtherDay', answer.name, dayWords(made), dayWords(row.day))]);
+    if (made && (made < row.day || made > addDays(row.day, 1))) return hold([problem('recordingOtherDay', answer.name, dayWords(made), dayWords(row.day))]);
     sourceUrl = answer.webUrl;
     lookedUp = { ...link.ids, name: answer.name };
   }
