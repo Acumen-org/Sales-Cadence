@@ -1527,6 +1527,9 @@ model CallLog {
   /// count and form queue (B024).
   discardedAt      DateTime?
   discardReason    String?
+  /// "Not a sales call" (owner, 8 Dec 2026): a restaurant booking, a supplier. Out of every count like a
+  /// discard (discardedAt is set too), at any age, by the rep or a leader of the call's pod.
+  notSalesCall     Boolean         @default(false)
   /// CRM or cold outreach (SANDBOX), stamped once when the call is matched to someone and never
   /// changed (PLAN 8.4, B037). An unmatched call stays null, so All = CRM + Cold + Not matched yet.
   audience         CampaignAudience?
