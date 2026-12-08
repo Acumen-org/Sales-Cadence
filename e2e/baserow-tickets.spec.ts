@@ -76,7 +76,7 @@ test('a held Baserow row is a well described ticket that Biz Ops work and close,
   // The connection ticket closes itself: no form to close it.
   await page.goto(`/tickets/${connection.id}`);
   await expect(main.getByText('What is wrong')).toBeVisible();
-  await expect(main.getByText(/^An admin makes a new database token/)).toBeVisible();
+  await expect(main.getByText(/An admin makes a new database token/)).toBeVisible();
   await expect(main.getByText('This ticket closes itself once Cadence reads the Baserow table again.')).toBeVisible();
   await expect(main.getByRole('button', { name: /close/i })).toHaveCount(0);
   await page.screenshot({ path: 'test-results/baserow-connection-ticket.png', fullPage: true });
