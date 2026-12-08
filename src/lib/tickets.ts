@@ -28,7 +28,7 @@ export const canWorkTickets = (a: Actor) => canCheckMeetingNumbers(a);
 
 export type TicketRow = {
   key: string;
-  kind: 'opt_out' | 'meeting_number' | 'baserow_row' | 'baserow_connection';
+  kind: 'opt_out' | 'meeting_number' | 'baserow_row' | 'baserow_connection' | 'ai_import';
   kindLabel: string;
   /** Who it is about, and where their page is. */
   name: string;
@@ -52,17 +52,19 @@ const OUTCOME_WORDS: Record<string, string> = {
   added: 'Added as a meeting', already_in_cadence: 'Already in Cadence', put_right: 'Put right', left_out: 'Row left out', working: 'Working again', switched_off: 'Switched off',
 };
 /** Raised and closed by Cadence itself, not by a person. */
-export const CADENCE_RAISED: readonly string[] = ['BASEROW_ROW', 'BASEROW_CONNECTION'];
+export const CADENCE_RAISED: readonly string[] = ['BASEROW_ROW', 'BASEROW_CONNECTION', 'AI_IMPORT'];
 const KIND_WORDS: Record<string, { kind: TicketRow['kind']; label: string }> = {
   OPT_OUT: { kind: 'opt_out', label: 'Opt-out' },
   MEETING_NUMBER: { kind: 'meeting_number', label: 'Meeting number' },
   BASEROW_ROW: { kind: 'baserow_row', label: 'Meeting from Baserow' },
   BASEROW_CONNECTION: { kind: 'baserow_connection', label: 'Baserow connection' },
+  AI_IMPORT: { kind: 'ai_import', label: 'Cadence AI' },
 };
 
-/** What a Baserow ticket is about, for the list and its page: the meeting's title and row, or the connection. */
+/** What a ticket Cadence raised is about, for the list and its page: a Baserow meeting, the Baserow connection, or Cadence AI. */
 export function baserowTicketSubject(kind: string, details: unknown): { name: string; firm: string } {
   const d = (details ?? {}) as Partial<BaserowTicketDetails>;
+  if (kind === 'AI_IMPORT') return { name: 'Cadence AI', firm: 'Cannot read imported contact files' };
   if (kind === 'BASEROW_CONNECTION') return { name: 'Meetings from Baserow', firm: 'Cadence cannot read the Baserow table' };
   const row = d.scope === 'row' ? d : null;
   return { name: row?.title || 'A meeting with no subject', firm: row ? `Baserow row ${row.rowId}` : 'Baserow' };
@@ -178,6 +180,7 @@ export async function closeTicket(id: string, input: { note: string; lift: boole
   // A Baserow row closed by hand is left out; a connection ticket closes itself once Cadence reads Baserow again.
   if (ticket.kind === 'BASEROW_ROW') return input.lift ? { ok: false, error: 'Only an opt-out ticket can lift an opt-out.' } : leaveRowOut(id, user, note, actor, now);
   if (ticket.kind === 'BASEROW_CONNECTION') return { ok: false, error: 'This ticket closes itself once Cadence reads the Baserow table again. To stop it, an admin switches Meetings from Baserow off in Settings.' };
+  if (ticket.kind === 'AI_IMPORT') return { ok: false, error: 'This ticket closes itself once Cadence AI reads a file again, or when an admin changes Cadence AI in Settings.' };
   if (input.lift) {
     if (ticket.kind !== 'OPT_OUT') return { ok: false, error: 'Only an opt-out ticket can lift an opt-out.' };
     const ref = ticket.sandboxContactId && !(await prisma.sandboxContact.count({ where: { id: ticket.sandboxContactId, status: 'MOVED' } })) ? coldRef(ticket.sandboxContactId) : ticket.personId ? personRef(ticket.personId) : null;

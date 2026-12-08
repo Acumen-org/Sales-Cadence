@@ -71,6 +71,9 @@ describe('integration audit: routes that skip sign-in', () => {
     const { NextRequest } = await import('next/server');
     expect(middleware(new NextRequest('http://x/api/integrations/other/thing')).status).toBe(307);
     expect(middleware(new NextRequest('http://x/api/integrations/bellwether/v1/ping')).status).toBe(200);
+    // The stand-in model server is asked by Cadence itself, with no session; it answers 404 outside mock mode.
+    expect(middleware(new NextRequest('http://x/api/test/fake-ai/chat/completions', { method: 'POST' })).status).toBe(200);
+    expect(middleware(new NextRequest('http://x/api/test/fake-twenty')).status).toBe(307);
   });
 });
 

@@ -8,6 +8,8 @@ import { baserowTicketSubject, ticketOutcomeWords } from '@/lib/tickets';
 import { PageFrame } from '@/components/page-frame';
 import { Badge, Card, Empty, KeyValue, PersonName, RecordHeader } from '@/components/ui';
 import { LeaveRowOutForm } from '@/components/tickets/leave-row-out-form';
+import type { AiTicketDetails } from '@/lib/ai/tickets';
+import { ASSISTANT_SETTINGS_TAB } from '@/lib/workspace';
 
 /**
  * A ticket Cadence raised itself (owner, 8 Dec 2026): a Baserow row it could not add as a meeting, or
@@ -21,6 +23,7 @@ const isLink = (v: string) => /^https?:\/\/\S+$/i.test(v);
 
 export async function BaserowTicketView({ ticket, worker, admin, timezone }: { ticket: Ticket & { resolvedBy: { name: string } | null }; worker: boolean; admin: boolean; timezone: string }) {
   const d = (ticket.details ?? {}) as Partial<BaserowTicketDetails>;
+  const ai = (ticket.details ?? {}) as Partial<AiTicketDetails>;
   const { name, firm } = baserowTicketSubject(ticket.kind, ticket.details);
   const row = ticket.kind === 'BASEROW_ROW' ? await prisma.baserowMeetingRow.findUnique({ where: { ticketId: ticket.id }, select: { lastCheckedAt: true, status: true } }) : null;
   const closedBy = ticket.resolvedBy?.name ?? 'Cadence';
@@ -44,18 +47,27 @@ export async function BaserowTicketView({ ticket, worker, admin, timezone }: { t
       </div>
       {ticket.open ? <p className="border-t border-line p-4 text-[12.5px] text-ink-600">No meetings from Baserow come into Cadence until this is put right. Cadence tries every 5 minutes, and this ticket closes itself at the first read that works. Rows booked meanwhile are not lost: they are read then.</p> : null}
     </Card>
+  ) : ai.scope === 'ai' ? (
+    <Card title={ticket.open ? 'What is wrong' : 'What was wrong'}>
+      <div className="space-y-1 p-4 text-[13px]">
+        <p className="font-semibold text-ink-900">{ai.error}</p>
+        <p className="text-ink-700"><span className="text-ink-500">Who puts it right: </span>{ai.fix}</p>
+        {ai.lastFile ? <p className="text-ink-700"><span className="text-ink-500">Last file it failed on: </span>{ai.lastFile}{ai.failures && ai.failures > 1 ? ` (${ai.failures} failures since ${when(ai.since)})` : ''}</p> : null}
+      </div>
+      {ticket.open ? <p className="border-t border-line p-4 text-[12.5px] text-ink-600">People importing contacts are told Cadence AI could not read their file. This ticket closes itself the next time a file is read, or when an admin changes Cadence AI in Settings.</p> : null}
+    </Card>
   ) : <Card title="What it is about"><p className="p-4 text-[13px] text-ink-700">{ticket.note ?? <Empty />}</p></Card>;
 
   return (
     <PageFrame className="space-y-3 px-6 pb-8 pt-2">
       <RecordHeader
         name={name}
-        sub={`${ticket.kind === 'BASEROW_ROW' ? 'Meeting from Baserow' : 'Baserow connection'} · ${firm}`}
+        sub={`${ticket.kind === 'BASEROW_ROW' ? 'Meeting from Baserow' : ticket.kind === 'AI_IMPORT' ? 'Importing contacts' : 'Baserow connection'} · ${firm}`}
         shape="circle"
         badges={<Badge tone={ticket.open ? 'amber' : 'green'}>{ticket.open ? 'Open' : 'Closed'}</Badge>}
         actions={<>
           {ticket.meetingId ? <Link href={`/meetings/${ticket.meetingId}`} className="btn-secondary btn-sm">Open the meeting</Link> : null}
-          {admin ? <Link href="/settings?tab=meetings#baserow" className="btn-ghost btn-sm">Baserow settings</Link> : null}
+          {admin ? ticket.kind === 'AI_IMPORT' ? <Link href={`/settings?tab=${ASSISTANT_SETTINGS_TAB}`} className="btn-ghost btn-sm">Cadence AI settings</Link> : <Link href="/settings?tab=meetings#baserow" className="btn-ghost btn-sm">Baserow settings</Link> : null}
           {worker ? <Link href="/tickets" className="btn-ghost btn-sm">All tickets</Link> : null}
         </>}
       />
@@ -86,7 +98,7 @@ export async function BaserowTicketView({ ticket, worker, admin, timezone }: { t
             ticket.kind === 'BASEROW_ROW' && worker ? (
               <Card title="Close the ticket"><LeaveRowOutForm ticketId={ticket.id} rowId={d.scope === 'row' ? d.rowId ?? null : null} /></Card>
             ) : (
-              <Card title="Open"><p className="p-4 text-[13px] text-ink-600">{ticket.kind === 'BASEROW_CONNECTION' ? 'This ticket closes itself once Cadence reads the Baserow table again.' : 'Biz Ops put it right; the ticket closes itself once the meeting is added.'}</p></Card>
+              <Card title="Open"><p className="p-4 text-[13px] text-ink-600">{ticket.kind === 'BASEROW_CONNECTION' ? 'This ticket closes itself once Cadence reads the Baserow table again.' : ticket.kind === 'AI_IMPORT' ? 'This ticket closes itself once Cadence AI reads a file again, or when an admin changes Cadence AI in Settings.' : 'Biz Ops put it right; the ticket closes itself once the meeting is added.'}</p></Card>
             )
           ) : (
             <Card title="Closed">

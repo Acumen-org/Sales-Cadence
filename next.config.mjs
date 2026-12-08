@@ -15,7 +15,9 @@ const nextConfig = {
   // sanitize-html is loaded from node_modules at run time, so its own postcss comes with it. Bundled,
   // it left a bare require('postcss') behind, and postcss is only a dev dependency: the production
   // image prunes it and every page sharing that chunk crashed (14 Nov, MODULE_NOT_FOUND).
-  serverExternalPackages: ['@prisma/client', 'bcryptjs', 'sanitize-html'],
+  // unpdf (PDF text for Cadence AI's contact import) is loaded the same way: it ships pdf.js and its
+  // decoders as files of its own, which a bundle would leave behind.
+  serverExternalPackages: ['@prisma/client', 'bcryptjs', 'sanitize-html', 'unpdf'],
   outputFileTracingRoot: path.dirname(fileURLToPath(import.meta.url)),
   poweredByHeader: false,
   compress: true,

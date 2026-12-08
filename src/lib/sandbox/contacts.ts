@@ -140,7 +140,17 @@ export async function sameNameAtFirm(c: { firstName: string; lastName: string; c
  * the same lock as a Bellwether push, so a push racing it cannot make a twin (N025). The same name at
  * the same firm is refused with the other contact named, unless `addAnyway` (B139).
  */
-export async function createContact(input: ContactInput, by: { id: string; podIds: string[]; ownsContacts: boolean }, actor: AuditActor, podId?: string | null, opts: { addAnyway?: boolean; /** CALL: added from a call nobody was matched to (B026). */ source?: 'MANUAL' | 'CALL' } = {}): Promise<ContactResult & { possibleDuplicate?: string }> {
+export async function createContact(input: ContactInput, by: { id: string; podIds: string[]; ownsContacts: boolean }, actor: AuditActor, podId?: string | null, opts: {
+  addAnyway?: boolean;
+  /** CALL: added from a call nobody was matched to (B026). CSV: imported from a file with Cadence AI (owner, 8 Dec 2026). */
+  source?: 'MANUAL' | 'CALL' | 'CSV';
+  /** An import: who uploaded it, when the owner (`by`) is someone they shared the contacts with. */
+  createdById?: string;
+  /** An import: the firm's main line and where the contact came from. */
+  extra?: { companyPhone?: string | null; sourceNote?: string | null };
+  /** An import: the import's id, kept in the audit. */
+  importId?: string;
+} = {}): Promise<ContactResult & { possibleDuplicate?: string }> {
   const parsed = contactData(input);
   if (!parsed.ok) return parsed;
   const d = parsed.data as Record<string, unknown>;
@@ -149,7 +159,7 @@ export async function createContact(input: ContactInput, by: { id: string; podId
     // B201: no phone, no phone type.
     phone: (d.phone as string) ?? null, phoneType: d.phone ? (d.phoneType as string) ?? 'direct' : null, additionalPhones: [], linkedinUrl: (d.linkedinUrl as string) ?? null,
     individualCrd: (d.individualCrd as string) ?? null, companyName: (d.companyName as string) ?? null, companyDomain: (d.companyDomain as string) ?? null,
-    companyCrd: (d.companyCrd as string) ?? null, companyPhone: null,
+    companyCrd: (d.companyCrd as string) ?? null, companyPhone: opts.extra?.companyPhone ?? null,
   };
   // Admins never own a cold contact (8.1): theirs go in the pod they chose, unclaimed. A rep owns
   // what they add, in their pod; a rep in several pods says which (B050: never an owner without one).
@@ -165,10 +175,11 @@ export async function createContact(input: ContactInput, by: { id: string; podId
     const created = await tx.sandboxContact.create({
       data: {
         ...(d as Prisma.SandboxContactUncheckedCreateInput), ...row, source: opts.source ?? 'MANUAL', sortName: sandboxSortName(row.firstName, row.lastName), emailIsRole: isRoleEmail(row.email),
-        country: (d.country as string) ?? 'US', ownerId: owns ? by.id : null, podId: pod, claimedAt: owns ? new Date() : null, firstClaimedAt: owns ? new Date() : null, createdById: by.id, lastActivityAt: new Date(),
+        country: (d.country as string) ?? 'US', ownerId: owns ? by.id : null, podId: pod, claimedAt: owns ? new Date() : null, firstClaimedAt: owns ? new Date() : null, createdById: opts.createdById ?? by.id, lastActivityAt: new Date(),
+        ...(opts.extra?.sourceNote ? { sourceNote: opts.extra.sourceNote } : {}),
       },
     });
-    await logAudit({ entityType: 'sandbox_contact', entityId: created.id, action: 'created', actor, details: { source: opts.source ?? 'MANUAL' } }, tx);
+    await logAudit({ entityType: 'sandbox_contact', entityId: created.id, action: 'created', actor, details: { source: opts.source ?? 'MANUAL', ...(opts.importId ? { importId: opts.importId, ownerId: owns ? by.id : null } : {}) } }, tx);
     return { ok: true as const, id: created.id };
   }, { timeout: 20_000 });
 }
