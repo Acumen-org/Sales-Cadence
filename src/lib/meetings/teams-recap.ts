@@ -42,7 +42,8 @@ export function isRecapLink(raw: string): boolean {
 }
 
 export type RecapAnswer =
-  | { webUrl: string; name: string }
+  /** `recordedAt`: when the recording was made (the file's createdDateTime), to tell another meeting's recording. */
+  | { webUrl: string; name: string; recordedAt: Date | null }
   /** Microsoft turned the app away (401, 403). */
   | { refused: string }
   /** No such file: deleted, or expired. */
@@ -63,7 +64,7 @@ export async function recapRecording(ids: RecapIds, token: string, fetchImpl: ty
     return null;
   }
   if (noteThrottle(res)) return null;
-  const body = (await res.json().catch(() => ({}))) as { name?: unknown; file?: { mimeType?: unknown }; webUrl?: unknown; error?: { message?: unknown } };
+  const body = (await res.json().catch(() => ({}))) as { name?: unknown; file?: { mimeType?: unknown }; webUrl?: unknown; createdDateTime?: unknown; error?: { message?: unknown } };
   if (res.status === 401 || res.status === 403) return { refused: String(body.error?.message ?? res.status).split(/\r?\n/)[0] };
   // A drive or item id Microsoft cannot read as one is no file either.
   if (res.status === 404 || res.status === 400 || res.status === 410) return { gone: true };
@@ -74,5 +75,6 @@ export async function recapRecording(ids: RecapIds, token: string, fetchImpl: ty
   try { web = new URL(String(body.webUrl ?? '')); } catch { return { notRecording: true }; }
   // Only a SharePoint or OneDrive address is kept, whatever the answer says.
   if (web.protocol !== 'https:' || !web.hostname.toLowerCase().endsWith('.sharepoint.com')) return { notRecording: true };
-  return { webUrl: web.toString(), name };
+  const made = typeof body.createdDateTime === 'string' ? new Date(body.createdDateTime) : null;
+  return { webUrl: web.toString(), name, recordedAt: made && !Number.isNaN(made.getTime()) ? made : null };
 }

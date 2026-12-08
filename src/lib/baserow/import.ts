@@ -1,7 +1,7 @@
 import type { BaserowMeetingRow, Prisma } from '@prisma/client';
 import { prisma } from '../db';
 import { logAudit } from '../audit';
-import { addDays, startOfLocalDay, type LocalDate } from '../dates';
+import { addDays, formatLocalDate, startOfLocalDay, toLocalDate, type LocalDate } from '../dates';
 import { issueText } from '../form-errors';
 import { externalPeopleWhere } from '../internal-organizations';
 import { getSettings, type BaserowSettings } from '../settings';
@@ -115,11 +115,13 @@ export type PassContext = {
   notTeam: Prisma.PersonCacheWhereInput;
   /** Asked once a pass, and only when a row needs Microsoft. */
   graph: () => Promise<GraphAccess>;
+  /** The workspace's today: a meeting dated after it has not happened yet. */
+  today: LocalDate;
 };
 
 const NETWORK = /fetch failed|timeout|timed out|abort|ECONN|ENOTFOUND|EAI_AGAIN|network|socket/i;
 
-export async function passContext(): Promise<PassContext> {
+export async function passContext(now = new Date()): Promise<PassContext> {
   const [users, notTeam] = await Promise.all([
     prisma.user.findMany({ where: { active: true }, select: { id: true, name: true, email: true, aliases: true, role: true, twentyMemberId: true } }),
     externalPeopleWhere({ keepBlocked: true }),
@@ -134,7 +136,7 @@ export async function passContext(): Promise<PassContext> {
     if (!mayReadFiles(token.roles)) return { wait: problem('microsoftNoPermission'), problem: true };
     return { token: token.value };
   })());
-  return { users, notTeam, graph };
+  return { users, notTeam, graph, today: toLocalDate(now, workspaceTimezone()) };
 }
 
 /** Each listed attendee as a CRM person outside the team, by email; or why not. */
@@ -181,16 +183,23 @@ function sameRecording(a: string, b: string): boolean {
   try { return params(a) === params(b); } catch { return false; }
 }
 
-/** A meeting Cadence already has with this recording: its link, or its copy in the library (as inspectMeetingLinkAction looks). */
-async function sameRecordingMeeting(url: string): Promise<string | null> {
+/**
+ * A meeting Cadence already has with this recording: its link, or its copy in the library (as
+ * inspectMeetingLinkAction looks), with its prospects, title and day.
+ */
+async function sameRecordingMeeting(url: string): Promise<{ id: string; title: string; occurredAt: Date; prospectIds: string[] } | null> {
   const needle = linkNeedle(url);
   if (!linkKey(url) || !needle) return null;
   const candidates = await prisma.meeting.findMany({
     where: { AND: [{ OR: [LIVE, DECLINED_WHERE] }, { OR: [{ sourceUrl: { contains: needle, mode: 'insensitive' } }, { libraryUrl: { contains: needle, mode: 'insensitive' } }] }] },
-    orderBy: { createdAt: 'asc' }, take: 50, select: { id: true, sourceUrl: true, libraryUrl: true },
+    orderBy: { createdAt: 'asc' }, take: 50, select: { id: true, title: true, occurredAt: true, sourceUrl: true, libraryUrl: true, attendees: { where: { prospect: true }, select: { personId: true } } },
   });
-  return candidates.find((m) => sameRecording(m.sourceUrl, url) || (m.libraryUrl ? sameRecording(m.libraryUrl, url) : false))?.id ?? null;
+  const m = candidates.find((c) => sameRecording(c.sourceUrl, url) || (c.libraryUrl ? sameRecording(c.libraryUrl, url) : false));
+  return m ? { id: m.id, title: m.title, occurredAt: m.occurredAt, prospectIds: m.attendees.flatMap((a) => (a.personId ? [a.personId] : [])) } : null;
 }
+
+/** A day as the reasons write it: "Wed, 9 Dec 2026". */
+const dayWords = (day: LocalDate) => formatLocalDate(day, 'long');
 
 type Link = { kind: 'empty' } | { kind: 'bad' } | { kind: 'recap'; ids: RecapIds } | { kind: 'url'; url: string };
 
@@ -232,6 +241,8 @@ export async function evaluateRow(row: ParsedRow, ctx: PassContext, graphFetch: 
   if (!row.title) problems.push(problem('noTitle'));
   if (!row.dateText) problems.push(problem('noDate'));
   else if (!row.day) problems.push(problem('badDate', row.dateText));
+  // The post-meeting form is in for a meeting that has not happened: a test, or the wrong date (8 Dec 2026).
+  else if (row.day > ctx.today) problems.push(problem('meetingAhead', dayWords(row.day)));
   const prospects = await matchProspects(row.attendees, ctx);
   // Biz Ops who set the meeting up is not its booker: the prospects' owner in the CRM is. Asked only
   // once every prospect is found, so a row held for a prospect is not also held for their owner.
@@ -274,12 +285,19 @@ export async function evaluateRow(row: ParsedRow, ctx: PassContext, graphFetch: 
     if ('refused' in answer) return hold([problem('microsoftRefused', answer.refused)]);
     if ('gone' in answer) return hold([problem('microsoftGone')]);
     if ('notRecording' in answer) return hold([problem('notRecording')]);
+    // Recorded on another day than the meeting: another meeting's recording (production, 8 Dec 2026: a
+    // team meeting's recording on two prospect rows). A day either side is the time zones' doing.
+    const made = answer.recordedAt ? toLocalDate(answer.recordedAt, workspaceTimezone()) : null;
+    if (made && (made < addDays(row.day, -1) || made > addDays(row.day, 1))) return hold([problem('recordingOtherDay', answer.name, dayWords(made), dayWords(row.day))]);
     sourceUrl = answer.webUrl;
     lookedUp = { ...link.ids, name: answer.name };
   }
   if (sourceUrl) {
-    const meetingId = await sameRecordingMeeting(sourceUrl);
-    if (meetingId) return { status: 'DUPLICATE', meetingId, reason: REASONS.duplicateRecording };
+    // The same recording on a meeting with one of these prospects is that meeting; on one with only
+    // others it is a recording put on the wrong row, which someone must look at.
+    const other = await sameRecordingMeeting(sourceUrl);
+    if (other && other.prospectIds.some((id) => prospects.ids.includes(id))) return { status: 'DUPLICATE', meetingId: other.id, reason: REASONS.duplicateRecording };
+    if (other) return hold([problem('recordingTaken', other.title, dayWords(toLocalDate(other.occurredAt, workspaceTimezone())))]);
   }
   // The form's own validation, on the same fields.
   const parsed = MeetingSchema.safeParse({ title: row.title.slice(0, 200), sourceUrl, bookedById: booker.id, occurredAt: row.day, products: row.products.known, transcript: null, notRecorded });
@@ -341,7 +359,7 @@ export async function runBaserowImport(opts: { now?: Date; fetchImpl?: typeof fe
   await prisma.baserowMeetingRow.createMany({ data: rows.map((r) => ({ tableId, rowId: r.id, firstSeenAt: now, lastCheckedAt: now })), skipDuplicates: true });
   const states = new Map((await prisma.baserowMeetingRow.findMany({ where: { tableId, rowId: { in: rows.map((r) => r.id) } }, include: { ticket: { select: { id: true, open: true, note: true, details: true } } } })).map((s) => [s.rowId, s]));
   const expiry = new Date(now.getTime() - WAIT_DAYS * 86_400_000);
-  const ctx = await passContext();
+  const ctx = await passContext(now);
   let rowError: string | null = null;
   const maxImports = opts.maxImports ?? MAX_IMPORTS;
 

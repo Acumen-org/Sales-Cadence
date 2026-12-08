@@ -477,7 +477,7 @@ describe('when a row is ready', () => {
     await pass(bs);
     expect(await stateOf(61)).toMatchObject({ status: 'WAITING', problem: true, reason: REASONS.bookerOwnersDiffer('Bea', 'Biz Ops', ['Brij Mehra', 'Pia Jalan']) });
     // A row that names someone who books keeps them, whoever owns the prospect.
-    bs.state.rows.push(row(62, { 'Meeting Date': 'December 2, 2026', 'External Attendee': both, 'Meeting Outcome': 'no_recording', 'Recording Link': '' }));
+    bs.state.rows.push(row(62, { 'Meeting Date': 'December 1, 2026', 'External Attendee': both, 'Meeting Outcome': 'no_recording', 'Recording Link': '' }));
     expect(await pass(bs)).toMatchObject({ imported: 1 });
     const named = await prisma.baserowMeetingRow.findUniqueOrThrow({ where: { tableId_rowId: { tableId: TABLE, rowId: 62 } }, include: { meeting: true } });
     expect(named.meeting).toMatchObject({ bookedById: pia.id });
@@ -561,14 +561,42 @@ describe('a meeting Cadence already has', () => {
     expect(await prisma.meeting.count()).toBe(2);
   });
 
-  it('links a row to the meeting with the same recording', async () => {
+  it('links a row to the meeting with the same recording and one of its prospects', async () => {
     microsoft();
-    const m = await existing({ sourceUrl: WEB_URL.replace('%20', ' ').toUpperCase().replace('HTTPS', 'https'), occurredAt: new Date('2026-11-28T18:00:00Z'), attendees: { create: [{ personId: otto.id, prospect: true, email: otto.email, name: otto.name }] } });
+    // Another day, so only the recording tells them apart.
+    const m = await existing({ sourceUrl: WEB_URL.replace('%20', ' ').toUpperCase().replace('HTTPS', 'https'), occurredAt: new Date('2026-11-29T18:00:00Z') });
     const bs = await switchOn();
     bs.state.rows.push(row(62));
     expect(await pass(bs)).toMatchObject({ duplicates: 1, imported: 0 });
     expect(await stateOf(62)).toMatchObject({ status: 'DUPLICATE', meetingId: m.id, reason: 'Cadence already has a meeting with this recording' });
     expect(await prisma.meeting.count()).toBe(1);
+  });
+
+  it('holds a row whose recording belongs to a meeting with other prospects, made another day, or whose meeting has not happened (production, 8 Dec 2026)', async () => {
+    // Rows 455 and 456 on production: two prospects' rows, both carrying a team meeting's recording made
+    // two days before, with the post-meeting form filled in a day before the meeting.
+    const reasonOf = async (bs: ReturnType<typeof baserow>, id: number, over: Record<string, unknown>, now?: Date) => { bs.state.rows.push(row(id, over)); await pass(bs, now); const s = (await stateOf(id))!; expect(s).toMatchObject({ status: 'WAITING', problem: true }); return s.reason; };
+    microsoft();
+    const other = await existing({ title: 'Jeff Story - Acubooth Meeting with Alisa', sourceUrl: WEB_URL, occurredAt: new Date('2026-11-30T18:00:00Z'), attendees: { create: [{ personId: otto.id, prospect: true, email: otto.email, name: otto.name }] } });
+    const bs = await switchOn();
+    expect(await reasonOf(bs, 93, {})).toBe(REASONS.recordingTaken('Jeff Story - Acubooth Meeting with Alisa', 'Mon, 30 Nov 2026'));
+    expect((await prisma.ticket.findFirstOrThrow({ where: { baserowRow: { is: { rowId: 93 } } } })).details).toMatchObject({ problems: [{ fix: FIXES.recordingTaken }] });
+    await prisma.meeting.delete({ where: { id: other.id } });
+
+    // A recording made on 27 Nov for a meeting on 30 Nov. Microsoft is asked only once nothing else is wrong.
+    microsoft({ item: { name: 'Tech Operation, Biz-ops and Data Squad deliverables-20261127_140057UTC-Meeting Recording.mp4', createdDateTime: '2026-11-27T14:35:12Z' } });
+    expect(await reasonOf(bs, 94, {})).toBe(REASONS.recordingOtherDay('Tech Operation, Biz-ops and Data Squad deliverables-20261127_140057UTC-Meeting Recording.mp4', 'Fri, 27 Nov 2026', 'Mon, 30 Nov 2026'));
+    // A day either side is the time zones' doing: added.
+    microsoft({ item: { createdDateTime: '2026-12-01T03:10:00Z' } });
+    bs.state.rows.push(row(95, { 'External Attendee': `${otto.name} (${otto.email})` }));
+    expect(await pass(bs)).toMatchObject({ imported: 1 });
+
+    // The post-meeting form is in for a meeting tomorrow.
+    microsoft();
+    expect(await reasonOf(bs, 96, { 'Meeting Date': 'Wednesday, December 2, 2026 at 11:00 AM CT', 'Recording Link': N8N, 'Meeting Outcome': 'no_recording' })).toBe('Meeting Date is Wed, 2 Dec 2026, which has not come yet, but the post-meeting form is in');
+    // That day come, and nothing else wrong, it is added and its ticket closes.
+    expect(await pass(bs, new Date('2026-12-02T20:00:00Z'))).toMatchObject({ imported: 1 });
+    expect(await prisma.ticket.findFirstOrThrow({ where: { details: { path: ['rowId'], equals: 96 } } })).toMatchObject({ open: false, outcome: 'added' });
   });
 
   it('does not bring back a meeting that was declined', async () => {

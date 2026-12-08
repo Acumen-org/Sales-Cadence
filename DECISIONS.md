@@ -1540,6 +1540,14 @@ The owner, on a row the booker rule cannot settle: "it should be converted as a 
 - **Settings** keeps the switch, the connection, the field check, the starting point, counts and the latest rows dealt with. The held rows with their reasons and the last error's text are gone: it says "Working", or since when it has not worked with a link to the ticket, and how many rows are held with a link to Tickets.
 - Both kinds stay out of email, as held rows already did (`NOT_EMAILED_KINDS`).
 
+### A row's recording and date must belong to it (8 December 2026)
+
+Once #69 was live, row 455 (Jeff Story) was added and row 456 (Uwe Schillhorn) was linked to it as "already in Cadence". Both rows were the owner's test: Meeting Date 9 December (the next day), the post-meeting form already filled in, Shrutkirti alone on the team, and both with the recording of an internal meeting made on 7 December ("Tech Operation, Biz-ops and Data Squad deliverables"). Cadence trusted it. Three checks now hold such a row, each as a ticket that says where to put it right:
+
+- **The meeting has not happened yet:** Meeting Date after today (workspace time) with the post-meeting form in. Once the day comes and nothing else is wrong, the row is added and its ticket closes.
+- **The recording was made on another day:** a Teams recap link's file (Graph `createdDateTime`) made more than a day either side of Meeting Date is another meeting's recording.
+- **The recording is another meeting's:** the same recording on a meeting in Cadence that shares a prospect with the row is that meeting (already in Cadence, as before); on one with only other prospects, it is a recording put on the wrong row, and the row is held instead of being linked.
+
 ## A click shows its page's shape at once, and the directory's rules are read once (3 December 2026)
 
 The owner: "the website is slowing down... you can feel it when you click Home from another page, also other places." Measured on production on 2 December, signed in as an admin, sidebar clicks 32 seconds apart so the browser's 30-second copy had lapsed, ten clicks a page. About half of those clicks still drew the browser's older copy (no request at all, 150-210 ms); the rest fetched the page, and those are what was felt:

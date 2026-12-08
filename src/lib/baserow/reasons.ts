@@ -22,6 +22,7 @@ export const REASONS = {
   noTitle: 'Meeting Subject is empty',
   noDate: 'Meeting Date is empty',
   badDate: (value: string) => `Meeting Date "${value}" is not a date Cadence can read`,
+  meetingAhead: (day: string) => `Meeting Date is ${day}, which has not come yet, but the post-meeting form is in`,
   noBooker: 'Booked By is empty',
   bookerUnknown: (value: string) => `Booked By "${value}" is not an active Cadence user`,
   bookerAmbiguous: (value: string, names: string[]) => `Booked By "${value}" fits more than one Cadence user (${list(names)})`,
@@ -43,6 +44,8 @@ export const REASONS = {
   microsoftNoPermission: 'Recording Link is a Teams recap link, and the Microsoft app may not read files (it needs Files.Read.All, and nothing wider), so Microsoft cannot be asked for the recording',
   microsoftRefused: (why: string) => `Microsoft refused Cadence the recording behind the Teams recap link: ${why}`,
   microsoftGone: 'Microsoft has no file for the Teams recap link: the recording was deleted or has expired',
+  recordingOtherDay: (name: string, made: string, day: string) => `The recording behind Recording Link ("${name}") was made on ${made}, but Meeting Date is ${day}: it looks like another meeting's recording`,
+  recordingTaken: (title: string, day: string) => `Recording Link is the recording of another meeting in Cadence, "${title}" on ${day}, which has other prospects`,
   notSaved: (why: string) => `Cadence would not save it: ${why}`,
 
   // Held, but nobody is rung and no ticket is opened: it clears by itself.
@@ -63,6 +66,7 @@ export const FIXES = {
   noTitle: 'In Baserow, fill in Meeting Subject.',
   noDate: 'In Baserow, fill in Meeting Date.',
   badDate: 'In Baserow, write Meeting Date as a date, such as "Monday, December 7, 2026" or 2026-12-07.',
+  meetingAhead: 'If the meeting has not happened yet, clear Meeting Outcome in Baserow so the row waits for the real post-meeting form. If it has, correct Meeting Date to the day it took place. Once the day has come and nothing else is wrong, Cadence adds it and closes this ticket.',
   noBooker: `In Baserow, fill in Booked By with the username of who booked it (the part of their email before the @). ${ADD_BY_HAND}`,
   bookerUnknown: `In Baserow, correct Booked By to a Cadence user's username (the part of their email before the @), or have an admin add them in Settings > Users. ${ADD_BY_HAND}`,
   bookerAmbiguous: `In Baserow, write Booked By as the username (the part of the email before the @), which only one person has. ${ADD_BY_HAND}`,
@@ -84,6 +88,8 @@ export const FIXES = {
   microsoftNoPermission: 'An admin grants the Microsoft app Files.Read.All (an application permission) in Microsoft Entra, with admin consent.',
   microsoftRefused: 'Check the recording is still in the organiser\'s OneDrive. Or, in Baserow, paste a SharePoint or OneDrive link to the recording in Recording Link.',
   microsoftGone: 'In Baserow, paste a link to a copy of the recording in Recording Link, or set Meeting Outcome to no_recording.',
+  recordingOtherDay: "In Baserow, put this meeting's own recording in Recording Link, or correct Meeting Date. If it was not recorded, set Meeting Outcome to no_recording.",
+  recordingTaken: "In Baserow, put this meeting's own recording in Recording Link, or set Meeting Outcome to no_recording if it was not recorded. If it is the other meeting that has the wrong recording, change it on that meeting in Cadence. If both are the same meeting, add these prospects to that meeting in Cadence and close this ticket to leave the row out.",
   notSaved: 'Add the meeting by hand in Meetings: Cadence then links this row to it and closes this ticket.',
   microsoftBusy: 'Nothing: Cadence asks Microsoft again at the next pass.',
 } as const;
