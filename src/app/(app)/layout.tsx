@@ -15,6 +15,7 @@ import { LiveRefresh } from '@/components/live-refresh';
 import { workspaceTimezone } from '@/lib/workspace';
 import { PENDING_FORMS_SHOWN, pendingFormCount, pendingForms } from '@/lib/calls/form';
 import { callTimeWords } from '@/lib/calls/words';
+import { lineFirms, partyName } from '@/lib/calls/party';
 import { PendingCalls } from '@/components/calls/post-call-form';
 import { EmailTimezone } from '@/components/email-timezone';
 import { notePageTime } from '@/lib/page-times';
@@ -48,10 +49,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     // Meetings with no recording waiting for this Sales Leader's (or admin's) decision: Meetings > Approval.
     waitingForMe(user),
   ]);
-  const pendingCalls = pending.map((c) => {
-    const who = c.person ?? c.sandboxContact;
-    return { id: c.id, name: who ? `${who.firstName} ${who.lastName}`.trim() || 'Removed contact' : (c.direction === 'OUTBOUND' ? c.toNumber : c.fromNumber) ?? 'Unknown number', at: callTimeWords(c.startedAt ?? c.createdAt, user.timezone), incoming: c.direction === 'INBOUND' };
-  });
+  // A firm's line names the firm (owner, 8 Dec 2026); read only when a waiting call is unmatched on a shared line.
+  const firms = await lineFirms(pending);
+  const pendingCalls = pending.map((c) => ({ id: c.id, name: partyName(c, firms), at: callTimeWords(c.startedAt ?? c.createdAt, user.timezone), incoming: c.direction === 'INBOUND' }));
   const callingName = calling ? await callingNameOf(calling) : null;
   notePageTime('layout', { user: signedIn - started, reads: performance.now() - signedIn });
 

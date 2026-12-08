@@ -13,7 +13,9 @@ import { nextStepWords } from '@/lib/sandbox/history-notes';
 import { coldRef, personRef, subjectHref } from '@/lib/subject';
 import { optionLabels } from '@/lib/twenty/labels';
 import { Badge, Notice, PersonName, RecordFields, Surface, ViewHeader } from '@/components/ui';
-import { CloseFormButton, HandFormForm } from '@/components/calls/form-tools';
+import { CloseFormButton, HandFormForm, NotSalesCallButton } from '@/components/calls/form-tools';
+import { notSalesRefusal } from '@/lib/calls/not-sales';
+import { lineFirms } from '@/lib/calls/party';
 
 const FLAG_WORDS: Record<string, string> = { long_voicemail: 'Long voicemail', no_conversation: 'Line connected, no conversation', called_opted_out: 'Called someone opted out' };
 
@@ -38,6 +40,9 @@ export default async function CallPage({ params }: { params: Promise<{ id: strin
   if (!call) notFound();
   const settings = await getSettings();
   const actor = toActor(user);
+  // Owner, 8 Dec 2026: a call that was never outreach leaves the counts, from the rep or a leader.
+  const mayMarkNotSales = !notSalesRefusal(call, Boolean(call.form), { ...actor, id: user.id });
+  const firm = !call.person && !call.sandboxContact ? (await lineFirms([call])).get(call.id) ?? null : null;
   const hears = mayHearCall(actor, { userId: call.userId, formUserId: call.formUserId, ownerId: await callOwnerId(call) });
   // N010: a form nobody can fill: a leader hands it on, or closes it with a reason.
   const waiting = Boolean(call.formDueAt && !call.formDoneAt && !call.form && !call.discardedAt);
@@ -48,10 +53,10 @@ export default async function CallPage({ params }: { params: Promise<{ id: strin
     call.formDoneAt && !call.form ? prisma.auditLog.findFirst({ where: { entityType: 'call', entityId: call.id, action: 'form_closed' }, orderBy: { createdAt: 'desc' }, select: { actorLabel: true, details: true } }) : null,
   ]);
   const outcome = call.form ? callOutcomes(settings.rules).find((o) => o.key === call.form!.outcome)?.label ?? call.form.outcome : null;
-  const who = call.person ? <Link href={subjectHref(personRef(call.person.id))} className="text-brand-700 hover:underline">{`${call.person.firstName} ${call.person.lastName}`.trim()}</Link> : call.sandboxContact ? <Link href={subjectHref(coldRef(call.sandboxContact.id))} className="text-brand-700 hover:underline">{`${call.sandboxContact.firstName} ${call.sandboxContact.lastName}`.trim() || 'Removed contact'} (cold contact)</Link> : 'Not matched';
+  const who = call.person ? <Link href={subjectHref(personRef(call.person.id))} className="text-brand-700 hover:underline">{`${call.person.firstName} ${call.person.lastName}`.trim()}</Link> : call.sandboxContact ? <Link href={subjectHref(coldRef(call.sandboxContact.id))} className="text-brand-700 hover:underline">{`${call.sandboxContact.firstName} ${call.sandboxContact.lastName}`.trim() || 'Removed contact'} (cold contact)</Link> : firm ? `Not matched: ${firm} (firm line)` : 'Not matched';
   const hidden = <span className="text-ink-500">Hidden</span>;
   return <PageFrame className="space-y-4 px-6 pb-8 pt-2">
-    {call.discardedAt ? <Notice tone="warn">Discarded {formatInstant(call.discardedAt, user.timezone)}{call.discardReason ? `: ${call.discardReason}` : ''}. It counts nowhere.</Notice> : null}
+    {call.discardedAt ? <Notice tone="warn">{call.notSalesCall ? `Marked not a sales call ${formatInstant(call.discardedAt, user.timezone)}${call.discardReason ? `: ${call.discardReason.replace(/^Not a sales call:\s*/, '')}` : ''}` : `Discarded ${formatInstant(call.discardedAt, user.timezone)}${call.discardReason ? `: ${call.discardReason}` : ''}`}. It counts nowhere.</Notice> : null}
     <Surface flush>
       <ViewHeader title={`${call.direction === 'OUTBOUND' ? 'Call' : 'Call received'} · ${formatInstant(call.startedAt ?? call.createdAt, user.timezone)}`} />
       <div className="p-4">
@@ -88,10 +93,11 @@ export default async function CallPage({ params }: { params: Promise<{ id: strin
             { label: 'Products discussed', value: optionLabels(call.form.productsDiscussed) || null },
             { label: 'Notes', value: call.form.notes ? (hears ? <span className="whitespace-pre-wrap">{call.form.notes}</span> : hidden) : null },
           ]} />
-        </> : <p className="text-ink-500">{closed ? `Closed without a form by ${closed.actorLabel ?? 'a leader'}: ${(closed.details as { reason?: string } | null)?.reason ?? ''}` : call.discardedAt ? 'Discarded, so no form.' : waiting ? `Waiting for ${holder ? `${holder.name}${holder.active ? '' : ' (removed)'}` : 'the rep'}` : 'No form needed'}</p>}
-        {reps.length ? <div className="flex flex-wrap items-end gap-4 border-t border-line pt-4">
-          <HandFormForm callId={call.id} reps={reps.filter((r) => r.id !== holderId)} />
-          <CloseFormButton callId={call.id} holder={holder?.name ?? 'the rep'} />
+        </> : <p className="text-ink-500">{closed ? `Closed without a form by ${closed.actorLabel ?? 'a leader'}: ${(closed.details as { reason?: string } | null)?.reason ?? ''}` : call.discardedAt ? (call.notSalesCall ? 'Not a sales call, so no form.' : 'Discarded, so no form.') : waiting ? `Waiting for ${holder ? `${holder.name}${holder.active ? '' : ' (removed)'}` : 'the rep'}` : 'No form needed'}</p>}
+        {reps.length || mayMarkNotSales ? <div className="flex flex-wrap items-end gap-4 border-t border-line pt-4">
+          {reps.length ? <HandFormForm callId={call.id} reps={reps.filter((r) => r.id !== holderId)} /> : null}
+          {reps.length ? <CloseFormButton callId={call.id} holder={holder?.name ?? 'the rep'} /> : null}
+          {mayMarkNotSales ? <NotSalesCallButton callId={call.id} rep={holder?.name ?? 'The rep'} /> : null}
         </div> : null}
       </div>
     </Surface>

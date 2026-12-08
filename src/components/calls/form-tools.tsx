@@ -1,7 +1,18 @@
 'use client';
 
 import { ActionButton, ActionForm } from '@/components/action-form';
-import { closeFormAction, handFormAction } from '@/lib/actions/call-forms';
+import { closeFormAction, handFormAction, markNotSalesCallAction } from '@/lib/actions/call-forms';
+
+/** "Not a sales call" from the call page (owner, 8 Dec 2026): the rep, or a leader for a call with no form. */
+export function NotSalesCallButton({ callId, rep }: { callId: string; rep: string }) {
+  return <ActionButton
+    action={markNotSalesCallAction}
+    payload={{ callId }}
+    className="btn-ghost btn-sm"
+    refresh
+    confirm={{ title: 'Not a sales call?', effects: ['It counts nowhere: not in Reports, not as a touch.', `${rep} can call again, if this form was waiting.`, 'What it was is kept on the call.'], confirmLabel: 'Not a sales call', reason: { label: 'What was the call', required: true, placeholder: 'Booking lunch at a restaurant', maxLength: 300, missingHint: 'Say what the call was to go on.' } }}
+  >Not a sales call</ActionButton>;
+}
 
 /**
  * A leader's tools for a call form nobody can fill (N010, PLAN 4.6): hand it to another rep, or close

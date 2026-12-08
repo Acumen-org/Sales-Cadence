@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import clsx from 'clsx';
-import { addCallContactAction, chooseCallContactAction, discardCallAction, loadCallFormAction, searchCallContactsAction, submitCallFormAction } from '@/lib/actions/call-forms';
+import { addCallContactAction, chooseCallContactAction, discardCallAction, loadCallFormAction, markNotSalesCallAction, searchCallContactsAction, submitCallFormAction } from '@/lib/actions/call-forms';
 import type { CallContactOption, CallFormContext, FormOutcomeView } from '@/lib/calls/form-context';
 import { Modal } from '@/components/modal';
 import { ConfirmDialog, useConfirm } from '@/components/confirm-dialog';
@@ -198,11 +198,11 @@ export function PostCallForm({ callId, onClose, initial }: { callId: string; onC
   return <form ref={formRef} aria-label={`Form for your ${ctx.incoming ? 'call from' : 'call with'} ${ctx.name ?? 'an unknown number'}`} className="space-y-4" onSubmit={(e) => { e.preventDefault(); submit(); }}>
     {dialog}
     <div className="space-y-1.5">
-      <p className="text-[13px] text-ink-600">Required before your next call · {ctx.who ? <Link href={ctx.who.href} className="text-ink-900 hover:underline">{ctx.name}</Link> : ctx.number ?? 'Unknown number'}{ctx.incoming ? ' (incoming)' : ''} · {ctx.at}{ctx.talk ? ` · ${ctx.talk}` : ''}</p>
+      <p className="text-[13px] text-ink-600">Required before your next call · {ctx.who ? <Link href={ctx.who.href} className="text-ink-900 hover:underline">{ctx.name}</Link> : ctx.firm ? <><span className="text-ink-900">{ctx.firm}</span> ({ctx.number ?? 'unknown number'})</> : ctx.number ?? 'Unknown number'}{ctx.incoming ? ' (incoming)' : ''} · {ctx.at}{ctx.talk ? ` · ${ctx.talk}` : ''}</p>
       <ClosesLine ctx={ctx} closes={closes} setCloses={setCloses} />
     </div>
     {ctx.who?.standing ? <Notice tone="warn">{ctx.who.standing}</Notice> : null}
-    {!ctx.who ? <WhoWasIt ctx={ctx} onChosen={() => { setLoaded(null); void load(); }} /> : null}
+    {!ctx.who ? <WhoWasIt ctx={ctx} onChosen={() => { setLoaded(null); void load(); }} notSales={<NotSalesButton ctx={ctx} className="btn-secondary btn-sm" onMarked={() => { dropDraft(callId); onClose(); router.refresh(); }} />} /> : null}
     {ctx.colleague && !(newOwner && newOwner !== ctx.owner?.currentId) ? <Notice tone="info">{ctx.colleague}</Notice> : null}
 
     <div className="space-y-3">
@@ -255,7 +255,10 @@ export function PostCallForm({ callId, onClose, initial }: { callId: string; onC
 
     {error ? <p role="alert" className="text-sm text-red-700">{error}</p> : null}
     <div className="sticky bottom-0 -mx-5 -mb-5 flex flex-wrap items-center justify-between gap-2 border-t border-line bg-white px-5 py-3">
-      <DiscardLink ctx={ctx} onDiscarded={() => { dropDraft(callId); onClose(); router.refresh(); }} />
+      <span className="flex flex-wrap items-center gap-1">
+        <DiscardLink ctx={ctx} onDiscarded={() => { dropDraft(callId); onClose(); router.refresh(); }} />
+        {ctx.who ? <NotSalesButton ctx={ctx} className="btn-ghost btn-sm" onMarked={() => { dropDraft(callId); onClose(); router.refresh(); }} /> : null}
+      </span>
       <span className="flex items-center gap-2">
         {missing ? <span className="text-[12px] text-ink-500">{missing}</span> : null}
         <button type="submit" className="btn-primary" disabled={pending || Boolean(missing)}>{pending ? 'Saving' : 'Save'}</button>
@@ -274,7 +277,7 @@ function ClosesLine({ ctx, closes, setCloses }: { ctx: CallFormContext; closes: 
 }
 
 /** B026: "Who did you speak to?": the people the line rings, a search of CRM people and cold contacts, or someone new. */
-function WhoWasIt({ ctx, onChosen }: { ctx: CallFormContext; onChosen: () => void }) {
+function WhoWasIt({ ctx, onChosen, notSales }: { ctx: CallFormContext; onChosen: () => void; notSales: React.ReactNode }) {
   const [query, setQuery] = useState('');
   const [found, setFound] = useState<CallContactOption[]>([]);
   const [adding, setAdding] = useState(false);
@@ -299,7 +302,42 @@ function WhoWasIt({ ctx, onChosen }: { ctx: CallFormContext; onChosen: () => voi
     {found.length ? <ul className="divide-y divide-line rounded-lg border border-line">{found.map((f) => <li key={f.key}><button type="button" disabled={pending} className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-[13px] hover:bg-canvas" onClick={() => choose(f.key)}><span><span className="text-ink-900">{f.name}</span>{f.sub ? <span className="text-ink-500"> · {f.sub}</span> : null}</span><span className="text-[12px] text-ink-500">{f.cold ? 'Cold contact' : 'CRM'}</span></button></li>)}</ul> : null}
     {adding ? <AddContact callId={ctx.callId} onAdded={onChosen} onCancel={() => setAdding(false)} /> : <button type="button" className="btn-ghost btn-sm" onClick={() => setAdding(true)}>Add someone new</button>}
     {error ? <p role="alert" className="text-[12.5px] text-red-700">{error}</p> : null}
+    <div className="flex flex-wrap items-center gap-2 border-t border-line pt-2">
+      <span className="text-[12.5px] text-ink-600">Not someone we sell to, like a restaurant or a supplier?</span>
+      {notSales}
+    </div>
   </div>;
+}
+
+/**
+ * "Not a sales call" (owner, 8 Dec 2026): a call that was never outreach, at any age. It asks what the
+ * call was, and offers to take the rep's other waiting calls to the same number with it.
+ */
+function NotSalesButton({ ctx, className, onMarked }: { ctx: CallFormContext; className: string; onMarked: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+  const more = ctx.notSales?.sameNumber ?? 0;
+  const [sameNumber, setSameNumber] = useState(true);
+  return <>
+    <button type="button" className={className} onClick={() => { setError(null); setOpen(true); }}>Not a sales call</button>
+    {open ? <ConfirmDialog
+      title="Not a sales call?"
+      effects={['It counts nowhere: not in Reports, not as a touch.', 'Any step it was for stays open.', 'Leaders see that it was marked, and what it was.']}
+      confirmLabel="Not a sales call"
+      reason={{ label: 'What was the call', required: true, placeholder: 'Booking lunch at a restaurant', maxLength: 300, missingHint: 'Say what the call was to go on.' }}
+      pending={pending}
+      error={error}
+      onCancel={() => setOpen(false)}
+      onConfirm={({ reason }) => start(async () => {
+        const fd = new FormData(); fd.set('callId', ctx.callId); fd.set('what', reason); if (more && sameNumber) fd.set('sameNumber', '1');
+        const r = await markNotSalesCallAction(fd);
+        if (r.ok) { setOpen(false); onMarked(); } else setError(r.error);
+      })}
+    >
+      {more ? <label className="flex items-start gap-2 text-[13px] text-ink-800"><input type="checkbox" className="mt-0.5" checked={sameNumber} onChange={(e) => setSameNumber(e.target.checked)} />Also your {more === 1 ? 'other waiting call' : `${more} other waiting calls`} to {ctx.number ?? 'this number'}</label> : null}
+    </ConfirmDialog> : null}
+  </>;
 }
 
 function AddContact({ callId, onAdded, onCancel }: { callId: string; onAdded: () => void; onCancel: () => void }) {

@@ -5,6 +5,7 @@ import { callTimeWords, FORM_FIRST } from './words';
 import { attemptLimitBlock, callAttemptsToday, callingHoursBlock, callPlace, recordingNotice } from './hours';
 import { importStatus } from './import';
 import { twilioStatus } from './twilio';
+import { lineFirms, partyName } from './party';
 
 /**
  * Whether Cadence's Call button may open the dialpad for this contact now, as the button is drawn: a
@@ -21,8 +22,8 @@ export async function pendingFormBlock(userId: string, timezone: string, now = n
   const pending = await prisma.callLog.findFirst({ where: formsHeldBy(userId), orderBy: { formDueAt: 'asc' }, include: { person: { select: { firstName: true, lastName: true } }, sandboxContact: { select: { firstName: true, lastName: true } } } });
   if (!pending) return null;
   const who = pending.person ?? pending.sandboxContact;
-  // A removed contact's name was cleared: it reads as one (B008).
-  const name = who ? `${who.firstName} ${who.lastName}`.trim() || 'a removed contact' : (pending.direction === 'INBOUND' ? pending.fromNumber : pending.toNumber) ?? 'an unknown number';
+  // A removed contact's name was cleared: it reads as one (B008). A firm's line names the firm (owner, 8 Dec 2026).
+  const name = who ? `${who.firstName} ${who.lastName}`.trim() || 'a removed contact' : partyName(pending, await lineFirms([pending])).replace(/^Unknown number$/, 'an unknown number');
   return `${FORM_FIRST} ${pending.direction === 'INBOUND' ? 'call from' : 'call with'} ${name} (${callTimeWords(pending.startedAt ?? pending.createdAt, timezone, now)}) first.`;
 }
 

@@ -14,6 +14,8 @@ import { recordCallTouch } from './call-log';
 import { formOwnerChoices } from './form-owner';
 import { defaultNextStepDate, outcomeGroup, SILENT_OUTCOMES, type OutcomeGroup } from './form';
 import { callTimeWords, talkWords } from './words';
+import { lineFirms } from './party';
+import { sameNumberCount } from './not-sales';
 
 /**
  * What the post-call form shows for one call (cold outreach PLAN 4.6), read when it opens: who the call
@@ -57,6 +59,10 @@ export type CallFormContext = {
   workingDays?: number[];
   /** Why the call cannot be discarded now, or null when it can (B024). */
   discard: string | null;
+  /** Nobody matched: the firm whose line it was, when everyone it rings works there (owner, 8 Dec 2026). */
+  firm?: string | null;
+  /** "Not a sales call" (owner, 8 Dec 2026): the rep's other waiting calls to this number it can take along. */
+  notSales?: { sameNumber: number };
 };
 
 const PREFILL: Record<string, string> = { busy: 'busy', 'no-answer': 'no_answer', failed: 'no_answer', canceled: 'no_answer' };
@@ -119,6 +125,7 @@ export async function callFormContext(callId: string, user: Viewer, now = new Da
     return { key: o.key, label: o.label, answered: o.answered, group: outcomeGroup(o), disabled };
   });
   const prefill = PREFILL[call.twilioStatus ?? ''] && outcomes.some((o) => o.key === PREFILL[call.twilioStatus ?? ''] && !o.disabled) ? PREFILL[call.twilioStatus ?? ''] : null;
+  const [firms, sameNumber] = who ? [new Map<string, string>(), 0] : await Promise.all([lineFirms([call]), sameNumberCount(call)]);
 
   return {
     ok: true,
@@ -144,6 +151,8 @@ export async function callFormContext(callId: string, user: Viewer, now = new Da
       today,
       workingDays: settings.rules.workingDays,
       discard: discardRefusal(call, user, now),
+      firm: firms.get(call.id) ?? null,
+      notSales: { sameNumber },
     },
   };
 }

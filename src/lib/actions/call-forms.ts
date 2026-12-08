@@ -24,6 +24,7 @@ import { getTwilioReader } from '../calls/twilio';
 import { recordCallTouch } from '../calls/call-log';
 import { zonedInstant } from '../calls/words';
 import { closeFormWithoutForm, handFormTo } from '../calls/form-tools';
+import { markNotSalesCall } from '../calls/not-sales';
 import type { ActionResult } from './users';
 
 function refresh() {
@@ -359,6 +360,18 @@ export async function handFormAction(formData: FormData): Promise<ActionResult> 
   refresh();
   revalidatePath(`/calls/${callId}`);
   return r;
+}
+
+/**
+ * "Not a sales call" (owner, 8 Dec 2026): the rep from the form, or a leader from the call page. `what`
+ * says what the call was; `sameNumber` takes the rep's other waiting calls to that number along.
+ */
+export async function markNotSalesCallAction(formData: FormData): Promise<ActionResult> {
+  const user = await requireUser();
+  const callId = String(formData.get('callId') ?? '');
+  const r = await markNotSalesCall(callId, String(formData.get('what') ?? formData.get('reason') ?? ''), { ...toActor(user), id: user.id }, userActor(user), { sameNumber: formData.get('sameNumber') === '1' });
+  if (r.ok) { refresh(); revalidatePath(`/calls/${callId}`); }
+  return r.ok ? { ok: true, message: r.message } : r;
 }
 
 /** N010: a leader closes a call's form without one, with a reason (logged). */

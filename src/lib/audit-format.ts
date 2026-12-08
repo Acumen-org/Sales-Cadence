@@ -94,6 +94,7 @@ const TITLES: Record<string, string> = {
   call_logged: 'Call logged',
   call_placed: 'Call started from Cadence',
   call_discarded: 'Call discarded as a mistake',
+  call_not_sales: 'Call marked not a sales call',
   contact_chosen: 'Who the call was with chosen',
   rep_chosen: 'Rep given to the call',
   form_reassigned: 'Call form handed to a colleague',
