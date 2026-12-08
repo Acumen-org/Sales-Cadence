@@ -58,7 +58,7 @@ export default async function ColdOutreachPage({ searchParams }: { searchParams:
       <ViewHeader
         title={params.view === 'any' ? 'Search results' : VIEW_LABELS[params.view]}
         meta={`${list.total} result${list.total === 1 ? '' : 's'}`}
-        actions={mayWork ? <span className="flex flex-wrap items-center gap-2"><ImportContactsButton available={Boolean(ai)} /><AddContactButton pods={myPods} owns={needsPod(user.role)} /></span> : null}
+        actions={mayWork ? <span className="flex flex-wrap items-center gap-2"><ImportContactsButton available={Boolean(ai)} cap={settings.sandbox.importCap} /><AddContactButton pods={myPods} owns={needsPod(user.role)} /></span> : null}
       />
       <QuickViews tabs={list.tabs} current={params.view} />
       <Toolbar className="pt-3">

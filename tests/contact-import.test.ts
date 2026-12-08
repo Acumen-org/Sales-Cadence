@@ -3,6 +3,7 @@ import type { Role } from '@prisma/client';
 import { prisma } from '@/lib/db';
 import { userActor } from '@/lib/audit';
 import { resetEnvCache } from '@/lib/env';
+import { getSettings, invalidateSettingsCache, saveSettingsSection } from '@/lib/settings';
 import { AI_NOT_SET_UP } from '@/lib/ai/connection';
 import { POST as fakeAi } from '@/app/api/test/fake-ai/chat/completions/route';
 import { ADD_STOPPED, createImport, importView, READ_STOPPED, runRead } from '@/lib/contact-import/store';
@@ -15,7 +16,7 @@ import { readyContact } from './helpers/sandbox';
 /**
  * Import contacts with Cadence AI (owner, 8 Dec 2026), against the database: a file read by a model
  * server (the stand-in the browser tests use), each person judged by Cadence, owners chosen, and nothing
- * in Cold outreach until the confirm. At most 500 at once; a model failure is one ticket for Biz Ops.
+ * in Cold outreach until the confirm. At most the cap (Settings > Cold outreach, 300) at once; a model failure is one ticket for Biz Ops.
  */
 
 const fetchImpl = ((url: string, init: RequestInit) => fakeAi(new Request(String(url), init))) as unknown as typeof fetch;
@@ -124,14 +125,14 @@ describe('Import contacts with Cadence AI (owner, 8 Dec 2026)', () => {
     expect((await prisma.contactImport.findUniqueOrThrow({ where: { id } })).status).toBe('READY');
   });
 
-  it('adds at most 500 at once, checked on the server', async () => {
-    const rows = [TABLE[0], ...Array.from({ length: 501 }, (_, i) => [`P${i}`, `L${i}`, `p${i}@f${i}.com`, `F${i}`, '', ''])];
+  it('adds at most the cap at once (300 unless an admin changes it), checked on the server', async () => {
+    const rows = [TABLE[0], ...Array.from({ length: 301 }, (_, i) => [`P${i}`, `L${i}`, `p${i}@f${i}.com`, `F${i}`, '', ''])];
     const id = await readyImport(b.users.alisa.id, rows);
     const alisa = rep(b.users.alisa, 'SENIOR_FO', [b.pods.Alisa.id]);
     const v = await view(id, alisa.id);
-    expect(v.rows.filter((r) => r.include)).toHaveLength(501);
+    expect(v.rows.filter((r) => r.include)).toHaveLength(301);
     const r = await applyImport(id, alisa, { rows: asSent(v.rows), plan: { mode: 'me', podId: b.pods.Alisa.id } }, actorOf(alisa));
-    expect(r).toMatchObject({ ok: false, error: expect.stringMatching(/At most 500/) });
+    expect(r).toMatchObject({ ok: false, error: expect.stringMatching(/At most 300/) });
   });
 
   it('for a campaign: people already in Cold outreach join it as they are, beside the new ones', async () => {
@@ -192,6 +193,9 @@ describe('Import contacts with Cadence AI (owner, 8 Dec 2026)', () => {
   });
 
   it('adds 500 people in one confirm, each owned as shared, and says how far it got', async () => {
+    // 500 is the most the cap can be set to.
+    await saveSettingsSection('sandbox', { ...(await getSettings()).sandbox, importCap: 500 });
+    invalidateSettingsCache();
     const rows = [TABLE[0], ...Array.from({ length: 500 }, (_, i) => [`P${i}`, `L${i}`, `p${i}@f${i}.com`, `Firm ${i % 40}`, 'Advisor', ''])];
     const id = await readyImport(b.users.alisa.id, rows);
     const alisa = rep(b.users.alisa, 'SENIOR_FO', [b.pods.Alisa.id]);

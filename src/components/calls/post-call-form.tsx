@@ -413,6 +413,8 @@ export const PENDING_SHOWN = 5;
 
 export function PendingCalls({ calls, total, calling }: { calls: PendingCall[]; total: number; calling: string | null }) {
   const [open, setOpen] = useState<PendingCall | null>(null);
+  // Owner, 8 Dec 2026: a rep with 31 forms waiting must see all 31, not five and a count.
+  const [all, setAll] = useState(false);
   useEffect(() => {
     const fill = () => { if (calls[0]) setOpen(calls[0]); };
     window.addEventListener(OPEN_FORM_EVENT, fill);
@@ -422,11 +424,26 @@ export function PendingCalls({ calls, total, calling }: { calls: PendingCall[]; 
   return <>
     {total ? <div className="px-4 pt-3 sm:px-9"><Notice tone="warn">
       <div className="flex flex-wrap items-center justify-between gap-2" role="region" aria-label="Calls waiting for their form">
-        <span className="font-medium">{total === 1 ? '1 call needs its form' : `${total} calls need their form`} before you can call again.</span>
-        <button type="button" className="btn-secondary btn-sm" onClick={() => calls[0] && setOpen(calls[0])}>Fill the first</button>
+        <span className="text-[14px] font-semibold text-ink-900">{total === 1 ? '1 call needs its form' : `${total} calls need their form`} before you can call again.</span>
+        <span className="flex flex-wrap gap-2">
+          {total > PENDING_SHOWN ? <button type="button" className="btn-secondary btn-sm" onClick={() => setAll(true)}>See all {total}</button> : null}
+          <button type="button" className="btn-secondary btn-sm" onClick={() => calls[0] && setOpen(calls[0])}>Fill the first</button>
+        </span>
       </div>
       <ul className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1">{calls.slice(0, PENDING_SHOWN).map((c) => <li key={c.id}><button type="button" className="underline-offset-2 hover:underline" onClick={() => setOpen(c)}>{label(c)} · {c.at}</button></li>)}{total > Math.min(calls.length, PENDING_SHOWN) ? <li>and {total - Math.min(calls.length, PENDING_SHOWN)} more</li> : null}</ul>
     </Notice></div> : calling ? <div className="px-6 pt-3"><Notice tone="info">Calling {calling}… when you hang up, the form opens here (within 2 minutes).</Notice></div> : null}
+    {all ? <Modal label={`${total} calls waiting for their form`} onClose={() => setAll(false)} className="max-w-xl">
+      <div className="space-y-3 p-5">
+        <h2 className="text-base font-semibold text-ink-900">{total} calls need their form</h2>
+        <p className="text-[13px] text-ink-600">Oldest first. Calls from the dialpad wait here too, and Cadence&apos;s Call button waits until every one is in.</p>
+        <ol className="max-h-[60vh] divide-y divide-line overflow-y-auto rounded-xl border border-line">{calls.map((c, i) => <li key={c.id} className="flex items-center justify-between gap-3 px-3 py-2 text-[13px]">
+          <span><span className="mr-2 tabular-nums text-ink-500">{i + 1}</span><span className="font-medium text-ink-900">{label(c)}</span><span className="text-ink-600"> · {c.at}</span></span>
+          <button type="button" className="btn-secondary btn-sm" onClick={() => { setAll(false); setOpen(c); }}>Fill in</button>
+        </li>)}</ol>
+        {total > calls.length ? <p className="text-[12.5px] text-ink-600">And {total - calls.length} newer than these; they show here as these are filled in.</p> : null}
+        <div className="flex justify-end"><button type="button" className="btn-secondary" onClick={() => setAll(false)}>Close</button></div>
+      </div>
+    </Modal> : null}
     {open ? <CallFormDialog callId={open.id} title={label(open)} onClose={() => setOpen(null)} /> : null}
   </>;
 }

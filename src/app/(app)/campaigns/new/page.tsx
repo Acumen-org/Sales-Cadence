@@ -14,6 +14,7 @@ import { diffDays } from '@/lib/dates';
 import { workspaceTimezone } from '@/lib/workspace';
 import { COLD_CAMPAIGNS_HREF, COLD_CONTACT_BASE } from '@/lib/subject';
 import { aiConnection } from '@/lib/ai/connection';
+import { getSettings } from '@/lib/settings';
 import { salesPortalConnection } from '@/lib/sales-portal';
 
 /**
@@ -29,7 +30,7 @@ export default async function NewCampaignPage({ searchParams }: { searchParams: 
   const user = await requireUser();
   if (!canCreateCampaign(user)) redirect('/campaigns');
   const { ids, restart, audience: asked, event: eventId, phase } = await searchParams;
-  const [data, eventsConnected, importAvailable] = await Promise.all([campaignWorkspaceData(user), salesPortalConnection().then(Boolean), aiConnection().then(Boolean)]);
+  const [data, eventsConnected, importAvailable, importCap] = await Promise.all([campaignWorkspaceData(user), salesPortalConnection().then(Boolean), aiConnection().then(Boolean), getSettings().then((s) => s.sandbox.importCap)]);
   // The Sales Portal's "Start a campaign" opens `?event=<track id>&phase=pre|post`: the event questions come answered.
   const eventPhase = phase === 'post' ? 'POST' as const : phase === 'pre' ? 'PRE' as const : undefined;
   const event = typeof eventId === 'string' && /^[A-Za-z0-9_-]{1,100}$/.test(eventId) ? { phase: eventPhase ?? 'PRE' as const, id: eventId } : eventPhase ? { phase: eventPhase } : undefined;
@@ -39,7 +40,7 @@ export default async function NewCampaignPage({ searchParams }: { searchParams: 
     const cold = audience === 'SANDBOX';
     return <div className="px-4 py-5 sm:px-6">
       {cold && <><ActiveSection href={COLD_CONTACT_BASE} /><div className="mb-4 surface"><ColdOutreachTabs current="campaigns" pushes={seesPushes(user)} /></div></>}
-      <CampaignWorkspace eventsConnected={eventsConnected} today={today} pods={data.pods} products={[...defaultTwentySchema.personValues.productInterest]} initial={initial} audience={audience} importAvailable={importAvailable} {...(cold ? { contactBase: COLD_CONTACT_BASE, section: { label: 'Cold outreach · Campaigns', href: COLD_CAMPAIGNS_HREF } } : {})} />
+      <CampaignWorkspace eventsConnected={eventsConnected} today={today} pods={data.pods} products={[...defaultTwentySchema.personValues.productInterest]} initial={initial} audience={audience} importAvailable={importAvailable} importCap={importCap} {...(cold ? { contactBase: COLD_CONTACT_BASE, section: { label: 'Cold outreach · Campaigns', href: COLD_CAMPAIGNS_HREF } } : {})} />
     </div>;
   };
   if (restart) {

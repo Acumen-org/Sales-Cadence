@@ -27,7 +27,7 @@ export type ReadOutcome = { ok: true; rows: ImportRow[]; notes: string[] } | (Ch
 /** Text the model reads at once: small enough for a modest open-source model's context. */
 export const CHUNK_CHARS = 6_000;
 const MIN_CHUNK_CHARS = 600;
-/** People read before the reader stops: the window adds at most 500 at a time anyway. */
+/** People read before the reader stops: one import adds a few hundred at most anyway. */
 export const MAX_PEOPLE = 2_000;
 const SAMPLE_ROWS = 15;
 

@@ -77,15 +77,16 @@ export function dedupeInputOf(r: ImportRow): DedupeInput {
 export async function judgeRow(r: ImportRow, tx: Tx = prisma): Promise<Verdict> {
   if (!r.firstName || !r.lastName) return { kind: 'invalid', reason: r.firstName || r.lastName ? 'Needs a first and a last name' : 'No name in the file' };
   const c = dedupeInputOf(r);
-  if (await findSuppressed(suppressionKeysOf(c), tx)) return { kind: 'refused', reason: 'On the suppression list: do not contact' };
-  if (await optedOutTwin(c, tx)) return { kind: 'refused', reason: 'Asked not to be contacted, on another record' };
+  // Owner, 8 Dec 2026: someone in the CRM or Do not contact is never added, and the window says which.
+  if (await findSuppressed(suppressionKeysOf(c), tx)) return { kind: 'refused', why: 'dnc', reason: 'on the suppression list' };
+  if (await optedOutTwin(c, tx)) return { kind: 'refused', why: 'dnc', reason: 'asked not to be contacted, on another record' };
   const blocked = await internalOrBlocked(c, (await getSettings()).rules, tx);
-  if (blocked?.kind === 'internal_contact') return { kind: 'refused', reason: 'One of our own people or firms' };
-  if (blocked?.kind === 'blocked_account') return { kind: 'refused', reason: blocked.detail };
+  if (blocked?.kind === 'internal_contact') return { kind: 'refused', why: 'ours', reason: '' };
+  if (blocked?.kind === 'blocked_account') return { kind: 'refused', why: 'blocked', reason: blocked.detail };
   const dnc = await crmDoNotContactTwin(c, tx);
-  if (dnc) return { kind: 'refused', reason: `${dnc.name} is Do not contact in the CRM` };
+  if (dnc) return { kind: 'refused', why: 'dnc', reason: `${dnc.name} is Do not contact in the CRM` };
   const crm = await crmMatch(c, tx);
-  if (crm) return { kind: 'refused', reason: `Already in the CRM (same ${crm.matchedOn === 'linkedin_url' ? 'LinkedIn' : crm.matchedOn === 'individual_crd' ? 'CRD' : crm.matchedOn}): work them in People` };
+  if (crm) return { kind: 'refused', why: 'crm', reason: `same ${crm.matchedOn === 'linkedin_url' ? 'LinkedIn' : crm.matchedOn === 'individual_crd' ? 'CRD' : crm.matchedOn}; work them in People` };
   const here = await sandboxMatch(c, tx);
   if (here) {
     const owner = here.contact.ownerId ? (await tx.user.findUnique({ where: { id: here.contact.ownerId }, select: { name: true } }))?.name ?? null : null;

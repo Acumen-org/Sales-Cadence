@@ -15,7 +15,7 @@ export type Decoded =
   | { kind: 'picture'; mediaType: string; base64: string }
   | { kind: 'refused'; error: string };
 
-/** Rows a table may have; more cannot be imported anyway (500 at a time) and only slow the read. */
+/** Rows a table may have; more cannot be imported at once anyway and only slow the read. */
 export const MAX_TABLE_ROWS = 5_000;
 /** Characters of text the model reads; about 80 pages. */
 export const MAX_TEXT_CHARS = 250_000;
@@ -47,7 +47,7 @@ function fromText(text: string, note: string | null): Decoded {
   if (!t) return { kind: 'refused', error: 'The file is empty.' };
   if (looksTabular(t)) {
     const rows = squareUp(parseDelimited(t));
-    if (rows.length > MAX_TABLE_ROWS + 20) return { kind: 'refused', error: `The file has ${rows.length.toLocaleString('en-US')} rows. Cadence adds at most 500 people at a time: split the file and import each part.` };
+    if (rows.length > MAX_TABLE_ROWS + 20) return { kind: 'refused', error: `The file has ${rows.length.toLocaleString('en-US')} rows. That is more than one import takes: split the file and import each part.` };
     return { kind: 'table', rows, note };
   }
   if (t.length > MAX_TEXT_CHARS) return { kind: 'refused', error: 'The file is too long to read at once (more than about 80 pages of text). Split it and import each part.' };
@@ -86,7 +86,7 @@ export async function decodeUpload(name: string, type: string, buf: Buffer): Pro
       if (!sheets.length) return { kind: 'refused', error: 'The spreadsheet has no rows.' };
       // The sheet with the most filled cells is the list; the others are usually notes or pivot tables.
       const best = [...sheets].sort((a, b) => b.rows.flat().filter(Boolean).length - a.rows.flat().filter(Boolean).length)[0];
-      if (best.rows.length > MAX_TABLE_ROWS + 20) return { kind: 'refused', error: `The sheet "${best.name}" has ${best.rows.length.toLocaleString('en-US')} rows. Cadence adds at most 500 people at a time: split it and import each part.` };
+      if (best.rows.length > MAX_TABLE_ROWS + 20) return { kind: 'refused', error: `The sheet "${best.name}" has ${best.rows.length.toLocaleString('en-US')} rows. That is more than one import takes: split it and import each part.` };
       return { kind: 'table', rows: best.rows, note: sheets.length > 1 ? `Read the sheet "${best.name}" (the fullest of ${sheets.length}).` : null };
     } catch {
       return { kind: 'refused', error: 'The Excel file could not be opened. If it has a password, save a copy without one, or save it as CSV.' };

@@ -59,6 +59,7 @@ export function ColdOutreachRulesForm({ s, choices }: { s: SandboxSettings; choi
     <div className="grid gap-4 md:grid-cols-2">
       <Field label="Contacts per move (at most 50)"><input type="number" name="moveBatchLimit" min={1} max={50} defaultValue={s.moveBatchLimit} className="!w-32" /></Field>
       <Field label="Undo window (days)" hint="Applies to new moves only; existing moves keep their deadline."><input type="number" name="undoDays" min={1} max={366} defaultValue={s.undoDays} className="!w-32" /></Field>
+      <Field label="People one Import a file adds (at most 500)" hint="Cadence AI reads larger files; the importer unticks people or splits the file."><input type="number" name="importCap" min={1} max={500} defaultValue={s.importCap} className="!w-32" /></Field>
       <Field label="Remove a contact after this many days without activity"><input type="number" name="retentionInactiveDays" min={30} max={3650} defaultValue={s.retentionInactiveDays} className="!w-32" /></Field>
       <Field label="Remove a contact nobody worked after this many days"><input type="number" name="retentionUnworkedDays" min={30} max={3650} defaultValue={s.retentionUnworkedDays} className="!w-32" /></Field>
     </div>

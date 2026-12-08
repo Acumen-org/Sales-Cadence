@@ -169,6 +169,7 @@ curl -H "Authorization: Bearer cad_xxxxxxxx_..." "https://<host>/api/v1/people?l
 curl -H "Authorization: Bearer cad_xxxxxxxx_..." "https://<host>/api/v1/tasks?updatedSince=2026-11-01T00:00:00Z"
 curl -H "Authorization: Bearer cad_xxxxxxxx_..." "https://<host>/api/v1/reports?from=2026-10-01&to=2026-10-31"
 curl -H "Authorization: Bearer cad_xxxxxxxx_..." "https://<host>/api/v1/reports/outreach?podId=<pod id>&from=2026-10-01&to=2026-10-31"   # one pod, a line a person
+curl -H "Authorization: Bearer cad_xxxxxxxx_..." "https://<host>/api/v1/call-gate?identity=tw_alyssa"   # scope "Call gate": may this rep call now? The dialpad asks before it dials.
 ```
 
 Lists answer `{ data, nextCursor, serverTime }`: pass `cursor=<nextCursor>` until it is null. For an
