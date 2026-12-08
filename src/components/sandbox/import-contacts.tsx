@@ -7,9 +7,10 @@ import clsx from 'clsx';
 import { Modal } from '@/components/modal';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { Notice } from '@/components/ui';
+import { CadenceLoader } from '@/components/cadence-loader';
 import { checkImportRowAction, confirmContactImportAction, contactImportAction, discardContactImportAction, importOwnerChoicesAction } from '@/lib/actions/contact-import';
 import { firmKey, splitCounts, splitOwners } from '@/lib/contact-import/split';
-import { IMPORT_CAP, IMPORT_MAX_BYTES, makesContact, mayInclude, verdictWords, type ImportResult, type ImportRow, type ImportView, type OwnerChoices, type OwnerMethod, type OwnerPlan } from '@/lib/contact-import/types';
+import { IMPORT_MAX_BYTES, makesContact, mayEdit, mayInclude, verdictWords, type ImportResult, type ImportRow, type ImportView, type OwnerChoices, type OwnerMethod, type OwnerPlan } from '@/lib/contact-import/types';
 import { COLD_OUTREACH_BASE } from '@/lib/cold-outreach-paths';
 
 /**
@@ -35,9 +36,11 @@ const EDITABLE: { key: keyof ImportRow; label: string }[] = [
   { key: 'email', label: 'Email' }, { key: 'phone', label: 'Phone' }, { key: 'linkedinUrl', label: 'LinkedIn' }, { key: 'city', label: 'City' }, { key: 'state', label: 'State' },
 ];
 
-export function ImportContactsButton({ available, campaign, className = 'btn-secondary btn-sm' }: {
+export function ImportContactsButton({ available, cap, campaign, className = 'btn-secondary btn-sm' }: {
   /** A model is connected (Settings > Cadence AI). Without one the window says so and nothing more. */
   available: boolean;
+  /** How many one import adds, at most (Settings > Cold outreach). */
+  cap: number;
   /** From a cold campaign: its pod, and what to do with the contacts added. */
   campaign?: { podId: string; onAdded: (result: ImportResult) => void };
   className?: string;
@@ -45,11 +48,11 @@ export function ImportContactsButton({ available, campaign, className = 'btn-sec
   const [open, setOpen] = useState(false);
   return <>
     <button type="button" className={className} onClick={() => setOpen(true)}>Import a file</button>
-    {open ? <ImportWindow available={available} campaign={campaign} onClose={() => setOpen(false)} /> : null}
+    {open ? <ImportWindow available={available} cap={cap} campaign={campaign} onClose={() => setOpen(false)} /> : null}
   </>;
 }
 
-function ImportWindow({ available, campaign, onClose }: { available: boolean; campaign?: { podId: string; onAdded: (result: ImportResult) => void }; onClose: () => void }) {
+function ImportWindow({ available, cap, campaign, onClose }: { available: boolean; cap: number; campaign?: { podId: string; onAdded: (result: ImportResult) => void }; onClose: () => void }) {
   const router = useRouter();
   const [stage, setStage] = useState<Stage>('file');
   const [id, setId] = useState<string | null>(null);
@@ -143,9 +146,9 @@ function ImportWindow({ available, campaign, onClose }: { available: boolean; ca
 
       <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
         {!available ? <Notice tone="warn">Cadence AI is not connected to a model yet, so files cannot be read. An admin connects one in Settings &gt; Cadence AI. Meanwhile, add people with Add contact.</Notice>
-          : stage === 'file' ? <FileStep error={error} busy={pending} onSent={(newId) => { setError(null); setId(newId); setView(null); setStage('reading'); }} campaignPodId={campaign?.podId ?? null} setError={setError} />
+          : stage === 'file' ? <FileStep cap={cap} error={error} busy={pending} onSent={(newId) => { setError(null); setId(newId); setView(null); setStage('reading'); }} campaignPodId={campaign?.podId ?? null} setError={setError} />
           : stage === 'reading' ? <Reading view={view} />
-          : stage === 'people' ? <PeopleStep importId={id!} view={view} rows={rows} setRows={setRows} forCampaign={forCampaign} />
+          : stage === 'people' ? <PeopleStep cap={cap} importId={id!} view={view} rows={rows} setRows={setRows} forCampaign={forCampaign} />
           : stage === 'owners' && choices ? <OwnersStep choices={choices} plan={plan} setPlan={setPlan} rows={newOnes} />
           : stage === 'confirm' ? <ConfirmStep rows={rows} newOnes={newOnes} joining={joining} plan={plan} choices={choices} forCampaign={forCampaign} />
           : stage === 'adding' ? <Adding view={view} />
@@ -159,7 +162,7 @@ function ImportWindow({ available, campaign, onClose }: { available: boolean; ca
         <span className="flex flex-wrap items-center gap-2">
           {!available ? <button type="button" className="btn-secondary" onClick={onClose}>Close</button> : null}
           {available && stage === 'file' && !id ? <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button> : null}
-          {stage === 'people' ? <PeopleNext ticked={ticked.length} newOnes={newOnes.length} busy={pending} onNext={() => { setError(null); if (newOnes.length) loadChoices(); else setStage('confirm'); }} /> : null}
+          {stage === 'people' ? <PeopleNext cap={cap} ticked={ticked.length} newOnes={newOnes.length} busy={pending} onNext={() => { setError(null); if (newOnes.length) loadChoices(); else setStage('confirm'); }} /> : null}
           {stage === 'owners' ? <>
             <button type="button" className="btn-secondary" onClick={() => setStage('people')}>Back</button>
             <OwnersNext plan={plan} choices={choices} count={newOnes.length} onNext={() => { setError(null); setStage('confirm'); }} />
@@ -190,7 +193,7 @@ const planOf = (p: PlanState): OwnerPlan => (p.mode === 'me' ? { mode: 'me', pod
 // 1 File
 // ---------------------------------------------------------------------------
 
-function FileStep({ error, busy, onSent, campaignPodId, setError }: { error: string | null; busy: boolean; onSent: (id: string) => void; campaignPodId: string | null; setError: (e: string | null) => void }) {
+function FileStep({ cap, error, busy, onSent, campaignPodId, setError }: { cap: number; error: string | null; busy: boolean; onSent: (id: string) => void; campaignPodId: string | null; setError: (e: string | null) => void }) {
   const [file, setFile] = useState<File | null>(null);
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
@@ -225,46 +228,66 @@ function FileStep({ error, busy, onSent, campaignPodId, setError }: { error: str
     </label>
     {error ? <Notice tone="error"><span role="alert">{error}</span></Notice> : null}
     <div className="flex justify-end"><button type="button" className="btn-primary" disabled={busy || sending || (!file && !text.trim())} onClick={() => { void send(); }}>{sending ? 'Sending' : 'Read with Cadence AI'}</button></div>
-    <p className="text-[12px] text-ink-500">At most {IMPORT_CAP} people are added at once. Cadence checks every person against Cold outreach, the CRM and the suppression list before anything is added.</p>
+    <p className="text-[12px] text-ink-500">At most {cap} people are added at once. Cadence checks every person against Cold outreach, the CRM and the suppression list before anything is added.</p>
+  </div>;
+}
+
+/**
+ * While Cadence AI works (owner, 8 Dec 2026: "show the cadence logo with text that Cadence AI is reading it"):
+ * Cadence's own mark, drawing itself, with what is happening and how far it has got.
+ */
+function AiAtWork({ title, detail, done, total }: { title: string; detail: string; done: number | null; total: number | null }) {
+  return <div className="flex flex-col items-center gap-3 py-6 text-center" role="status" aria-live="polite">
+    <CadenceLoader label={null} className="!min-h-0" />
+    <p className="text-[15px] font-semibold text-ink-900">{title}</p>
+    <p className="max-w-md text-[12.5px] text-ink-600">{detail}</p>
+    {done !== null && total && total > 1 ? <>
+      <div className="h-1.5 w-64 overflow-hidden rounded-full bg-line"><div className="h-full bg-ink-900 transition-all" style={{ width: `${Math.round((Math.min(done, total) / total) * 100)}%` }} /></div>
+      <p className="text-[12px] tabular-nums text-ink-600">{Math.min(done, total)} of {total}</p>
+    </> : null}
   </div>;
 }
 
 function Reading({ view }: { view: ImportView | null }) {
   const p = view?.progress;
-  return <div className="space-y-3 py-8 text-center" role="status" aria-live="polite">
-    <p className="text-[14px] font-semibold text-ink-900">{p?.step ?? 'Reading the file'}{p && p.total > 1 ? ` (${Math.min(p.done + 1, p.total)} of ${p.total})` : ''}</p>
-    <p className="text-[12.5px] text-ink-600">Cadence AI is reading {view?.fileName ?? 'the file'}. A long file can take a few minutes; keep this window open.</p>
-    {p && p.total > 1 ? <div className="mx-auto h-1.5 w-64 overflow-hidden rounded-full bg-line"><div className="h-full bg-ink-900" style={{ width: `${Math.round((p.done / p.total) * 100)}%` }} /></div> : null}
-  </div>;
+  const step = p?.step && p.step !== 'Waiting to be read' ? p.step : null;
+  return <AiAtWork
+    title={`Cadence AI is reading ${view?.fileName ?? 'your file'}`}
+    detail={`${step ? `${step}. ` : ''}A long file can take a few minutes. Keep this window open; nothing is added until you confirm.`}
+    done={p && p.total > 1 ? p.done : null}
+    total={p?.total ?? null}
+  />;
 }
 
 function Adding({ view }: { view: ImportView | null }) {
   const p = view?.progress;
-  return <div className="space-y-3 py-8 text-center" role="status" aria-live="polite">
-    <p className="text-[14px] font-semibold text-ink-900">{p?.step === 'Checking each person again' ? 'Checking each person once more' : 'Adding the contacts'}{p && p.total ? ` (${Math.min(p.done, p.total)} of ${p.total})` : ''}</p>
-    <p className="text-[12.5px] text-ink-600">Keep this window open; a few hundred contacts take a minute or two.</p>
-    {p && p.total > 1 ? <div className="mx-auto h-1.5 w-64 overflow-hidden rounded-full bg-line"><div className="h-full bg-ink-900" style={{ width: `${Math.round((p.done / p.total) * 100)}%` }} /></div> : null}
-  </div>;
+  const checking = p?.step === 'Checking each person again';
+  return <AiAtWork
+    title={checking ? 'Cadence is checking each person once more' : 'Cadence is adding the contacts'}
+    detail="Keep this window open; a few hundred contacts take a minute or two."
+    done={p ? p.done : null}
+    total={p?.total ?? null}
+  />;
 }
-
 // ---------------------------------------------------------------------------
 // 2 People
 // ---------------------------------------------------------------------------
 
-function PeopleStep({ importId, view, rows, setRows, forCampaign }: { importId: string; view: ImportView | null; rows: ImportRow[]; setRows: (fn: (rows: ImportRow[]) => ImportRow[]) => void; forCampaign: boolean }) {
+function PeopleStep({ cap, importId, view, rows, setRows, forCampaign }: { cap: number; importId: string; view: ImportView | null; rows: ImportRow[]; setRows: (fn: (rows: ImportRow[]) => ImportRow[]) => void; forCampaign: boolean }) {
   const [show, setShow] = useState<'all' | 'ticked' | 'out'>('all');
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<string | null>(null);
   const counts = useMemo(() => {
     const by = (k: string) => rows.filter((r) => r.verdict.kind === k).length;
-    return { all: rows.length, ticked: rows.filter((r) => r.include).length, new: by('new'), here: by('in_cold'), maybe: by('maybe_same'), refused: by('refused'), invalid: by('invalid'), repeat: by('repeat') };
+    const refusedBy = (why: string) => rows.filter((r) => r.verdict.kind === 'refused' && r.verdict.why === why).length;
+    return { all: rows.length, ticked: rows.filter((r) => r.include).length, new: by('new'), here: by('in_cold'), maybe: by('maybe_same'), crm: refusedBy('crm'), dnc: refusedBy('dnc'), other: refusedBy('ours') + refusedBy('blocked'), invalid: by('invalid'), repeat: by('repeat') };
   }, [rows]);
   const shown = rows.filter((r) => show === 'all' || (show === 'ticked' ? r.include : !r.include));
   const pages = Math.max(1, Math.ceil(shown.length / PAGE));
   const slice = shown.slice((page - 1) * PAGE, page * PAGE);
   const setInclude = (key: string, on: boolean) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, include: on } : r)));
   const tickable = (r: ImportRow) => mayInclude(r.verdict, forCampaign);
-  const over = counts.ticked - IMPORT_CAP;
+  const over = counts.ticked - cap;
 
   if (!rows.length) return <div className="space-y-3">{(view?.notes ?? []).map((n) => <Notice key={n}>{n}</Notice>)}<Notice tone="warn">Cadence AI found nobody to add in {view?.fileName ?? 'this file'}. Try another file, or paste the text.</Notice></div>;
 
@@ -273,12 +296,14 @@ function PeopleStep({ importId, view, rows, setRows, forCampaign }: { importId: 
       Read <span className="font-semibold text-ink-900">{counts.all}</span> {counts.all === 1 ? 'person' : 'people'} from {view?.fileName ?? 'the file'}: <span className="font-semibold text-ink-900">{counts.new}</span> new
       {counts.here ? <> · {counts.here} already in Cold outreach{forCampaign ? ' (they join the campaign as they are)' : ''}</> : null}
       {counts.maybe ? <> · {counts.maybe} with the same name at the firm</> : null}
-      {counts.refused ? <> · {counts.refused} cannot be added</> : null}
+      {counts.crm ? <> · <span className="font-semibold text-ink-900">{counts.crm}</span> in the CRM</> : null}
+      {counts.dnc ? <> · <span className="font-semibold text-red-700">{counts.dnc}</span> Do not contact</> : null}
+      {counts.other ? <> · {counts.other} ours or blocked</> : null}
       {counts.invalid ? <> · {counts.invalid} need a name</> : null}
       {counts.repeat ? <> · {counts.repeat} repeated</> : null}
     </p>
     {(view?.notes ?? []).map((n) => <p key={n} className="text-[12.5px] text-ink-600">{n}</p>)}
-    {over > 0 ? <Notice tone="warn"><div className="flex flex-wrap items-center justify-between gap-2"><span>At most {IMPORT_CAP} people are added at once, and {counts.ticked} are ticked. Untick {over}, or split the file.</span><button type="button" className="btn-secondary btn-sm" onClick={() => { let n = 0; setRows((rs) => rs.map((r) => (r.include ? (++n <= IMPORT_CAP ? r : { ...r, include: false }) : r))); }}>Keep the first {IMPORT_CAP}</button></div></Notice> : null}
+    {over > 0 ? <Notice tone="warn"><div className="flex flex-wrap items-center justify-between gap-2"><span>At most {cap} people are added at once, and {counts.ticked} are ticked. Untick {over}, or split the file.</span><button type="button" className="btn-secondary btn-sm" onClick={() => { let n = 0; setRows((rs) => rs.map((r) => (r.include ? (++n <= cap ? r : { ...r, include: false }) : r))); }}>Keep the first {cap}</button></div></Notice> : null}
     <div className="flex flex-wrap items-center gap-3 text-[13px]">
       {(['all', 'ticked', 'out'] as const).map((k) => <button key={k} type="button" aria-pressed={show === k} className={clsx(show === k ? 'font-semibold text-ink-900 underline underline-offset-4' : 'text-ink-600 hover:text-ink-900')} onClick={() => { setShow(k); setPage(1); }}>{k === 'all' ? `All ${counts.all}` : k === 'ticked' ? `Ticked ${counts.ticked}` : `Left out ${counts.all - counts.ticked}`}</button>)}
     </div>
@@ -288,13 +313,13 @@ function PeopleStep({ importId, view, rows, setRows, forCampaign }: { importId: 
         <tbody>{slice.map((r) => editing === r.key
           ? <EditRow key={r.key} importId={importId} row={r} onDone={(next) => { if (next) setRows((rs) => rs.map((x) => (x.key === r.key ? { ...next, include: mayInclude(next.verdict, forCampaign) && (x.include || next.verdict.kind === 'new') } : x))); setEditing(null); }} />
           : <tr key={r.key} className={clsx(!r.include && 'text-ink-500')}>
-            <td><input type="checkbox" aria-label={`Add ${r.firstName} ${r.lastName}`.trim()} checked={r.include} disabled={!tickable(r)} title={tickable(r) ? undefined : verdictWords(r.verdict, rows)} onChange={(e) => setInclude(r.key, e.target.checked)} /></td>
+            <td>{r.verdict.kind === 'refused' ? <span className="text-[12px] font-semibold text-ink-500" title={verdictWords(r.verdict, rows)}>No</span> : <input type="checkbox" aria-label={`Add ${r.firstName} ${r.lastName}`.trim()} checked={r.include} disabled={!tickable(r)} title={tickable(r) ? undefined : verdictWords(r.verdict, rows)} onChange={(e) => setInclude(r.key, e.target.checked)} />}</td>
             <td className="text-[13px]"><span className={clsx('font-medium', r.include ? 'text-ink-900' : 'text-ink-600')}>{`${r.firstName} ${r.lastName}`.trim() || 'No name'}</span><span className="block text-[11.5px] text-ink-500">{r.from}</span></td>
             <td className="text-[13px]">{[r.jobTitle, r.companyName].filter(Boolean).join(' · ') || <span className="text-ink-400">None</span>}</td>
             <td className="max-w-[220px] truncate text-[13px]" title={r.email}>{r.email || <span className="text-ink-400">None</span>}</td>
             <td className="whitespace-nowrap text-[13px]">{r.phone || (r.companyPhone ? <span title="The firm's main line">{r.companyPhone} (firm)</span> : <span className="text-ink-400">None</span>)}</td>
-            <td className="text-[13px]"><span className={clsx('font-semibold', r.verdict.kind === 'new' ? 'text-ink-900' : r.verdict.kind === 'refused' ? 'text-red-700' : 'text-ink-800')}>{verdictWords(r.verdict, rows)}</span>{r.warnings.map((w) => <span key={w} className="block text-[11.5px] font-normal text-ink-600">{w}</span>)}</td>
-            <td>{r.verdict.kind !== 'repeat' ? <button type="button" className="btn-ghost btn-sm" onClick={() => setEditing(r.key)}>Edit</button> : null}</td>
+            <td className="text-[13px]"><span className={clsx('font-semibold', r.verdict.kind === 'refused' && r.verdict.why === 'dnc' ? 'text-red-700' : 'text-ink-900')}>{verdictWords(r.verdict, rows)}</span>{r.warnings.map((w) => <span key={w} className="block text-[11.5px] font-normal text-ink-600">{w}</span>)}</td>
+            <td>{mayEdit(r.verdict) ? <button type="button" className="btn-ghost btn-sm" onClick={() => setEditing(r.key)}>Edit</button> : null}</td>
           </tr>)}</tbody>
       </table>
     </div>
@@ -322,8 +347,8 @@ function EditRow({ importId, row, onDone }: { importId: string; row: ImportRow; 
   </td></tr>;
 }
 
-function PeopleNext({ ticked, newOnes, busy, onNext }: { ticked: number; newOnes: number; busy: boolean; onNext: () => void }) {
-  const why = !ticked ? 'Tick at least one person.' : ticked > IMPORT_CAP ? `At most ${IMPORT_CAP} at once.` : null;
+function PeopleNext({ cap, ticked, newOnes, busy, onNext }: { cap: number; ticked: number; newOnes: number; busy: boolean; onNext: () => void }) {
+  const why = !ticked ? 'Tick at least one person.' : ticked > cap ? `At most ${cap} at once.` : null;
   return <>
     {why ? <span className="text-[12px] text-ink-500">{why}</span> : null}
     <button type="button" className="btn-primary" disabled={busy || Boolean(why)} onClick={onNext}>{newOnes ? 'Next: owners' : 'Next: confirm'}</button>

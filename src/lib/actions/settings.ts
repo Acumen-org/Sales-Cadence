@@ -168,6 +168,8 @@ export async function saveSandboxSettingsAction(formData: FormData): Promise<Act
     enabled: bool(formData.get('enabled')),
     moveBatchLimit: num('moveBatchLimit'),
     undoDays: num('undoDays'),
+    // Not on the form for an older page: the saved value stays.
+    importCap: num('importCap') ?? current.sandbox.importCap,
     retentionInactiveDays: num('retentionInactiveDays'),
     retentionUnworkedDays: num('retentionUnworkedDays'),
     leadSource: String(formData.get('leadSource') ?? '').trim() || undefined,

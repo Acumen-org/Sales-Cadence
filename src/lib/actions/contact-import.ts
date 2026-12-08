@@ -10,7 +10,7 @@ import { finishApply, startApply, type ApplyInput } from '../contact-import/appl
 import { cleanRow, judgeRow } from '../contact-import/judge';
 import { importRefusal, ownerChoices } from '../contact-import/owners';
 import { importView, neverStarted, runRead } from '../contact-import/store';
-import type { ImportRow, ImportView, OwnerChoices } from '../contact-import/types';
+import { mayEdit, type ImportRow, type ImportView, type OwnerChoices } from '../contact-import/types';
 
 /**
  * The import window's server actions (owner, 8 Dec 2026). Only the person who uploaded a file sees its
@@ -42,6 +42,8 @@ export async function checkImportRowAction(id: string, row: Partial<ImportRow> &
   if (!imp || imp.createdById !== user.id || imp.status !== 'READY') return { error: 'This import is no longer open.' };
   const stored = ((imp.rows as unknown as ImportRow[] | null) ?? []).find((r) => r.key === row.key);
   if (!stored) return { error: 'That row is not in this import.' };
+  // Someone in the CRM, Do not contact or already here is never changed from the window (owner, 8 Dec 2026).
+  if (!mayEdit(stored.verdict)) return { error: 'This person cannot be added, so they cannot be changed here.' };
   const cleaned = cleanRow({ ...stored, ...row, key: stored.key, from: stored.from, warnings: [] });
   return { ...cleaned, verdict: await judgeRow(cleaned) };
 }

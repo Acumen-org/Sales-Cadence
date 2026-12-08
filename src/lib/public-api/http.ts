@@ -10,6 +10,7 @@ import type { SessionUser } from '../auth/current-user';
 import { clientIp, findKey, ipAllowed, SCOPES, type KeyRow } from './keys';
 import { RESOURCES, toJson, type Resource } from './resources';
 import { outreachByPerson } from './outreach';
+import { callGate } from './call-gate';
 
 /**
  * The read API, /api/v1 (Notes/public-api-2026-11-08/CONTRACT.md): a Bearer key, GET only, one
@@ -166,12 +167,23 @@ async function reportsOutreach(q: URLSearchParams): Promise<Answer> {
   return { status: 200, body: { data: toJson({ timezone: tz, from: range.from, to: range.to, pod, people }) }, rows: people.length };
 }
 
+/** GET /api/v1/call-gate (call-gate.ts): may this rep call now? The dialpad asks before each call. */
+async function callGateAnswer(q: URLSearchParams): Promise<Answer> {
+  const known = new Set(['email', 'identity']);
+  for (const name of q.keys()) if (!known.has(name)) return failure(fail(422, 'unsupported_filter', `call-gate has no parameter “${name}”.`));
+  if (!q.get('email') && !q.get('identity')) return failure(invalid('email', 'Say whose call: email or identity is required.'));
+  return { status: 200, body: { data: await callGate({ email: q.get('email'), identity: q.get('identity') }) }, rows: 1 };
+}
+
 function discovery(key: KeyRow): Answer {
   const allowed = RESOURCES.filter((r) => key.scopes.includes(r.scope)).map((r) => ({
     name: r.path, path: `/api/v1/${r.path}`, scope: r.scope, updatedSince: true, changedField: r.changed,
     filters: Object.fromEntries(Object.entries(r.filters).map(([k, f]) => [k, f.describe])),
     ...(r.oneOnly ? { detailOnly: [r.oneOnly] } : {}),
   }));
+  if (key.scopes.includes('call-gate')) {
+    allowed.push({ name: 'call-gate', path: '/api/v1/call-gate', scope: 'call-gate', updatedSince: false, changedField: '', filters: { email: 'The rep’s email', identity: 'Or the dialpad name, like tw_alyssa' } });
+  }
   if (key.scopes.includes('reports')) {
     allowed.push({ name: 'reports', path: '/api/v1/reports', scope: 'reports', updatedSince: false, changedField: '', filters: { from: 'YYYY-MM-DD (default 28 days ago)', to: 'YYYY-MM-DD (default today)', audience: 'all, crm or cold', podId: 'Pod id', userId: 'User id of the rep' } });
     allowed.push({ name: 'reports/outreach', path: '/api/v1/reports/outreach', scope: 'reports', updatedSince: false, changedField: '', filters: { podId: 'Pod id (required)', from: 'YYYY-MM-DD (default 28 days ago)', to: 'YYYY-MM-DD (default today)' } });
@@ -188,9 +200,9 @@ function failure(f: Failure): Answer {
 }
 
 /** Which resource a path names, and the record id when it names one. */
-function route(path: string): { resource: Resource; id: string | null } | 'reports' | 'reports/outreach' | 'root' | null {
+function route(path: string): { resource: Resource; id: string | null } | 'reports' | 'reports/outreach' | 'call-gate' | 'root' | null {
   if (!path) return 'root';
-  if (path === 'reports' || path === 'reports/outreach') return path;
+  if (path === 'reports' || path === 'reports/outreach' || path === 'call-gate') return path;
   for (const r of RESOURCES) {
     if (path === r.path) return { resource: r, id: null };
     if (path.startsWith(`${r.path}/`)) {
@@ -213,8 +225,9 @@ async function answer(req: Request, key: KeyRow, ip: string | null): Promise<Ans
   const target = route(path);
   if (target === null) return failure(fail(404, 'not_found', `No resource at /api/v1/${path}. GET /api/v1 lists them.`));
   if (target === 'root') return discovery(key);
-  const scope = typeof target === 'string' ? 'reports' : target.resource.scope;
+  const scope = target === 'call-gate' ? 'call-gate' : typeof target === 'string' ? 'reports' : target.resource.scope;
   if (!key.scopes.includes(scope)) return failure(fail(403, 'forbidden', `This key does not have the “${scope}” scope.`));
+  if (target === 'call-gate') return callGateAnswer(url.searchParams);
   if (target === 'reports') return reports(url.searchParams);
   if (target === 'reports/outreach') return reportsOutreach(url.searchParams);
   return target.id === null ? list(target.resource, url.searchParams) : one(target.resource, target.id, url.searchParams);

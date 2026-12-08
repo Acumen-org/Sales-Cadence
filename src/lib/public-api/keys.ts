@@ -19,6 +19,8 @@ export const SCOPES = [
   { key: 'meetings', label: 'Meetings', what: 'Approved meetings, with their notes, analysis and full transcripts' },
   { key: 'cold-outreach', label: 'Cold outreach', what: 'Cold contacts, their notes, and do-not-contact entries' },
   { key: 'reports', label: 'Reports', what: 'The Reports section’s numbers' },
+  // Owner, 8 Dec 2026: the dialpad asks before it dials, so a rep with forms waiting cannot call around Cadence.
+  { key: 'call-gate', label: 'Call gate', what: 'Whether a rep may call now (their call forms waiting), for the dialpad' },
 ] as const;
 export type Scope = (typeof SCOPES)[number]['key'];
 export const isScope = (s: string): s is Scope => SCOPES.some((x) => x.key === s);

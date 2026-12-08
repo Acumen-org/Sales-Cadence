@@ -3,13 +3,21 @@
  * server code here, so the window can import it.
  */
 
-/** At most this many people are added to Cold outreach (or to a campaign) by one import. */
-export const IMPORT_CAP = 500;
+/**
+ * How many people one import adds to Cold outreach (or to a campaign), at most: Settings > Cold outreach,
+ * `sandbox.importCap` (owner, 8 Dec 2026: 300). It can be set up to IMPORT_CAP_MAX, the most tested.
+ */
+export const IMPORT_CAP_DEFAULT = 300;
+export const IMPORT_CAP_MAX = 500;
 /** The largest file the window takes. */
 export const IMPORT_MAX_BYTES = 15 * 1024 * 1024;
 
 export const IMPORT_FIELDS = ['firstName', 'lastName', 'jobTitle', 'email', 'phone', 'phoneType', 'companyPhone', 'linkedinUrl', 'companyName', 'companyWebsite', 'city', 'state', 'country', 'individualCrd', 'companyCrd', 'notes'] as const;
 export type ImportField = (typeof IMPORT_FIELDS)[number];
+
+/** Why a person is never added: in the CRM, Do not contact, one of our own, a blocked firm. */
+export type RefusedWhy = 'crm' | 'dnc' | 'ours' | 'blocked';
+export const REFUSED_WORDS: Record<RefusedWhy, string> = { crm: 'In the CRM', dnc: 'Do not contact', ours: 'One of ours', blocked: 'Blocked firm' };
 
 /** What the window shows for a person read, and the reason it can or cannot be added. */
 export type Verdict =
@@ -18,8 +26,8 @@ export type Verdict =
   | { kind: 'maybe_same'; contactId: string; name: string; owner: string | null }
   /** In Cold outreach already: added to a campaign as they are, never made twice. */
   | { kind: 'in_cold'; contactId: string; name: string; owner: string | null; active: boolean }
-  /** Cannot be added: in the CRM, Do not contact, ours, a blocked firm. */
-  | { kind: 'refused'; reason: string }
+  /** Never added, and never editable in the window: in the CRM, Do not contact, ours, a blocked firm (owner, 8 Dec 2026). */
+  | { kind: 'refused'; why: RefusedWhy; reason: string }
   /** What was read is not enough or not valid: no name, a broken email. */
   | { kind: 'invalid'; reason: string }
   /** The same person earlier in this file. */
@@ -100,7 +108,7 @@ export const verdictWords = (v: Verdict, rows?: ImportRow[]): string => {
     case 'new': return 'New';
     case 'maybe_same': return `Same name at the firm: ${v.name}${v.owner ? `, ${v.owner}'s` : ', unclaimed'}`;
     case 'in_cold': return `Already in Cold outreach${v.owner ? `, ${v.owner}'s` : ', unclaimed'}${v.active ? '' : ' (not active)'}`;
-    case 'refused': return v.reason;
+    case 'refused': return `${REFUSED_WORDS[v.why ?? 'blocked']}: not added${v.reason ? ` (${v.reason})` : ''}`;
     case 'invalid': return v.reason;
     case 'repeat': { const r = rows?.find((x) => x.key === v.of); return `Repeat of ${r ? `${r.firstName} ${r.lastName}`.trim() || r.from : 'an earlier row'}`; }
   }
@@ -108,5 +116,7 @@ export const verdictWords = (v: Verdict, rows?: ImportRow[]): string => {
 
 /** May this row be ticked? New people, and same-name people the importer says are someone else. */
 export const mayInclude = (v: Verdict, forCampaign: boolean) => v.kind === 'new' || v.kind === 'maybe_same' || (forCampaign && v.kind === 'in_cold' && v.active);
+/** May the importer correct this row? Not someone Cadence refused or already has: a correction must never get them in. */
+export const mayEdit = (v: Verdict) => v.kind === 'new' || v.kind === 'maybe_same' || v.kind === 'invalid';
 /** Does a ticked row make a new contact (and so need an owner)? */
 export const makesContact = (v: Verdict) => v.kind === 'new' || v.kind === 'maybe_same';

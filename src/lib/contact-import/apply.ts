@@ -5,13 +5,14 @@ import { addNote, createContact } from '../sandbox/contacts';
 import { cleanRow, contactInputOf, judgeRow } from './judge';
 import { importRefusal, resolveOwners, type Importer } from './owners';
 import { KEEP_ALIVE_MS, LEASE_MS } from './store';
-import { IMPORT_CAP, IMPORT_FIELDS, makesContact, mayInclude, verdictWords, type ImportProgress, type ImportResult, type ImportRow, type OwnerPlan } from './types';
+import { getSettings } from '../settings';
+import { IMPORT_FIELDS, makesContact, mayEdit, mayInclude, verdictWords, type ImportProgress, type ImportResult, type ImportRow, type OwnerPlan } from './types';
 
 /**
  * Confirm an import (owner, 8 Dec 2026: "only applies once they confirm everything"). Nothing reached
  * Cold outreach before this. Two halves, like the read:
  *
- *  - startApply answers at once: the person may import, the import is theirs and ready, at most 500 are
+ *  - startApply answers at once: the person may import, the import is theirs and ready, at most the cap are
  *    ticked, and the owners they chose can own (so a wrong choice is said in the window, not later). It
  *    takes the import for this confirm only (a double click, a second tab), and keeps the rows as
  *    corrected and the owners chosen.
@@ -36,6 +37,8 @@ function mergeEdits(stored: ImportRow[], edited: Partial<ImportRow>[]): ImportRo
   return stored.map((r) => {
     const e = byKey.get(r.key);
     if (!e) return { ...r, include: false };
+    // Someone in the CRM, Do not contact or already here is never changed from the window (owner, 8 Dec 2026).
+    if (!mayEdit(r.verdict)) return { ...r, include: e.include === true && mayInclude(r.verdict, true) && r.verdict.kind === 'in_cold' };
     const fields = Object.fromEntries(IMPORT_FIELDS.filter((f) => typeof e[f] === 'string').map((f) => [f, e[f]]));
     return { ...cleanRow({ ...r, ...fields, key: r.key, from: r.from, warnings: r.warnings }), verdict: r.verdict, include: e.include === true };
   });
@@ -53,7 +56,8 @@ export async function startApply(id: string, user: Importer & { name: string }, 
   if (typeof merged === 'string') return { ok: false, error: merged };
   const ticked = merged.filter((r) => r.include);
   if (!ticked.length) return { ok: false, error: 'Tick at least one person to add.' };
-  if (ticked.length > IMPORT_CAP) return { ok: false, error: `At most ${IMPORT_CAP} people can be added at once; ${ticked.length} are ticked. Untick some, or split the file.` };
+  const cap = (await getSettings()).sandbox.importCap;
+  if (ticked.length > cap) return { ok: false, error: `At most ${cap} people can be added at once; ${ticked.length} are ticked. Untick some, or split the file.` };
   const toMake = ticked.filter((r) => makesContact(r.verdict));
   if (toMake.length) {
     const plan = await resolveOwners(user, input.plan, toMake, imp.forCampaign ? imp.podId : null);

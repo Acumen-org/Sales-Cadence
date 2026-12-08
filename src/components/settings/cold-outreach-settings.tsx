@@ -58,6 +58,7 @@ export function ColdOutreachSettings({ data, canEdit, timezone }: { data: ColdOu
         { k: 'List category', v: label('listCategory', s.listCategory) },
         { k: 'Pipeline stage', v: label('pipelineStage', s.pipelineStage) },
         { k: 'Per move', v: n(s.moveBatchLimit, 'contact') },
+        { k: 'Per Import a file', v: `at most ${n(s.importCap, 'person', 'people')}` },
         { k: 'Undo window', v: `${n(s.undoDays, 'day')}. Applies to new moves only; existing moves keep their deadline.` },
       ]} /></div>}
     </Card>

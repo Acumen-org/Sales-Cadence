@@ -46,6 +46,9 @@ export async function POST(req: Request) {
   const user = body.messages?.filter((m) => m.role === 'user').at(-1)?.content;
   const text = typeof user === 'string' ? user : (user ?? []).map((p) => p.text ?? '').join('\n');
   const picture = Array.isArray(user) && user.some((p) => p.type === 'image_url');
+  // A file that says "fake-delay-ms=4000" is read slowly, so a test can see the window while Cadence AI reads.
+  const delay = Number(text.match(/fake-delay-ms=(\d{1,5})/)?.[1] ?? 0);
+  if (delay) await new Promise((r) => setTimeout(r, delay));
   const answer = /Answer with \{"ok":true\}/.test(text) ? { ok: true }
     : picture ? { people: [{ firstName: 'Pat', lastName: 'Picture', jobTitle: 'Wealth Advisor', companyName: 'Picture Wealth', email: '', phone: '' }] }
     : /Say which row is the header/.test(system) ? mapTable(text)

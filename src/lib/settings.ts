@@ -172,6 +172,8 @@ export const SandboxSettingsSchema = z.object({
   moveBatchLimit: z.number().int().min(1).max(50).default(50),
   /** A move can be undone for this many days (decision 10: one year). */
   undoDays: z.number().int().min(1).max(366).default(365),
+  /** People one Import a file adds at most (owner, 8 Dec 2026: 300; 500 is the most tested). */
+  importCap: z.number().int().min(1).max(500).default(300),
   /** Retention for contacts who never convert (decision 13). */
   retentionInactiveDays: z.number().int().min(30).max(3650).default(180),
   retentionUnworkedDays: z.number().int().min(30).max(3650).default(90),

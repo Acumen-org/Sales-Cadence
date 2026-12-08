@@ -41,7 +41,7 @@ test('a rep imports a spreadsheet: read, checked, owned by them, and added only 
   await win.getByLabel('Choose a file').setInputFiles({ name: 'attendees.csv', mimeType: 'text/csv', buffer: Buffer.from(file) });
   await win.getByRole('button', { name: 'Read with Cadence AI' }).click();
   await expect(win.getByText(/Read 3 people from attendees\.csv/)).toBeVisible({ timeout: 30_000 });
-  await expect(win.getByRole('row').filter({ hasText: 'Ours' })).toContainText('One of our own people or firms');
+  await expect(win.getByRole('row').filter({ hasText: 'Ours' })).toContainText('One of ours: not added');
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog', { name: 'Discard this import?' })).toBeVisible();
   await page.getByRole('button', { name: 'Keep going' }).click();
