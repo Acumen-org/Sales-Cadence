@@ -1,10 +1,9 @@
 import type { BaserowMeetingRow, Prisma } from '@prisma/client';
 import { prisma } from '../db';
-import { logAudit, type AuditActor } from '../audit';
-import { addDays, startOfLocalDay, type LocalDate } from '../dates';
+import { logAudit } from '../audit';
+import { addDays, formatLocalDate, startOfLocalDay, toLocalDate, type LocalDate } from '../dates';
 import { issueText } from '../form-errors';
 import { externalPeopleWhere } from '../internal-organizations';
-import { notify } from '../notifications';
 import { getSettings, type BaserowSettings } from '../settings';
 import { workspaceTimezone } from '../workspace';
 import { microsoftConfig } from '../auth/microsoft';
@@ -17,7 +16,8 @@ import { isRecapLink, parseRecapLink, recapRecording, type RecapIds } from '../m
 import { cleanBaserowUrl, listFields, listRows, type BaserowConnection, type Failed } from './client';
 import { matchBooker, matchTeam, ownerAsBooker, type TeamUser } from './match';
 import { FIELDS, ROW_ID_FIELD, parseRow, type FieldKey, type ListedPerson, type ParsedRow } from './parse';
-import { REASONS, joinReasons, personWords } from './reasons';
+import { REASONS, joinReasons, personWords, problem, type Problem } from './reasons';
+import { BASEROW_ACTOR, closeSettledRowTickets, closeTicketsWhenOff, connectionTicket, rowTicket } from './tickets';
 
 /*
  * Meetings from Baserow (owner, 2 Dec 2026). An n8n workflow makes a row in a Baserow table when a
@@ -35,7 +35,7 @@ import { REASONS, joinReasons, personWords } from './reasons';
  * table's highest row id at that moment) are never imported.
  */
 
-export const BASEROW_ACTOR: AuditActor = { type: 'SYSTEM', label: 'Baserow' };
+export { BASEROW_ACTOR };
 export const BASEROW_STATUS_KEY = 'baserowImportStatus';
 export const WAIT_DAYS = 30;
 /** Meetings made in one pass; the rest wait five minutes, so a backlog never holds up the worker. */
@@ -44,12 +44,12 @@ const MAX_IMPORTS = 10;
 export type FieldCheck = { at: string; found: string[]; missing: string[]; rowIdField: boolean };
 export type PassStats = { read: number; imported: number; duplicates: number; skipped: number; held: number; waiting: number };
 /** What Settings shows of the connection: the last pass, its error, and the last field check. */
-export type BaserowStatus = { at: string | null; error: string | null; stats: PassStats | null; fields: FieldCheck | null };
+export type BaserowStatus = { at: string | null; error: string | null; /** Since when the passes have failed; null while it works. */ errorSince: string | null; stats: PassStats | null; fields: FieldCheck | null };
 
 export async function baserowStatus(): Promise<BaserowStatus> {
   const row = await prisma.setting.findUnique({ where: { key: BASEROW_STATUS_KEY } });
   const v = (row?.value ?? {}) as Partial<BaserowStatus>;
-  return { at: v.at ?? null, error: v.error ?? null, stats: v.stats ?? null, fields: v.fields ?? null };
+  return { at: v.at ?? null, error: v.error ?? null, errorSince: v.errorSince ?? null, stats: v.stats ?? null, fields: v.fields ?? null };
 }
 
 export async function saveBaserowStatus(patch: Partial<BaserowStatus>): Promise<BaserowStatus> {
@@ -103,23 +103,25 @@ type Ready = {
   scheduledBy: string | null;
 };
 export type Decision =
-  | { status: 'WAITING'; reason: string; /** Something an admin should put right; false for what clears by itself. */ problem: boolean }
+  | { status: 'WAITING'; reason: string; /** Something Biz Ops should put right (a ticket); false for what clears by itself. */ problem: boolean; problems: Problem[] }
   | { status: 'SKIPPED'; reason: string }
   | { status: 'DUPLICATE'; reason: string; meetingId: string }
   | { status: 'READY'; ready: Ready };
 
-type GraphAccess = { token: string } | { reason: string; problem: boolean };
+type GraphAccess = { token: string } | { wait: Problem; problem: boolean };
 export type PassContext = {
   users: TeamUser[];
   /** The form's "outside the team" rule for prospects (externalPeopleWhere). */
   notTeam: Prisma.PersonCacheWhereInput;
   /** Asked once a pass, and only when a row needs Microsoft. */
   graph: () => Promise<GraphAccess>;
+  /** The workspace's today: a meeting dated after it has not happened yet. */
+  today: LocalDate;
 };
 
 const NETWORK = /fetch failed|timeout|timed out|abort|ECONN|ENOTFOUND|EAI_AGAIN|network|socket/i;
 
-export async function passContext(): Promise<PassContext> {
+export async function passContext(now = new Date()): Promise<PassContext> {
   const [users, notTeam] = await Promise.all([
     prisma.user.findMany({ where: { active: true }, select: { id: true, name: true, email: true, aliases: true, role: true, twentyMemberId: true } }),
     externalPeopleWhere({ keepBlocked: true }),
@@ -127,33 +129,33 @@ export async function passContext(): Promise<PassContext> {
   let access: Promise<GraphAccess> | null = null;
   const graph = () => (access ??= (async (): Promise<GraphAccess> => {
     const c = await microsoftConfig();
-    if (!c) return { reason: REASONS.microsoftNotSetUp, problem: true };
+    if (!c) return { wait: problem('microsoftNotSetUp'), problem: true };
     const token = await currentToken(c);
     // A token Microsoft could not be reached for is asked for again; one it refused is a problem.
-    if ('error' in token) return NETWORK.test(token.error) ? { reason: REASONS.microsoftBusy, problem: false } : { reason: REASONS.microsoftNoToken(token.error), problem: true };
-    if (!mayReadFiles(token.roles)) return { reason: REASONS.microsoftNoPermission, problem: true };
+    if ('error' in token) return NETWORK.test(token.error) ? { wait: problem('microsoftBusy'), problem: false } : { wait: problem('microsoftNoToken', token.error), problem: true };
+    if (!mayReadFiles(token.roles)) return { wait: problem('microsoftNoPermission'), problem: true };
     return { token: token.value };
   })());
-  return { users, notTeam, graph };
+  return { users, notTeam, graph, today: toLocalDate(now, workspaceTimezone()) };
 }
 
 /** Each listed attendee as a CRM person outside the team, by email; or why not. */
-async function matchProspects(listed: ListedPerson[], ctx: PassContext): Promise<{ ids: string[]; problems: string[] }> {
-  if (!listed.length) return { ids: [], problems: [REASONS.noProspects] };
+async function matchProspects(listed: ListedPerson[], ctx: PassContext): Promise<{ ids: string[]; problems: Problem[] }> {
+  if (!listed.length) return { ids: [], problems: [problem('noProspects')] };
   const emails = listed.flatMap((p) => (p.email ? [p.email] : []));
   // By any address the CRM holds for them, as mail is matched: the main one or an additional one.
   const people = emails.length ? await prisma.personCache.findMany({ where: { deletedAt: null, OR: [{ email: { in: emails, mode: 'insensitive' } }, { emailNorm: { in: emails } }, { additionalEmailsNorm: { hasSome: emails } }] }, select: { id: true, email: true, emailNorm: true, additionalEmailsNorm: true } }) : [];
   const outside = new Set(people.length ? (await prisma.personCache.findMany({ where: { AND: [{ id: { in: people.map((p) => p.id) } }, ctx.notTeam] }, select: { id: true } })).map((p) => p.id) : []);
   const ids: string[] = [];
-  const problems: string[] = [];
+  const problems: Problem[] = [];
   for (const p of listed) {
     const who = personWords(p);
-    if (!p.email) { problems.push(REASONS.prospectNoEmail(who)); continue; }
+    if (!p.email) { problems.push(problem('prospectNoEmail', who)); continue; }
     const hits = people.filter((x) => x.email?.trim().toLowerCase() === p.email || x.emailNorm === p.email || x.additionalEmailsNorm.includes(p.email!));
-    if (!hits.length) { problems.push(REASONS.prospectNotInCrm(who)); continue; }
+    if (!hits.length) { problems.push(problem('prospectNotInCrm', who)); continue; }
     const prospects = hits.filter((h) => outside.has(h.id));
-    if (!prospects.length) problems.push(REASONS.prospectInternal(who));
-    else if (prospects.length > 1) problems.push(REASONS.prospectTwice(who, prospects.length));
+    if (!prospects.length) problems.push(problem('prospectInternal', who));
+    else if (prospects.length > 1) problems.push(problem('prospectTwice', who, prospects.length));
     else if (!ids.includes(prospects[0].id)) ids.push(prospects[0].id);
   }
   return { ids, problems };
@@ -181,16 +183,23 @@ function sameRecording(a: string, b: string): boolean {
   try { return params(a) === params(b); } catch { return false; }
 }
 
-/** A meeting Cadence already has with this recording: its link, or its copy in the library (as inspectMeetingLinkAction looks). */
-async function sameRecordingMeeting(url: string): Promise<string | null> {
+/**
+ * A meeting Cadence already has with this recording: its link, or its copy in the library (as
+ * inspectMeetingLinkAction looks), with its prospects, title and day.
+ */
+async function sameRecordingMeeting(url: string): Promise<{ id: string; title: string; occurredAt: Date; prospectIds: string[] } | null> {
   const needle = linkNeedle(url);
   if (!linkKey(url) || !needle) return null;
   const candidates = await prisma.meeting.findMany({
     where: { AND: [{ OR: [LIVE, DECLINED_WHERE] }, { OR: [{ sourceUrl: { contains: needle, mode: 'insensitive' } }, { libraryUrl: { contains: needle, mode: 'insensitive' } }] }] },
-    orderBy: { createdAt: 'asc' }, take: 50, select: { id: true, sourceUrl: true, libraryUrl: true },
+    orderBy: { createdAt: 'asc' }, take: 50, select: { id: true, title: true, occurredAt: true, sourceUrl: true, libraryUrl: true, attendees: { where: { prospect: true }, select: { personId: true } } },
   });
-  return candidates.find((m) => sameRecording(m.sourceUrl, url) || (m.libraryUrl ? sameRecording(m.libraryUrl, url) : false))?.id ?? null;
+  const m = candidates.find((c) => sameRecording(c.sourceUrl, url) || (c.libraryUrl ? sameRecording(c.libraryUrl, url) : false));
+  return m ? { id: m.id, title: m.title, occurredAt: m.occurredAt, prospectIds: m.attendees.flatMap((a) => (a.personId ? [a.personId] : [])) } : null;
 }
+
+/** A day as the reasons write it: "Wed, 9 Dec 2026". */
+const dayWords = (day: LocalDate) => formatLocalDate(day, 'long');
 
 type Link = { kind: 'empty' } | { kind: 'bad' } | { kind: 'recap'; ids: RecapIds } | { kind: 'url'; url: string };
 
@@ -221,32 +230,34 @@ export function classifyRecordingLink(raw: string): Link {
  * asked last, and only when nothing else is wrong.
  */
 export async function evaluateRow(row: ParsedRow, ctx: PassContext, graphFetch: typeof fetch = fetch): Promise<Decision> {
-  const hold = (reasons: string[]): Decision => ({ status: 'WAITING', reason: joinReasons(reasons), problem: true });
-  if ('unknown' in row.outcome) return hold([REASONS.unknownOutcome(row.outcome.unknown)]);
+  const hold = (problems: Problem[]): Decision => ({ status: 'WAITING', reason: joinReasons(problems), problem: true, problems });
+  if ('unknown' in row.outcome) return hold([problem('unknownOutcome', row.outcome.unknown)]);
   const outcome = row.outcome.outcome;
   if (outcome === 'did_not_happen') return { status: 'SKIPPED', reason: REASONS.didNotHappen };
   // The row was made at booking; the form fills the rest in later. Normal, not a problem.
-  if (outcome === '') return { status: 'WAITING', reason: REASONS.formNotIn, problem: false };
+  if (outcome === '') return { status: 'WAITING', reason: REASONS.formNotIn, problem: false, problems: [] };
 
-  const problems: string[] = [];
-  if (!row.title) problems.push(REASONS.noTitle);
-  if (!row.dateText) problems.push(REASONS.noDate);
-  else if (!row.day) problems.push(REASONS.badDate(row.dateText));
+  const problems: Problem[] = [];
+  if (!row.title) problems.push(problem('noTitle'));
+  if (!row.dateText) problems.push(problem('noDate'));
+  else if (!row.day) problems.push(problem('badDate', row.dateText));
+  // The post-meeting form is in for a meeting that has not happened: a test, or the wrong date (8 Dec 2026).
+  else if (row.day > ctx.today) problems.push(problem('meetingAhead', dayWords(row.day)));
   const prospects = await matchProspects(row.attendees, ctx);
   // Biz Ops who set the meeting up is not its booker: the prospects' owner in the CRM is. Asked only
   // once every prospect is found, so a row held for a prospect is not also held for their owner.
   const named = matchBooker(row.bookedBy, ctx.users);
   let booker: TeamUser | null = null;
   if ('user' in named) booker = named.user;
-  else if ('reason' in named) problems.push(named.reason);
+  else if ('problem' in named) problems.push(named.problem);
   else if (prospects.ids.length && !prospects.problems.length) {
     const owners = await prisma.personCache.findMany({ where: { id: { in: prospects.ids } }, select: { ownerMemberId: true } });
     const owner = ownerAsBooker(named.scheduler, owners.map((p) => p.ownerMemberId), ctx.users);
-    if ('user' in owner) booker = owner.user; else problems.push(owner.reason);
+    if ('user' in owner) booker = owner.user; else problems.push(owner.problem);
   }
   const team = matchTeam(row.team, ctx.users);
-  if (!row.team.length) problems.push(REASONS.noTeam);
-  else if (!team.userIds.length) problems.push(REASONS.teamUnknown(row.team.map((p) => p.name || p.email || '')));
+  if (!row.team.length) problems.push(problem('noTeam'));
+  else if (!team.userIds.length) problems.push(problem('teamUnknown', row.team.map((p) => p.name || p.email || '')));
   problems.push(...prospects.problems);
 
   // Already in Cadence, whatever else the row lacks: same prospects, same day.
@@ -255,12 +266,12 @@ export async function evaluateRow(row: ParsedRow, ctx: PassContext, graphFetch: 
     if (twin) return { status: 'DUPLICATE', meetingId: twin.id, reason: twin.declined ? REASONS.duplicateDeclined : REASONS.duplicateDay };
   }
 
-  if (!row.productsText) problems.push(REASONS.noProduct);
-  else if (!row.products.known.length) problems.push(REASONS.productUnknown(row.productsText));
+  if (!row.productsText) problems.push(problem('noProduct'));
+  else if (!row.products.known.length) problems.push(problem('productUnknown', row.productsText));
   const notRecorded = outcome === 'no_recording';
   const link: Link = notRecorded ? { kind: 'empty' } : classifyRecordingLink(row.recordingLink);
-  if (!notRecorded && link.kind === 'empty') problems.push(REASONS.noRecording);
-  if (link.kind === 'bad') problems.push(REASONS.notRecording);
+  if (!notRecorded && link.kind === 'empty') problems.push(problem('noRecording'));
+  if (link.kind === 'bad') problems.push(problem('notRecording'));
   // A booker left unknown always comes with a reason: a prospect's, or its own.
   if (problems.length || !booker || !row.day) return hold(problems);
 
@@ -268,22 +279,29 @@ export async function evaluateRow(row: ParsedRow, ctx: PassContext, graphFetch: 
   let lookedUp: Ready['lookedUp'] = null;
   if (link.kind === 'recap') {
     const access = await ctx.graph();
-    if ('reason' in access) return { status: 'WAITING', reason: access.reason, problem: access.problem };
+    if ('wait' in access) return access.problem ? hold([access.wait]) : { status: 'WAITING', reason: access.wait.text, problem: false, problems: [] };
     const answer = await recapRecording(link.ids, access.token, graphFetch);
-    if (!answer) return { status: 'WAITING', reason: REASONS.microsoftBusy, problem: false };
-    if ('refused' in answer) return hold([REASONS.microsoftRefused(answer.refused)]);
-    if ('gone' in answer) return hold([REASONS.microsoftGone]);
-    if ('notRecording' in answer) return hold([REASONS.notRecording]);
+    if (!answer) return { status: 'WAITING', reason: REASONS.microsoftBusy, problem: false, problems: [] };
+    if ('refused' in answer) return hold([problem('microsoftRefused', answer.refused)]);
+    if ('gone' in answer) return hold([problem('microsoftGone')]);
+    if ('notRecording' in answer) return hold([problem('notRecording')]);
+    // Recorded on another day than the meeting: another meeting's recording (production, 8 Dec 2026: a
+    // team meeting's recording on two prospect rows). A day either side is the time zones' doing.
+    const made = answer.recordedAt ? toLocalDate(answer.recordedAt, workspaceTimezone()) : null;
+    if (made && (made < addDays(row.day, -1) || made > addDays(row.day, 1))) return hold([problem('recordingOtherDay', answer.name, dayWords(made), dayWords(row.day))]);
     sourceUrl = answer.webUrl;
     lookedUp = { ...link.ids, name: answer.name };
   }
   if (sourceUrl) {
-    const meetingId = await sameRecordingMeeting(sourceUrl);
-    if (meetingId) return { status: 'DUPLICATE', meetingId, reason: REASONS.duplicateRecording };
+    // The same recording on a meeting with one of these prospects is that meeting; on one with only
+    // others it is a recording put on the wrong row, which someone must look at.
+    const other = await sameRecordingMeeting(sourceUrl);
+    if (other && other.prospectIds.some((id) => prospects.ids.includes(id))) return { status: 'DUPLICATE', meetingId: other.id, reason: REASONS.duplicateRecording };
+    if (other) return hold([problem('recordingTaken', other.title, dayWords(toLocalDate(other.occurredAt, workspaceTimezone())))]);
   }
   // The form's own validation, on the same fields.
   const parsed = MeetingSchema.safeParse({ title: row.title.slice(0, 200), sourceUrl, bookedById: booker.id, occurredAt: row.day, products: row.products.known, transcript: null, notRecorded });
-  if (!parsed.success) return hold([REASONS.notSaved(issueText(parsed.error.issues))]);
+  if (!parsed.success) return hold([problem('notSaved', issueText(parsed.error.issues))]);
   return { status: 'READY', ready: { fields: parsed.data, teamIds: team.userIds, prospectIds: prospects.ids, guests: team.guests, lookedUp, scheduledBy: 'scheduler' in named ? named.scheduler.name : null } };
 }
 
@@ -295,23 +313,25 @@ export type PassResult = PassStats & { ran: boolean; error: string | null; /** S
 
 class AlreadyTaken extends Error {}
 
-/** Admins and Biz Ops: told once when a row is first held for something that needs putting right. */
-async function heldRecipients(): Promise<string[]> {
-  return (await prisma.user.findMany({ where: { active: true, role: { in: ['ADMIN', 'BIZ_OPS'] } }, select: { id: true } })).map((u) => u.id);
-}
-
 /**
  * One pass over the table. Never throws for what Baserow does (a timeout, a refused token, a missing
- * table): that is recorded as the connection's last error. Does nothing at all while switched off.
+ * table): that is the connection's last error, and a ticket once it lasts (baserow/tickets.ts). A row
+ * held for something to put right has its own ticket. Switched off, it reads nothing and closes them.
  */
 export async function runBaserowImport(opts: { now?: Date; fetchImpl?: typeof fetch; graphFetch?: typeof fetch; maxImports?: number } = {}): Promise<PassResult> {
   const now = opts.now ?? new Date();
   const stats: PassStats = { read: 0, imported: 0, duplicates: 0, skipped: 0, held: 0, waiting: 0 };
   const settings = (await getSettings()).baserow;
-  if (!settings.enabled) return { ...stats, ran: false, error: null, changed: false };
+  if (!settings.enabled) {
+    await closeTicketsWhenOff(now);
+    return { ...stats, ran: false, error: null, changed: false };
+  }
   const before = await baserowStatus();
   const finish = async (error: string | null, fields?: FieldCheck): Promise<PassResult> => {
-    await saveBaserowStatus({ at: now.toISOString(), error, stats, ...(fields ? { fields } : {}) });
+    // Since when it has not worked: a ticket is raised only for a failure that lasts.
+    const errorSince = error ? (before.error && before.errorSince ? before.errorSince : now.toISOString()) : null;
+    await saveBaserowStatus({ at: now.toISOString(), error, errorSince, stats, ...(fields ? { fields } : {}) });
+    await connectionTicket({ error, since: errorSince }, now);
     return { ...stats, ran: true, error, changed: Boolean(stats.imported || stats.duplicates || stats.skipped || stats.held || error !== before.error) };
   };
   const c = connectionOf(settings);
@@ -337,10 +357,9 @@ export async function runBaserowImport(opts: { now?: Date; fetchImpl?: typeof fe
   stats.read = rows.length;
 
   await prisma.baserowMeetingRow.createMany({ data: rows.map((r) => ({ tableId, rowId: r.id, firstSeenAt: now, lastCheckedAt: now })), skipDuplicates: true });
-  const states = new Map((await prisma.baserowMeetingRow.findMany({ where: { tableId, rowId: { in: rows.map((r) => r.id) } } })).map((s) => [s.rowId, s]));
+  const states = new Map((await prisma.baserowMeetingRow.findMany({ where: { tableId, rowId: { in: rows.map((r) => r.id) } }, include: { ticket: { select: { id: true, open: true, note: true, details: true } } } })).map((s) => [s.rowId, s]));
   const expiry = new Date(now.getTime() - WAIT_DAYS * 86_400_000);
-  const ctx = await passContext();
-  let recipients: string[] | null = null;
+  const ctx = await passContext(now);
   let rowError: string | null = null;
   const maxImports = opts.maxImports ?? MAX_IMPORTS;
 
@@ -376,19 +395,18 @@ export async function runBaserowImport(opts: { now?: Date; fetchImpl?: typeof fe
           if (ready.lookedUp) await logAudit({ entityType: 'meeting', entityId: saved.meeting.id, action: 'recording_looked_up', actor: BASEROW_ACTOR, details: { driveId: ready.lookedUp.driveId, title: ready.lookedUp.name, baserowRowId: row.id } });
           continue;
         }
-        decision = { status: 'WAITING', reason: REASONS.notSaved(saved.error), problem: true };
+        const why = problem('notSaved', saved.error);
+        decision = { status: 'WAITING', reason: why.text, problem: true, problems: [why] };
       }
       if (decision.status === 'WAITING' && state.firstSeenAt <= expiry) decision = { status: 'SKIPPED', reason: REASONS.expired(decision.reason) };
       if (decision.status === 'WAITING') {
-        const { reason, problem } = decision;
-        if (problem && (!state.problem || state.reason !== reason)) stats.held++;
-        const ring = problem && !state.notifiedAt;
-        if (ring) recipients ??= await heldRecipients();
-        await prisma.$transaction(async (tx) => {
-          // Only a row still waiting, and rung only if nobody was: two passes at once tell admins once.
-          const kept = await tx.baserowMeetingRow.updateMany({ where: { ...still, ...(ring ? { notifiedAt: null } : {}) }, data: { reason, problem, title, lastCheckedAt: now, ...(ring ? { notifiedAt: now } : {}) } });
-          if (ring && kept.count) await notify(recipients!, { kind: 'baserow_row_held', payload: { rowId: row.id, tableId, title, reason } }, tx);
-        });
+        const { reason, problems } = decision;
+        const held = decision.problem;
+        if (held && (!state.problem || state.reason !== reason)) stats.held++;
+        // Only a row still waiting: another pass may have settled it meanwhile.
+        const kept = await prisma.baserowMeetingRow.updateMany({ where: still, data: { reason, problem: held, title, lastCheckedAt: now } });
+        // Held for something to put right: Biz Ops get a ticket, opened once and kept up to date.
+        if (kept.count && held) await rowTicket({ tableId, rowId: row.id, title, problems, cells: row.cells, current: state.ticket }, now);
         continue;
       }
       const settled = await prisma.baserowMeetingRow.updateMany({ where: still, data: { status: decision.status, reason: decision.reason, problem: false, title, lastCheckedAt: now, meetingId: decision.status === 'DUPLICATE' ? decision.meetingId : null } });
@@ -404,6 +422,8 @@ export async function runBaserowImport(opts: { now?: Date; fetchImpl?: typeof fe
   const stale = await prisma.baserowMeetingRow.findMany({ where: { tableId, status: 'WAITING', firstSeenAt: { lte: expiry } }, select: { rowId: true, reason: true } });
   for (const s of stale) stats.skipped += (await prisma.baserowMeetingRow.updateMany({ where: { tableId, rowId: s.rowId, status: 'WAITING' }, data: { status: 'SKIPPED', reason: REASONS.expired(s.reason), problem: false } })).count;
 
+  // Every row that is no longer held, however it got there, has its ticket closed with what became of it.
+  await closeSettledRowTickets(now);
   stats.waiting = await prisma.baserowMeetingRow.count({ where: { tableId, status: 'WAITING' } });
   return finish(rowError, check.fields);
 }
@@ -416,24 +436,29 @@ export type RowLine = Pick<BaserowMeetingRow, 'rowId' | 'status' | 'reason' | 'p
 export type BaserowOverview = {
   status: BaserowStatus;
   counts: { waitingForForm: number; held: number; imported: number; duplicates: number; skipped: number };
-  /** Held rows first (those with something to put right before those waiting for the form), then the latest of the rest. */
-  held: RowLine[];
+  /** Open tickets Biz Ops work: one per held row, and the connection's, if open. */
+  tickets: { rows: number; connectionId: string | null };
+  /** The latest rows dealt with: added, already in Cadence, or skipped. */
   done: RowLine[];
 };
 
-/** What the Settings card shows, from Cadence's own tables: Baserow is not asked. */
+/**
+ * What the Settings card shows, from Cadence's own tables: Baserow is not asked. What is wrong is on
+ * tickets (owner, 8 Dec 2026), so the card has counts and where things stand, not the reasons.
+ */
 export async function baserowOverview(tableId: number | null): Promise<BaserowOverview> {
   const status = await baserowStatus();
-  const empty = { status, counts: { waitingForForm: 0, held: 0, imported: 0, duplicates: 0, skipped: 0 }, held: [], done: [] };
-  if (!tableId) return empty;
+  const connection = await prisma.ticket.findFirst({ where: { kind: 'BASEROW_CONNECTION', open: true }, select: { id: true } });
+  const rowTickets = await prisma.ticket.count({ where: { kind: 'BASEROW_ROW', open: true } });
+  const tickets = { rows: rowTickets, connectionId: connection?.id ?? null };
+  if (!tableId) return { status, counts: { waitingForForm: 0, held: 0, imported: 0, duplicates: 0, skipped: 0 }, tickets, done: [] };
   const select = { rowId: true, status: true, reason: true, problem: true, title: true, meetingId: true, firstSeenAt: true, lastCheckedAt: true, meeting: { select: { title: true } } } as const;
-  const [groups, problems, held, done] = await Promise.all([
+  const [groups, problems, done] = await Promise.all([
     prisma.baserowMeetingRow.groupBy({ by: ['status'], where: { tableId }, _count: { _all: true } }),
     prisma.baserowMeetingRow.count({ where: { tableId, status: 'WAITING', problem: true } }),
-    prisma.baserowMeetingRow.findMany({ where: { tableId, status: 'WAITING' }, orderBy: [{ problem: 'desc' }, { rowId: 'desc' }], take: 200, select }),
     prisma.baserowMeetingRow.findMany({ where: { tableId, status: { not: 'WAITING' } }, orderBy: [{ lastCheckedAt: 'desc' }, { rowId: 'desc' }], take: 50, select }),
   ]);
   const count = (s: string) => groups.find((g) => g.status === s)?._count._all ?? 0;
-  const line = ({ meeting, ...r }: (typeof held)[number]): RowLine => ({ ...r, meetingTitle: meeting?.title ?? null });
-  return { status, counts: { waitingForForm: count('WAITING') - problems, held: problems, imported: count('IMPORTED'), duplicates: count('DUPLICATE'), skipped: count('SKIPPED') }, held: held.map(line), done: done.map(line) };
+  const line = ({ meeting, ...r }: (typeof done)[number]): RowLine => ({ ...r, meetingTitle: meeting?.title ?? null });
+  return { status, counts: { waitingForForm: count('WAITING') - problems, held: problems, imported: count('IMPORTED'), duplicates: count('DUPLICATE'), skipped: count('SKIPPED') }, tickets, done: done.map(line) };
 }

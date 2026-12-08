@@ -10,8 +10,8 @@ import { Avatar, Badge, Empty, EmptyState, PersonName, Surface, Tabs, ViewHeader
 
 /**
  * Tickets (D4): every question raised for Biz Ops, of every kind, in one list: "Think this is wrong?"
- * on an opt-out from the post-call form, and meeting-number checks. Biz Ops and admins open one to
- * look into it and close it with a note.
+ * on an opt-out from the post-call form, meeting-number checks, and what Cadence raises itself about
+ * Meetings from Baserow (8 Dec 2026). Biz Ops and admins open one to look into it and close it.
  */
 export default async function TicketsPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   const user = await requireUser();
@@ -35,7 +35,7 @@ export default async function TicketsPage({ searchParams }: { searchParams: Prom
           <table className="table table-dense w-full table-fixed">
             <colgroup><col style={{ width: '24%' }} /><col style={{ width: '14%' }} /><col style={{ width: '38%' }} /><col style={{ width: '24%' }} /></colgroup>
             <thead>
-              <tr><th>About</th><th>Kind</th><th>{tab === 'open' ? 'What they know' : 'What Biz Ops found'}</th><th>{tab === 'open' ? 'Raised' : 'Closed'}</th></tr>
+              <tr><th>About</th><th>Kind</th><th>{tab === 'open' ? 'What it says' : 'What was found'}</th><th>{tab === 'open' ? 'Raised' : 'Closed'}</th></tr>
             </thead>
             <tbody>
               {rows.map((r) => (
@@ -52,7 +52,7 @@ export default async function TicketsPage({ searchParams }: { searchParams: Prom
                   </td>
                   <td data-label="Notes" className="break-words text-[12.5px] text-ink-700">{(tab === 'open' ? r.what : r.resolution) ?? <Empty />}</td>
                   <td data-label="When" className="text-[12.5px]">
-                    <span className="block text-ink-900">{(tab === 'open' ? r.raisedBy : r.resolvedBy) ? <PersonName name={(tab === 'open' ? r.raisedBy : r.resolvedBy)!} size={18} /> : tab === 'open' ? 'Someone' : 'Biz Ops'}</span>
+                    <span className="block text-ink-900">{byCell(tab === 'open' ? r.raisedBy : r.resolvedBy, tab)}</span>
                     <span className="block text-[12px] text-ink-500">{formatInstant(tab === 'open' ? r.raisedAt : r.resolvedAt ?? r.raisedAt, tz)}</span>
                     {tab === 'open' ? <Link href={r.href} className="btn-secondary btn-sm mt-1.5">Look into it</Link> : null}
                   </td>
@@ -64,6 +64,12 @@ export default async function TicketsPage({ searchParams }: { searchParams: Prom
       </Surface>
     </PageFrame>
   );
+}
+
+/** Who raised or closed it: a person by name, Cadence itself as a word. */
+function byCell(who: string | null, tab: 'open' | 'closed') {
+  if (!who) return tab === 'open' ? 'Someone' : 'Biz Ops';
+  return who === 'Cadence' ? 'Cadence' : <PersonName name={who} size={18} />;
 }
 
 export const dynamic = 'force-dynamic';

@@ -1,7 +1,7 @@
 import type { Role } from '@prisma/client';
 import { ROLES_NEEDING_POD, ROLE_LABELS } from '../auth/rbac';
 import type { ListedPerson } from './parse';
-import { REASONS } from './reasons';
+import { problem, type Problem } from './reasons';
 
 /*
  * Baserow's names, matched to Cadence users (owner, 2 Dec 2026). "Booked By" is a username, the part
@@ -25,9 +25,9 @@ const only = <T>(hits: T[]): T | null => (hits.length === 1 ? hits[0] : null);
  * (ROLES_NEEDING_POD). Someone else, Biz Ops who set the meeting up, comes back as `scheduler`: the
  * booker is then the prospect's owner in the CRM (ownerAsBooker; owner, 8 Dec 2026).
  */
-export function matchBooker(raw: string, users: TeamUser[]): { user: TeamUser } | { scheduler: TeamUser } | { reason: string } {
+export function matchBooker(raw: string, users: TeamUser[]): { user: TeamUser } | { scheduler: TeamUser } | { problem: Problem } {
   const text = norm(raw);
-  if (!text) return { reason: REASONS.noBooker };
+  if (!text) return { problem: problem('noBooker') };
   const dotted = words(text).join('.');
   for (const test of [
     (u: TeamUser) => addresses(u).some((a) => localPart(a) === text),
@@ -36,10 +36,10 @@ export function matchBooker(raw: string, users: TeamUser[]): { user: TeamUser } 
     (u: TeamUser) => Boolean(dotted) && addresses(u).some((a) => localPart(a) === dotted),
   ]) {
     const hits = users.filter(test);
-    if (hits.length > 1) return { reason: REASONS.bookerAmbiguous(raw.trim(), hits.map((u) => u.name)) };
+    if (hits.length > 1) return { problem: problem('bookerAmbiguous', raw.trim(), hits.map((u) => u.name)) };
     if (hits.length === 1) return ROLES_NEEDING_POD.includes(hits[0].role) ? { user: hits[0] } : { scheduler: hits[0] };
   }
-  return { reason: REASONS.bookerUnknown(raw.trim()) };
+  return { problem: problem('bookerUnknown', raw.trim()) };
 }
 
 /**
@@ -48,7 +48,7 @@ export function matchBooker(raw: string, users: TeamUser[]): { user: TeamUser } 
  * the 32 meetings in production on 8 Dec 2026 that had both). Owners who do not do sales work, or are
  * not active users, do not count. One owner is the booker; none, or two different ones, is a reason.
  */
-export function ownerAsBooker(scheduler: TeamUser, ownerMemberIds: (string | null)[], users: TeamUser[]): { user: TeamUser } | { reason: string } {
+export function ownerAsBooker(scheduler: TeamUser, ownerMemberIds: (string | null)[], users: TeamUser[]): { user: TeamUser } | { problem: Problem } {
   const role = ROLE_LABELS[scheduler.role];
   const owners: TeamUser[] = [];
   for (const id of ownerMemberIds) {
@@ -56,7 +56,7 @@ export function ownerAsBooker(scheduler: TeamUser, ownerMemberIds: (string | nul
     if (owner && !owners.includes(owner)) owners.push(owner);
   }
   if (owners.length === 1) return { user: owners[0] };
-  return { reason: owners.length ? REASONS.bookerOwnersDiffer(scheduler.name, role, owners.map((u) => u.name).sort((a, b) => a.localeCompare(b))) : REASONS.bookerNoOwner(scheduler.name, role) };
+  return { problem: owners.length ? problem('bookerOwnersDiffer', scheduler.name, role, owners.map((u) => u.name).sort((a, b) => a.localeCompare(b))) : problem('bookerNoOwner', scheduler.name, role) };
 }
 
 /**

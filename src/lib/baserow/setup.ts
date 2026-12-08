@@ -3,6 +3,7 @@ import { getSettings, saveSettingsSection, type BaserowSettings } from '../setti
 import { cleanBaserowUrl, type BaserowConnection } from './client';
 import { checkTable, highestRowId, missingFieldsError, saveBaserowStatus, type TableCheck } from './import';
 import { REASONS } from './reasons';
+import { closeSettledRowTickets } from './tickets';
 
 /*
  * Settings > Meetings and email > Meetings from Baserow: saving the connection, and the starting
@@ -14,9 +15,10 @@ import { REASONS } from './reasons';
 
 export type SetupResult = { ok: true; message: string; settings: BaserowSettings } | { ok: false; error: string };
 
-/** Rows still waiting at or below a new starting point are set aside, never imported. */
+/** Rows still waiting at or below a new starting point are set aside, never imported; their tickets close. */
 async function setAside(tableId: number, watermark: number) {
   await prisma.baserowMeetingRow.updateMany({ where: { tableId, status: 'WAITING', rowId: { lte: watermark } }, data: { status: 'SKIPPED', reason: REASONS.beforeStart, problem: false } });
+  await closeSettledRowTickets(new Date());
 }
 
 /** The highest row id now. Where the table has the row id field, only rows above what Cadence has seen are read. */
@@ -50,10 +52,10 @@ export async function saveBaserowConnection(input: { enabled: boolean; baseUrl: 
   if (!check.ok) {
     if (input.enabled) return { ok: false, error: `${check.error} Nothing was saved.` };
     const settings = await keep(false);
-    await saveBaserowStatus({ error: check.error, fields: null });
+    await saveBaserowStatus({ error: check.error, errorSince: null, fields: null });
     return { ok: true, message: `Saved, switched off. ${check.error}`, settings };
   }
-  await saveBaserowStatus({ fields: check.fields, ...(sameTable ? {} : { at: null, stats: null }), error: null });
+  await saveBaserowStatus({ fields: check.fields, ...(sameTable ? {} : { at: null, stats: null }), error: null, errorSince: null });
   if (!input.enabled) return { ok: true, message: `Saved, switched off. ${fieldWords(check)}`, settings: await keep(false) };
   if (check.fields.missing.length) return { ok: false, error: `${missingFieldsError(check.fields.missing)} Nothing was saved.` };
   let started = '';

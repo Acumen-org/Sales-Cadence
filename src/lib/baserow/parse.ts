@@ -165,6 +165,8 @@ export type ParsedRow = {
   products: { known: Product[]; unknown: string[] };
   outcome: { outcome: Outcome } | { unknown: string };
   recordingLink: string;
+  /** Each mapped field as text, as the row holds it: what the ticket shows Biz Ops. */
+  cells: Record<FieldKey, string>;
 };
 
 /**
@@ -175,6 +177,7 @@ export function parseRow(row: { id: number } & Record<string, unknown>, names: P
   const cell = (k: FieldKey) => cellText(row[names[k] ?? FIELDS[k]]);
   const dateText = cell('date');
   const productsText = cell('products');
+  const cells = Object.fromEntries((Object.keys(FIELDS) as FieldKey[]).map((k) => [k, cell(k)])) as Record<FieldKey, string>;
   return {
     id: row.id,
     title: cell('title').replace(/\s+/g, ' '),
@@ -187,5 +190,6 @@ export function parseRow(row: { id: number } & Record<string, unknown>, names: P
     products: parseProducts(productsText),
     outcome: parseOutcome(cell('outcome')),
     recordingLink: cell('recording'),
+    cells,
   };
 }

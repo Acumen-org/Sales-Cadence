@@ -1,7 +1,8 @@
 import Link from 'next/link';
 import { formatInstant } from '@/lib/dates';
 import { getSettings } from '@/lib/settings';
-import { baserowOverview, WAIT_DAYS, type RowLine } from '@/lib/baserow/import';
+import { baserowOverview, type RowLine } from '@/lib/baserow/import';
+import { CONNECTION_GRACE_MS } from '@/lib/baserow/tickets';
 import { FIELDS, type FieldKey } from '@/lib/baserow/parse';
 import { Card, Empty, KeyValue } from '@/components/ui';
 import { BaserowMeetingsForm } from '@/components/settings/baserow-meetings-form';
@@ -39,9 +40,10 @@ function Rows({ rows, timezone }: { rows: RowLine[]; timezone: string }) {
 
 /**
  * Settings > Meetings and email > "Meetings from Baserow" (owner, 2 Dec 2026): the switch, the connection, the
- * check of the eight mapped fields, the starting point, and where each row stands. Everything is drawn from
- * Cadence's own tables; Baserow is asked only by "Save and check", "Start from now" and the worker. Status is plain
- * text, with no coloured labels (owner's rule). The token never reaches the browser.
+ * check of the eight mapped fields, the starting point, and counts. What goes wrong is not shown here: a row Cadence
+ * cannot add and a connection that stops become tickets for Biz Ops and admins (owner, 8 Dec 2026). Everything is
+ * drawn from Cadence's own tables; Baserow is asked only by "Save and check", "Start from now" and the worker.
+ * Status is plain text, with no coloured labels (owner's rule). The token never reaches the browser.
  */
 export async function BaserowMeetingsCard({ timezone }: { timezone: string }) {
   const s = (await getSettings()).baserow;
@@ -58,8 +60,11 @@ export async function BaserowMeetingsCard({ timezone }: { timezone: string }) {
         { k: 'Starting point', v: s.watermark === null ? 'Not set yet. It is set when this is first turned on.' : `${s.watermark === 0 ? 'The table was empty: every row is read.' : `Rows up to ${s.watermark} are never added. Only rows after it are read.`}${s.turnedOnAt ? '' : ' It is read again when this is first turned on.'}` },
         { k: 'First turned on', v: s.turnedOnAt ? formatInstant(new Date(s.turnedOnAt), timezone) : 'Never' },
         { k: 'Last read', v: status.at ? formatInstant(new Date(status.at), timezone) : 'Not read yet' },
-        { k: 'Last error', v: status.error ? <span className="text-ink-900">{status.error}</span> : 'None' },
-        { k: 'Rows', v: `${plural(counts.imported, 'meeting')} added, ${counts.duplicates} already in Cadence, ${counts.held} held, ${counts.waitingForForm} waiting, ${counts.skipped} skipped` },
+        { k: 'Connection', v: !status.error ? (status.at ? 'Working' : 'Not read yet') : o.tickets.connectionId
+          ? <span className="text-ink-900">Not working since {formatInstant(new Date(status.errorSince ?? status.at ?? Date.now()), timezone)}. <Link href={`/tickets/${o.tickets.connectionId}`} className="underline hover:text-brand-700">A ticket is open</Link> for Biz Ops and admins.</span>
+          : `The last read did not work. If it lasts ${CONNECTION_GRACE_MS / 60_000} minutes, a ticket opens for Biz Ops and admins.` },
+        { k: 'Rows', v: `${plural(counts.imported, 'meeting')} added, ${counts.duplicates} already in Cadence, ${counts.waitingForForm} waiting for the post-meeting form, ${counts.skipped} skipped` },
+        { k: 'Held', v: counts.held ? <span className="text-ink-900">{counts.held === 1 ? '1 row needs' : `${counts.held} rows need`} putting right. <Link href="/tickets" className="underline hover:text-brand-700">{plural(o.tickets.rows, 'ticket')} open</Link> for Biz Ops and admins.</span> : 'None. A row Cadence cannot add becomes a ticket for Biz Ops and admins.' },
       ]} /></div>
       <div className="border-t border-line pt-4">
         <h3 className="mb-2 text-[12px] font-medium text-ink-500">Fields in the Baserow table{checked ? `, checked ${formatInstant(new Date(checked.at), timezone)}` : ''}</h3>
@@ -74,11 +79,6 @@ export async function BaserowMeetingsCard({ timezone }: { timezone: string }) {
           </tbody>
         </table>
         {checked && !checked.rowIdField ? <p className="mt-2 text-[12px] text-ink-600">The table has no &quot;Baserow Id&quot; field (a formula, row_id()), so Cadence reads every row at each pass. With it, only newer rows are read.</p> : null}
-      </div>
-      <div className="border-t border-line pt-4">
-        <h3 className="mb-1 text-[12px] font-medium text-ink-500">Rows not added yet</h3>
-        <p className="mb-2 text-[12px] text-ink-600">Held: something needs putting right, in Baserow, the CRM or Cadence; admins and Biz Ops are told once in the bell. Waiting: nothing is wrong yet. Each is read again every 5 minutes, for {WAIT_DAYS} days.</p>
-        {o.held.length ? <Rows rows={o.held} timezone={timezone} /> : <p className="text-ink-500">No rows are held or waiting.</p>}
       </div>
       {o.done.length ? <div className="border-t border-line pt-4">
         <h3 className="mb-2 text-[12px] font-medium text-ink-500">Latest rows dealt with</h3>

@@ -1,0 +1,104 @@
+import Link from 'next/link';
+import type { Ticket } from '@prisma/client';
+import { prisma } from '@/lib/db';
+import { formatInstant } from '@/lib/dates';
+import { FIELDS, type FieldKey } from '@/lib/baserow/parse';
+import { CONNECTION_GRACE_MS, type BaserowTicketDetails } from '@/lib/baserow/tickets';
+import { baserowTicketSubject, ticketOutcomeWords } from '@/lib/tickets';
+import { PageFrame } from '@/components/page-frame';
+import { Badge, Card, Empty, KeyValue, PersonName, RecordHeader } from '@/components/ui';
+import { LeaveRowOutForm } from '@/components/tickets/leave-row-out-form';
+
+/**
+ * A ticket Cadence raised itself (owner, 8 Dec 2026): a Baserow row it could not add as a meeting, or
+ * the Baserow connection that stopped. Laid out like every ticket: what it is about, the facts, who
+ * raised it, and closing it. Each thing wrong is listed with where to put it right.
+ */
+
+/** The row's cells in the order of the meeting form. */
+const ROW_FIELDS: FieldKey[] = ['title', 'date', 'bookedBy', 'team', 'prospects', 'products', 'outcome', 'recording'];
+const isLink = (v: string) => /^https?:\/\/\S+$/i.test(v);
+
+export async function BaserowTicketView({ ticket, worker, admin, timezone }: { ticket: Ticket & { resolvedBy: { name: string } | null }; worker: boolean; admin: boolean; timezone: string }) {
+  const d = (ticket.details ?? {}) as Partial<BaserowTicketDetails>;
+  const { name, firm } = baserowTicketSubject(ticket.kind, ticket.details);
+  const row = ticket.kind === 'BASEROW_ROW' ? await prisma.baserowMeetingRow.findUnique({ where: { ticketId: ticket.id }, select: { lastCheckedAt: true, status: true } }) : null;
+  const closedBy = ticket.resolvedBy?.name ?? 'Cadence';
+  const when = (iso: string | null | undefined) => (iso ? formatInstant(new Date(iso), timezone) : null);
+
+  const facts = d.scope === 'row' ? (
+    <Card title={ticket.open ? 'What needs putting right' : 'What was wrong'}>
+      <ol className="divide-y divide-line">
+        {(d.problems ?? []).map((p, i) => <li key={i} className="space-y-1 p-4 text-[13px]">
+          <p className="font-semibold text-ink-900">{i + 1}. {p.text}</p>
+          <p className="text-ink-700"><span className="text-ink-500">Where to put it right: </span>{p.fix}</p>
+        </li>)}
+      </ol>
+      {ticket.open ? <p className="border-t border-line p-4 text-[12.5px] text-ink-600">Cadence reads the row again every 5 minutes. Once the meeting is added, or Cadence finds it has it already, this ticket closes itself. If this row should never be a meeting, close the ticket and the row is left out.</p> : null}
+    </Card>
+  ) : d.scope === 'connection' ? (
+    <Card title={ticket.open ? 'What is wrong' : 'What was wrong'}>
+      <div className="space-y-1 p-4 text-[13px]">
+        <p className="font-semibold text-ink-900">{d.error}</p>
+        <p className="text-ink-700"><span className="text-ink-500">Who puts it right: </span>{d.fix}</p>
+      </div>
+      {ticket.open ? <p className="border-t border-line p-4 text-[12.5px] text-ink-600">No meetings from Baserow come into Cadence until this is put right. Cadence tries every 5 minutes, and this ticket closes itself at the first read that works. Rows booked meanwhile are not lost: they are read then.</p> : null}
+    </Card>
+  ) : <Card title="What it is about"><p className="p-4 text-[13px] text-ink-700">{ticket.note ?? <Empty />}</p></Card>;
+
+  return (
+    <PageFrame className="space-y-3 px-6 pb-8 pt-2">
+      <RecordHeader
+        name={name}
+        sub={`${ticket.kind === 'BASEROW_ROW' ? 'Meeting from Baserow' : 'Baserow connection'} · ${firm}`}
+        shape="circle"
+        badges={<Badge tone={ticket.open ? 'amber' : 'green'}>{ticket.open ? 'Open' : 'Closed'}</Badge>}
+        actions={<>
+          {ticket.meetingId ? <Link href={`/meetings/${ticket.meetingId}`} className="btn-secondary btn-sm">Open the meeting</Link> : null}
+          {admin ? <Link href="/settings?tab=meetings#baserow" className="btn-ghost btn-sm">Baserow settings</Link> : null}
+          {worker ? <Link href="/tickets" className="btn-ghost btn-sm">All tickets</Link> : null}
+        </>}
+      />
+      <div className="grid items-start gap-3 xl:grid-cols-[minmax(0,1fr)_380px]">
+        <div className="space-y-3">
+          {facts}
+          {d.scope === 'row' ? (
+            <Card title="The row in Baserow">
+              <div className="p-4"><KeyValue items={[
+                { k: 'Baserow row', v: String(d.rowId) },
+                ...ROW_FIELDS.map((key) => {
+                  const v = d.cells?.[key] ?? '';
+                  return { k: FIELDS[key], v: !v ? <Empty /> : isLink(v) ? <a href={v} target="_blank" rel="noreferrer" className="break-all text-brand-700 hover:underline">{v}</a> : <span className="whitespace-pre-wrap break-words">{v}</span> };
+                }),
+              ]} /></div>
+            </Card>
+          ) : null}
+        </div>
+        <aside className="space-y-3">
+          <Card title="Raised">
+            <div className="p-4"><KeyValue items={[
+              { k: 'By', v: `Cadence, ${formatInstant(ticket.createdAt, timezone)}` },
+              ...(d.scope === 'row' ? [{ k: 'Held since', v: when(d.heldSince) ?? <Empty /> }, { k: 'Last read', v: row ? formatInstant(row.lastCheckedAt, timezone) : <Empty /> }] : []),
+              ...(d.scope === 'connection' ? [{ k: 'Not working since', v: when(d.since) ?? <Empty /> }, { k: 'Raised after', v: `${CONNECTION_GRACE_MS / 60_000} minutes of failed reads` }] : []),
+            ]} /></div>
+          </Card>
+          {ticket.open ? (
+            ticket.kind === 'BASEROW_ROW' && worker ? (
+              <Card title="Close the ticket"><LeaveRowOutForm ticketId={ticket.id} rowId={d.scope === 'row' ? d.rowId ?? null : null} /></Card>
+            ) : (
+              <Card title="Open"><p className="p-4 text-[13px] text-ink-600">{ticket.kind === 'BASEROW_CONNECTION' ? 'This ticket closes itself once Cadence reads the Baserow table again.' : 'Biz Ops put it right; the ticket closes itself once the meeting is added.'}</p></Card>
+            )
+          ) : (
+            <Card title="Closed">
+              <div className="p-4"><KeyValue items={[
+                { k: 'By', v: ticket.resolvedBy?.name ? <PersonName name={closedBy}>{`${closedBy}${ticket.resolvedAt ? `, ${formatInstant(ticket.resolvedAt, timezone)}` : ''}`}</PersonName> : `Cadence${ticket.resolvedAt ? `, ${formatInstant(ticket.resolvedAt, timezone)}` : ''}` },
+                { k: 'Result', v: ticketOutcomeWords(ticket.outcome) ?? <Empty /> },
+                { k: ticket.resolvedBy ? 'What they found' : 'What happened', v: ticket.resolution ?? <Empty /> },
+              ]} /></div>
+            </Card>
+          )}
+        </aside>
+      </div>
+    </PageFrame>
+  );
+}

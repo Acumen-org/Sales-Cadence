@@ -6,7 +6,9 @@ import { baserowOverview, baserowStatus, classifyRecordingLink, runBaserowImport
 import { saveBaserowConnection, startBaserowFromNow } from '@/lib/baserow/setup';
 import { matchBooker, matchTeam, ownerAsBooker, type TeamUser } from '@/lib/baserow/match';
 import { cellText, parseAttendees, parseMeetingDate, parseOutcome, parseProducts, parseRow, parseTeam, MAPPED_FIELDS } from '@/lib/baserow/parse';
-import { REASONS } from '@/lib/baserow/reasons';
+import { FIXES, REASONS, problem } from '@/lib/baserow/reasons';
+import { CONNECTION_GRACE_MS, connectionFix } from '@/lib/baserow/tickets';
+import { closeTicket, listTickets } from '@/lib/tickets';
 import { NOT_EMAILED_KINDS } from '@/lib/bell-email/run';
 import { bellWords } from '@/lib/notifications';
 import { parseRecapLink } from '@/lib/meetings/teams-recap';
@@ -211,11 +213,11 @@ describe('matching Baserow names to Cadence users', () => {
     // Biz Ops set the meeting up; they are not its booker, so the CRM owner is asked (ownerAsBooker).
     expect(matchBooker('bea.ops', users())).toMatchObject({ scheduler: { id: bea.id } });
     expect(matchBooker('Bea Ops', users())).toMatchObject({ scheduler: { id: bea.id } });
-    expect(matchBooker('gone.person', users())).toEqual({ reason: 'Booked By "gone.person" is not an active Cadence user' });
-    expect(matchBooker('', users())).toEqual({ reason: 'Booked By is empty' });
+    expect(matchBooker('gone.person', users())).toEqual({ problem: { text: 'Booked By "gone.person" is not an active Cadence user', fix: FIXES.bookerUnknown } });
+    expect(matchBooker('', users())).toEqual({ problem: { text: 'Booked By is empty', fix: FIXES.noBooker } });
     // A full name two addresses spell is nobody's.
     const twins = [...users(), { id: 'u-3', name: 'Chandan S', email: 'chandan.shah@other.example', aliases: [], role: 'JUNIOR_FO' as const }];
-    expect(matchBooker('Chandan Shah', twins)).toEqual({ reason: REASONS.bookerAmbiguous('Chandan Shah', ['CS', 'Chandan S']) });
+    expect(matchBooker('Chandan Shah', twins)).toEqual({ problem: problem('bookerAmbiguous', 'Chandan Shah', ['CS', 'Chandan S']) });
   });
 
   it('takes the booker from the prospects\' owner in the CRM when Biz Ops set the meeting up', () => {
@@ -226,8 +228,8 @@ describe('matching Baserow names to Cadence users', () => {
     // The same owner twice, beside a prospect with none, is one booker.
     expect(ownerAsBooker(scheduler, ['m-pia', null, 'm-pia'], us)).toMatchObject({ user: { id: pia.id } });
     // An owner who does not book (Biz Ops), or who is not an active user, is nobody's booker.
-    expect(ownerAsBooker(scheduler, ['m-bea', 'm-gone', null], us)).toEqual({ reason: REASONS.bookerNoOwner('Bea Ops', 'Biz Ops') });
-    expect(ownerAsBooker(scheduler, ['m-pia', 'm-brij'], us)).toEqual({ reason: REASONS.bookerOwnersDiffer('Bea Ops', 'Biz Ops', ['Brij Mehra', 'Pia Jalan']) });
+    expect(ownerAsBooker(scheduler, ['m-bea', 'm-gone', null], us)).toEqual({ problem: { text: REASONS.bookerNoOwner('Bea Ops', 'Biz Ops'), fix: FIXES.bookerNoOwner } });
+    expect(ownerAsBooker(scheduler, ['m-pia', 'm-brij'], us)).toEqual({ problem: { text: REASONS.bookerOwnersDiffer('Bea Ops', 'Biz Ops', ['Brij Mehra', 'Pia Jalan']), fix: FIXES.bookerOwnersDiffer } });
   });
 
   it('finds the team by full name, first name, initials or a cut-off name, and keeps the rest as guests', () => {
@@ -475,7 +477,7 @@ describe('when a row is ready', () => {
     await pass(bs);
     expect(await stateOf(61)).toMatchObject({ status: 'WAITING', problem: true, reason: REASONS.bookerOwnersDiffer('Bea', 'Biz Ops', ['Brij Mehra', 'Pia Jalan']) });
     // A row that names someone who books keeps them, whoever owns the prospect.
-    bs.state.rows.push(row(62, { 'Meeting Date': 'December 2, 2026', 'External Attendee': both, 'Meeting Outcome': 'no_recording', 'Recording Link': '' }));
+    bs.state.rows.push(row(62, { 'Meeting Date': 'December 1, 2026', 'External Attendee': both, 'Meeting Outcome': 'no_recording', 'Recording Link': '' }));
     expect(await pass(bs)).toMatchObject({ imported: 1 });
     const named = await prisma.baserowMeetingRow.findUniqueOrThrow({ where: { tableId_rowId: { tableId: TABLE, rowId: 62 } }, include: { meeting: true } });
     expect(named.meeting).toMatchObject({ bookedById: pia.id });
@@ -559,14 +561,42 @@ describe('a meeting Cadence already has', () => {
     expect(await prisma.meeting.count()).toBe(2);
   });
 
-  it('links a row to the meeting with the same recording', async () => {
+  it('links a row to the meeting with the same recording and one of its prospects', async () => {
     microsoft();
-    const m = await existing({ sourceUrl: WEB_URL.replace('%20', ' ').toUpperCase().replace('HTTPS', 'https'), occurredAt: new Date('2026-11-28T18:00:00Z'), attendees: { create: [{ personId: otto.id, prospect: true, email: otto.email, name: otto.name }] } });
+    // Another day, so only the recording tells them apart.
+    const m = await existing({ sourceUrl: WEB_URL.replace('%20', ' ').toUpperCase().replace('HTTPS', 'https'), occurredAt: new Date('2026-11-29T18:00:00Z') });
     const bs = await switchOn();
     bs.state.rows.push(row(62));
     expect(await pass(bs)).toMatchObject({ duplicates: 1, imported: 0 });
     expect(await stateOf(62)).toMatchObject({ status: 'DUPLICATE', meetingId: m.id, reason: 'Cadence already has a meeting with this recording' });
     expect(await prisma.meeting.count()).toBe(1);
+  });
+
+  it('holds a row whose recording belongs to a meeting with other prospects, made another day, or whose meeting has not happened (production, 8 Dec 2026)', async () => {
+    // Rows 455 and 456 on production: two prospects' rows, both carrying a team meeting's recording made
+    // two days before, with the post-meeting form filled in a day before the meeting.
+    const reasonOf = async (bs: ReturnType<typeof baserow>, id: number, over: Record<string, unknown>, now?: Date) => { bs.state.rows.push(row(id, over)); await pass(bs, now); const s = (await stateOf(id))!; expect(s).toMatchObject({ status: 'WAITING', problem: true }); return s.reason; };
+    microsoft();
+    const other = await existing({ title: 'Jeff Story - Acubooth Meeting with Alisa', sourceUrl: WEB_URL, occurredAt: new Date('2026-11-30T18:00:00Z'), attendees: { create: [{ personId: otto.id, prospect: true, email: otto.email, name: otto.name }] } });
+    const bs = await switchOn();
+    expect(await reasonOf(bs, 93, {})).toBe(REASONS.recordingTaken('Jeff Story - Acubooth Meeting with Alisa', 'Mon, 30 Nov 2026'));
+    expect((await prisma.ticket.findFirstOrThrow({ where: { baserowRow: { is: { rowId: 93 } } } })).details).toMatchObject({ problems: [{ fix: FIXES.recordingTaken }] });
+    await prisma.meeting.delete({ where: { id: other.id } });
+
+    // A recording made on 27 Nov for a meeting on 30 Nov. Microsoft is asked only once nothing else is wrong.
+    microsoft({ item: { name: 'Tech Operation, Biz-ops and Data Squad deliverables-20261127_140057UTC-Meeting Recording.mp4', createdDateTime: '2026-11-27T14:35:12Z' } });
+    expect(await reasonOf(bs, 94, {})).toBe(REASONS.recordingOtherDay('Tech Operation, Biz-ops and Data Squad deliverables-20261127_140057UTC-Meeting Recording.mp4', 'Fri, 27 Nov 2026', 'Mon, 30 Nov 2026'));
+    // A day either side is the time zones' doing: added.
+    microsoft({ item: { createdDateTime: '2026-12-01T03:10:00Z' } });
+    bs.state.rows.push(row(95, { 'External Attendee': `${otto.name} (${otto.email})` }));
+    expect(await pass(bs)).toMatchObject({ imported: 1 });
+
+    // The post-meeting form is in for a meeting tomorrow.
+    microsoft();
+    expect(await reasonOf(bs, 96, { 'Meeting Date': 'Wednesday, December 2, 2026 at 11:00 AM CT', 'Recording Link': N8N, 'Meeting Outcome': 'no_recording' })).toBe('Meeting Date is Wed, 2 Dec 2026, which has not come yet, but the post-meeting form is in');
+    // That day come, and nothing else wrong, it is added and its ticket closes.
+    expect(await pass(bs, new Date('2026-12-02T20:00:00Z'))).toMatchObject({ imported: 1 });
+    expect(await prisma.ticket.findFirstOrThrow({ where: { details: { path: ['rowId'], equals: 96 } } })).toMatchObject({ open: false, outcome: 'added' });
   });
 
   it('does not bring back a meeting that was declined', async () => {
@@ -589,32 +619,150 @@ describe('a meeting Cadence already has', () => {
   });
 });
 
-describe('telling admins, and the connection', () => {
+describe('tickets for Biz Ops (owner, 8 Dec 2026), and the connection', () => {
   beforeEach(async () => { await signedIn(); });
+  const names = { people: new Map(), contacts: new Map(), users: new Map() };
+  const ticketOf = async (rowId: number) => { const r = await prisma.baserowMeetingRow.findUniqueOrThrow({ where: { tableId_rowId: { tableId: TABLE, rowId } }, include: { ticket: true } }); return r.ticket; };
+  const bizOps = () => ({ id: bea.id, name: bea.name, role: bea.role, podIds: [] as string[] });
 
-  it('rings admins and Biz Ops once per held row, in the bell only', async () => {
+  it('a held row opens one ticket that says what is wrong and where to put it right, kept up to date, closed by Cadence once the meeting is added', async () => {
     microsoft();
     const bs = await switchOn();
     bs.state.rows.push(row(70, { 'External Attendee': 'Fairman, Curtis (curtis.fairman@schwarz-bank.example)' }));
     expect(await pass(bs)).toMatchObject({ held: 1, changed: true });
-    const rung = await prisma.notification.findMany({ where: { kind: 'baserow_row_held' }, orderBy: { userId: 'asc' } });
-    expect(rung.map((n) => n.userId).sort()).toEqual([b.users.ria.id, bea.id].sort());
-    expect(rung[0].payload).toMatchObject({ rowId: 70, title: 'Intro with Acme', reason: 'Curtis Fairman (curtis.fairman@schwarz-bank.example) is not in the CRM' });
-    expect(NOT_EMAILED_KINDS).toContain('baserow_row_held');
-    const names = { people: new Map(), contacts: new Map(), users: new Map() };
-    expect(bellWords(rung[0], names, { role: 'ADMIN' })).toMatchObject({ name: 'Intro with Acme', title: 'Baserow row 70 cannot be added as a meeting yet', detail: expect.stringContaining('is not in the CRM'), href: '/settings?tab=meetings#baserow' });
-    // Biz Ops cannot open Settings: the bell says it all, with no link.
-    expect(bellWords(rung[0], names, { role: 'BIZ_OPS' })).toMatchObject({ href: null, linkLabel: '' });
 
-    // Still held at the next pass, and for another reason after that: nobody is rung again.
+    const t = (await ticketOf(70))!;
+    expect(t).toMatchObject({ kind: 'BASEROW_ROW', open: true, raisedById: null, note: 'Curtis Fairman (curtis.fairman@schwarz-bank.example) is not in the CRM' });
+    expect(t.details).toMatchObject({ scope: 'row', tableId: TABLE, rowId: 70, title: 'Intro with Acme', problems: [{ text: 'Curtis Fairman (curtis.fairman@schwarz-bank.example) is not in the CRM', fix: FIXES.prospectNotInCrm }], cells: { title: 'Intro with Acme', bookedBy: 'pia.jalan', prospects: 'Fairman, Curtis (curtis.fairman@schwarz-bank.example)', products: 'PHH', outcome: 'recording_available' } });
+    expect(await prisma.auditLog.count({ where: { entityType: 'ticket', entityId: t.id, action: 'raised', actorLabel: 'Baserow' } })).toBe(1);
+
+    // Admins and Biz Ops are told once, in the bell only, and both open the ticket from it.
+    const rung = await prisma.notification.findMany({ where: { kind: 'baserow_row_held' } });
+    expect(rung.map((n) => n.userId).sort()).toEqual([b.users.ria.id, bea.id].sort());
+    expect(rung[0].payload).toMatchObject({ rowId: 70, title: 'Intro with Acme', ticketId: t.id });
+    expect(NOT_EMAILED_KINDS).toContain('baserow_row_held');
+    for (const role of ['ADMIN', 'BIZ_OPS'] as const) expect(bellWords(rung[0], names, { role })).toMatchObject({ name: 'Intro with Acme', href: `/tickets/${t.id}`, linkLabel: 'Open the ticket', detail: expect.stringContaining('is not in the CRM') });
+    // A bell from before tickets still points admins to Settings.
+    expect(bellWords({ ...rung[0], payload: { rowId: 70, title: 'Intro with Acme', reason: 'x' } }, names, { role: 'ADMIN' })).toMatchObject({ href: '/settings?tab=meetings#baserow' });
+
+    // The list shows it as Cadence's, about the meeting and its row.
+    expect((await listTickets(true)).find((r) => r.key === `ticket:${t.id}`)).toMatchObject({ kind: 'baserow_row', kindLabel: 'Meeting from Baserow', name: 'Intro with Acme', firm: 'Baserow row 70', raisedBy: 'Cadence', href: `/tickets/${t.id}` });
+
+    // Still held at the next pass: the same ticket, nobody rung again.
     expect(await pass(bs)).toMatchObject({ held: 0, changed: false });
-    bs.state.rows[0] = row(70, { Product: 'Tollbooth' });
-    expect(await pass(bs)).toMatchObject({ held: 1 });
+    // Held for something else now: the same ticket says so; nobody rung again.
+    bs.state.rows[0] = row(70, { 'External Attendee': 'Fairman, Curtis (curtis.fairman@schwarz-bank.example)', Product: 'Tollbooth' });
+    await pass(bs);
+    const updated = (await ticketOf(70))!;
+    expect(updated.id).toBe(t.id);
+    expect(updated.note).toBe('Curtis Fairman (curtis.fairman@schwarz-bank.example) is not in the CRM; Product "Tollbooth" is not one of PHH, Acubooth, Glynac');
+    expect((updated.details as { problems: unknown[] }).problems).toHaveLength(2);
+    expect(await prisma.auditLog.count({ where: { entityId: t.id, action: 'updated' } })).toBe(1);
+    expect(await prisma.ticket.count()).toBe(1);
     expect(await prisma.notification.count({ where: { kind: 'baserow_row_held' } })).toBe(2);
 
     const o = await baserowOverview(TABLE);
     expect(o.counts).toMatchObject({ held: 1, waitingForForm: 0, imported: 0 });
-    expect(o.held).toMatchObject([{ rowId: 70, title: 'Intro with Acme', problem: true, reason: 'Product "Tollbooth" is not one of PHH, Acubooth, Glynac' }]);
+    expect(o.tickets).toEqual({ rows: 1, connectionId: null });
+
+    // Put right in Baserow: the meeting is added and Cadence closes the ticket with it.
+    bs.state.rows[0] = row(70);
+    expect(await pass(bs)).toMatchObject({ imported: 1 });
+    const m = await prisma.meeting.findFirstOrThrow();
+    const closed = await prisma.ticket.findUniqueOrThrow({ where: { id: t.id } });
+    expect(closed).toMatchObject({ open: false, outcome: 'added', resolvedById: null, meetingId: m.id, resolution: 'Added as a meeting: Intro with Acme.' });
+    expect((await listTickets(false)).find((r) => r.key === `ticket:${t.id}`)).toMatchObject({ resolvedBy: 'Cadence', subjectHref: `/meetings/${m.id}` });
+    expect((await baserowOverview(TABLE)).tickets).toEqual({ rows: 0, connectionId: null });
+  });
+
+  it('Biz Ops leave a row out by closing its ticket; a row put right, set aside or given up on closes its own', async () => {
+    microsoft();
+    const bs = await switchOn();
+    const tollbooth = { Product: 'Tollbooth' };
+    bs.state.rows.push(row(71, tollbooth), row(72, tollbooth));
+    await pass(bs);
+    const t71 = (await ticketOf(71))!;
+    // Closing it can never lift anything, and needs a note.
+    expect(await closeTicket(t71.id, { note: 'x', lift: true }, bizOps(), { type: 'USER', id: bea.id, label: bea.name })).toMatchObject({ ok: false });
+    expect(await closeTicket(t71.id, { note: 'A test row', lift: false }, bizOps(), { type: 'USER', id: bea.id, label: bea.name })).toEqual({ ok: true, message: 'Closed. Baserow row 71 is left out: Cadence will not add it.' });
+    expect(await prisma.ticket.findUniqueOrThrow({ where: { id: t71.id } })).toMatchObject({ open: false, outcome: 'left_out', resolvedById: bea.id, resolution: 'A test row' });
+    expect(await stateOf(71)).toMatchObject({ status: 'SKIPPED', reason: 'Left out by Bea Ops when closing its ticket: A test row', problem: false });
+    // It is never read again, so no ticket opens for it again.
+    await pass(bs);
+    expect(await prisma.ticket.count({ where: { kind: 'BASEROW_ROW', open: true } })).toBe(1);
+
+    // Row 72 now only waits for its form: nothing is left to put right.
+    const t72 = (await ticketOf(72))!;
+    bs.state.rows[1] = row(72, { 'Meeting Outcome': '' });
+    await pass(bs);
+    expect(await prisma.ticket.findUniqueOrThrow({ where: { id: t72.id } })).toMatchObject({ open: false, outcome: 'put_right', resolution: 'Nothing is left to put right. The row now waits: Post-meeting form not in yet.' });
+    // Held again later: a new ticket, rung again.
+    bs.state.rows[1] = row(72, tollbooth);
+    await pass(bs);
+    const again = (await ticketOf(72))!;
+    expect(again.id).not.toBe(t72.id);
+    expect(again.open).toBe(true);
+
+    // "Start from now" sets row 72 aside: its ticket closes.
+    expect(await startBaserowFromNow(bs.impl)).toMatchObject({ ok: true });
+    expect(await prisma.ticket.findUniqueOrThrow({ where: { id: again.id } })).toMatchObject({ open: false, outcome: 'left_out', resolution: 'The row is left out: Set aside when "Start from now" was pressed.' });
+
+    // Given up on after 30 days: its ticket closes.
+    bs.state.rows.push(row(80, tollbooth));
+    await pass(bs, new Date('2026-12-01T16:00:00Z'));
+    const t80 = (await ticketOf(80))!;
+    await pass(bs, new Date('2026-12-31T16:05:00Z'));
+    expect(await prisma.ticket.findUniqueOrThrow({ where: { id: t80.id } })).toMatchObject({ open: false, outcome: 'left_out', resolution: expect.stringContaining('Waited 30 days without becoming ready') });
+
+    // Switched off: Cadence reads nothing, so what is open closes and says so.
+    bs.state.rows.push(row(81, tollbooth));
+    await pass(bs, new Date('2027-01-01T16:00:00Z'));
+    const t81 = (await ticketOf(81))!;
+    expect(await saveBaserowConnection({ enabled: false, baseUrl: BASE, tableId: TABLE, token: '' }, bs.impl)).toMatchObject({ ok: true });
+    expect(await pass(bs)).toMatchObject({ ran: false });
+    expect(await prisma.ticket.findUniqueOrThrow({ where: { id: t81.id } })).toMatchObject({ open: false, outcome: 'switched_off' });
+  });
+
+  it('a connection that fails for 30 minutes opens one ticket saying who puts it right; the first read that works closes it', async () => {
+    await switchOn();
+    const t0 = new Date('2026-12-01T16:00:00Z').getTime();
+    const at = (min: number) => new Date(t0 + min * 60_000);
+    const refused = baserow({ status: 401 });
+    await pass(refused, at(0));
+    await pass(refused, at(25));
+    expect(await prisma.ticket.count({ where: { kind: 'BASEROW_CONNECTION' } })).toBe(0);
+    expect(await baserowStatus()).toMatchObject({ error: expect.stringContaining('refused the token'), errorSince: at(0).toISOString() });
+
+    await pass(refused, at(CONNECTION_GRACE_MS / 60_000 + 1));
+    const t = await prisma.ticket.findFirstOrThrow({ where: { kind: 'BASEROW_CONNECTION' } });
+    expect(t).toMatchObject({ open: true, note: expect.stringContaining('refused the token') });
+    expect(t.details).toMatchObject({ scope: 'connection', since: at(0).toISOString(), fix: expect.stringMatching(/^An admin makes a new database token/) });
+    const rung = await prisma.notification.findMany({ where: { kind: 'baserow_connection' } });
+    expect(rung.map((n) => n.userId).sort()).toEqual([b.users.ria.id, bea.id].sort());
+    expect(bellWords(rung[0], names, { role: 'BIZ_OPS' })).toMatchObject({ href: `/tickets/${t.id}`, linkLabel: 'Open the ticket' });
+    expect((await baserowOverview(TABLE)).tickets.connectionId).toBe(t.id);
+    // It cannot be closed by hand: it closes itself.
+    expect(await closeTicket(t.id, { note: 'done', lift: false }, bizOps(), { type: 'USER', id: bea.id, label: bea.name })).toMatchObject({ ok: false });
+
+    // Failing another way: the same ticket says so, nobody rung again.
+    await pass(baserow({ status: 404 }), at(40));
+    expect(await prisma.ticket.count({ where: { kind: 'BASEROW_CONNECTION', open: true } })).toBe(1);
+    expect(await prisma.ticket.findUniqueOrThrow({ where: { id: t.id } })).toMatchObject({ note: expect.stringContaining(`has no table ${TABLE}`) });
+    expect(await prisma.notification.count({ where: { kind: 'baserow_connection' } })).toBe(2);
+
+    // Working again.
+    await pass(baserow(), at(45));
+    expect(await prisma.ticket.findUniqueOrThrow({ where: { id: t.id } })).toMatchObject({ open: false, outcome: 'working', resolvedById: null });
+    expect(await baserowStatus()).toMatchObject({ error: null, errorSince: null });
+  });
+
+  it('says who puts each failure right, and an admin for what only Settings can change', () => {
+    expect(connectionFix('Baserow refused the token: it is wrong, was deleted, or may not read table 2847.')).toMatch(/^An admin/);
+    expect(connectionFix('Baserow has no table 2847 at https://b.test.')).toMatch(/^An admin checks the table id/);
+    expect(connectionFix('The Baserow table has no field named "Product". Nothing is imported until it is there.')).toContain('renamed or removed in Baserow');
+    expect(connectionFix('Baserow did not answer within 10 seconds at https://b.test.')).toContain('Nothing is lost');
+    expect(connectionFix('Baserow could not be reached at https://b.test.')).toContain('Nothing is lost');
+    expect(connectionFix('Row 12 could not be worked through: deadlock')).toContain('a problem of its own');
   });
 
   it('keeps what Baserow does wrong as the last error, and never throws', async () => {
