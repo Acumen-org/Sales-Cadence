@@ -6,11 +6,11 @@ import { requireUser } from '../auth/current-user';
 import { userActor } from '../audit';
 import { afterResponse } from '../engine/sync-out';
 import { COLD_CONTACT_BASE } from '../subject';
-import { applyImport, type ApplyInput } from '../contact-import/apply';
+import { finishApply, startApply, type ApplyInput } from '../contact-import/apply';
 import { cleanRow, judgeRow } from '../contact-import/judge';
 import { importRefusal, ownerChoices } from '../contact-import/owners';
 import { importView, neverStarted, runRead } from '../contact-import/store';
-import type { ImportResult, ImportRow, ImportView, OwnerChoices } from '../contact-import/types';
+import type { ImportRow, ImportView, OwnerChoices } from '../contact-import/types';
 
 /**
  * The import window's server actions (owner, 8 Dec 2026). Only the person who uploaded a file sees its
@@ -46,11 +46,18 @@ export async function checkImportRowAction(id: string, row: Partial<ImportRow> &
   return { ...cleaned, verdict: await judgeRow(cleaned) };
 }
 
-export async function confirmContactImportAction(id: string, input: ApplyInput): Promise<{ ok: true; result: ImportResult } | { ok: false; error: string }> {
+/**
+ * Confirm: checked at once (owners, the 500 cap), then the contacts are added after the answer, so 500 on a
+ * small server never hang the request; the window asks how far it has got, as while reading.
+ */
+export async function confirmContactImportAction(id: string, input: ApplyInput): Promise<{ ok: true } | { ok: false; error: string }> {
   const user = await requireUser();
-  const r = await applyImport(id, user, input, userActor(user));
-  if (r.ok) revalidatePath(COLD_CONTACT_BASE, 'layout');
-  return r;
+  const r = await startApply(id, user, input);
+  if (!r.ok) return r;
+  // The window re-reads the page itself once the contacts are in (router.refresh).
+  await afterResponse(async () => { await finishApply(id, user, userActor(user)); });
+  revalidatePath(COLD_CONTACT_BASE, 'layout');
+  return { ok: true };
 }
 
 /** Discard: nothing was added, and the import goes. */

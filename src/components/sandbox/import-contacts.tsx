@@ -21,12 +21,12 @@ import { COLD_OUTREACH_BASE } from '@/lib/cold-outreach-paths';
  * the only way out before the end is Discard, which adds nothing.
  */
 
-type Stage = 'file' | 'reading' | 'people' | 'owners' | 'confirm' | 'done';
+type Stage = 'file' | 'reading' | 'people' | 'owners' | 'confirm' | 'adding' | 'done';
 const STEPS: { stage: Stage[]; label: string }[] = [
   { stage: ['file', 'reading'], label: 'File' },
   { stage: ['people'], label: 'People' },
   { stage: ['owners'], label: 'Owners' },
-  { stage: ['confirm', 'done'], label: 'Confirm' },
+  { stage: ['confirm', 'adding', 'done'], label: 'Confirm' },
 ];
 const PAGE = 100;
 const ACCEPT = '.csv,.tsv,.txt,.xlsx,.xlsm,.pdf,.docx,.json,.vcf,.html,.htm,.eml,.rtf,.md,.png,.jpg,.jpeg,.webp,.gif,text/csv,text/plain,application/pdf,image/*';
@@ -62,6 +62,9 @@ function ImportWindow({ available, campaign, onClose }: { available: boolean; ca
   const [plan, setPlan] = useState<PlanState>({ mode: 'me', podId: campaign?.podId ?? '', foIds: [], method: 'even', numbers: {}, keepFirms: true });
   const [result, setResult] = useState<ImportResult | null>(null);
   const forCampaign = Boolean(campaign);
+  // The studio hands a new object each render; the latest is used once the contacts are in.
+  const campaignRef = useRef(campaign);
+  campaignRef.current = campaign;
 
   // While the model reads: ask every 1.5 s how it is going.
   useEffect(() => {
@@ -80,6 +83,22 @@ function ImportWindow({ available, campaign, onClose }: { available: boolean; ca
     return () => { live = false; clearTimeout(timer); };
   }, [stage, id]);
 
+  // While the contacts are added after Confirm: the same, until they are in, or it says why not.
+  useEffect(() => {
+    if (stage !== 'adding' || !id) return;
+    let live = true;
+    const tick = async () => {
+      const v = await contactImportAction(id).catch(() => null);
+      if (!live) return;
+      if (v) setView(v);
+      if (v?.status === 'APPLIED' && v.result) { setResult(v.result); setStage('done'); campaignRef.current?.onAdded(v.result); router.refresh(); return; }
+      if (v?.status === 'READY') { setError(v.error ?? 'Cadence could not finish adding these contacts. Check Cold outreach, then confirm again.'); setStage('confirm'); router.refresh(); return; }
+      timer = setTimeout(tick, 1500);
+    };
+    let timer = setTimeout(tick, 600);
+    return () => { live = false; clearTimeout(timer); };
+  }, [stage, id, router]);
+
   const ticked = rows.filter((r) => r.include);
   const newOnes = ticked.filter((r) => makesContact(r.verdict));
   const joining = ticked.filter((r) => r.verdict.kind === 'in_cold');
@@ -97,15 +116,14 @@ function ImportWindow({ available, campaign, onClose }: { available: boolean; ca
   const confirm = () => start(async () => {
     if (!id) return;
     setError(null);
-    const r = await confirmContactImportAction(id, { rows: rows.map((x) => ({ key: x.key, include: x.include, ...Object.fromEntries(EDITABLE.map((f) => [f.key, x[f.key]])) })), plan: planOf(plan) });
+    const r = await confirmContactImportAction(id, { rows: rows.map((x) => ({ key: x.key, include: x.include, ...Object.fromEntries(EDITABLE.map((f) => [f.key, x[f.key]])) })), plan: planOf(plan) }).catch(() => ({ ok: false as const, error: 'The confirm did not reach Cadence. Check your connection and try again.' }));
     if (!r.ok) { setError(r.error); return; }
-    setResult(r.result);
-    setStage('done');
-    campaign?.onAdded(r.result);
-    router.refresh();
+    setView((v) => (v ? { ...v, progress: { step: 'Adding', done: 0, total: ticked.length } } : v));
+    setStage('adding');
   });
 
   const close = () => {
+    if (stage === 'adding') return; // the contacts are going in: the window stays until they are
     if (stage === 'done' || (!id && stage === 'file') || !available) { onClose(); return; }
     setLeaving(true);
   };
@@ -130,13 +148,14 @@ function ImportWindow({ available, campaign, onClose }: { available: boolean; ca
           : stage === 'people' ? <PeopleStep importId={id!} view={view} rows={rows} setRows={setRows} forCampaign={forCampaign} />
           : stage === 'owners' && choices ? <OwnersStep choices={choices} plan={plan} setPlan={setPlan} rows={newOnes} />
           : stage === 'confirm' ? <ConfirmStep rows={rows} newOnes={newOnes} joining={joining} plan={plan} choices={choices} forCampaign={forCampaign} />
+          : stage === 'adding' ? <Adding view={view} />
           : stage === 'done' && result ? <DoneStep result={result} forCampaign={forCampaign} />
           : null}
         {error && stage !== 'file' ? <p role="alert" className="mt-3 text-[13px] text-red-700">{error}</p> : null}
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-5 py-3">
-        <span>{stage !== 'done' && id && available ? <button type="button" className="btn-ghost btn-sm" disabled={pending} onClick={() => setLeaving(true)}>Discard import</button> : null}</span>
+        <span>{stage !== 'done' && stage !== 'adding' && id && available ? <button type="button" className="btn-ghost btn-sm" disabled={pending} onClick={() => setLeaving(true)}>Discard import</button> : null}</span>
         <span className="flex flex-wrap items-center gap-2">
           {!available ? <button type="button" className="btn-secondary" onClick={onClose}>Close</button> : null}
           {available && stage === 'file' && !id ? <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button> : null}
@@ -215,6 +234,15 @@ function Reading({ view }: { view: ImportView | null }) {
   return <div className="space-y-3 py-8 text-center" role="status" aria-live="polite">
     <p className="text-[14px] font-semibold text-ink-900">{p?.step ?? 'Reading the file'}{p && p.total > 1 ? ` (${Math.min(p.done + 1, p.total)} of ${p.total})` : ''}</p>
     <p className="text-[12.5px] text-ink-600">Cadence AI is reading {view?.fileName ?? 'the file'}. A long file can take a few minutes; keep this window open.</p>
+    {p && p.total > 1 ? <div className="mx-auto h-1.5 w-64 overflow-hidden rounded-full bg-line"><div className="h-full bg-ink-900" style={{ width: `${Math.round((p.done / p.total) * 100)}%` }} /></div> : null}
+  </div>;
+}
+
+function Adding({ view }: { view: ImportView | null }) {
+  const p = view?.progress;
+  return <div className="space-y-3 py-8 text-center" role="status" aria-live="polite">
+    <p className="text-[14px] font-semibold text-ink-900">{p?.step === 'Checking each person again' ? 'Checking each person once more' : 'Adding the contacts'}{p && p.total ? ` (${Math.min(p.done, p.total)} of ${p.total})` : ''}</p>
+    <p className="text-[12.5px] text-ink-600">Keep this window open; a few hundred contacts take a minute or two.</p>
     {p && p.total > 1 ? <div className="mx-auto h-1.5 w-64 overflow-hidden rounded-full bg-line"><div className="h-full bg-ink-900" style={{ width: `${Math.round((p.done / p.total) * 100)}%` }} /></div> : null}
   </div>;
 }

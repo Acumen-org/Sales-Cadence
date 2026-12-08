@@ -45,7 +45,7 @@ export async function ownerChoices(u: Importer, fixedPodId: string | null): Prom
 }
 
 /** The owner of each new contact by row key, or why the plan cannot be used. */
-export async function resolveOwners(u: Importer, plan: OwnerPlan, rows: ImportRow[], fixedPodId: string | null): Promise<{ ok: true; podId: string; owners: Map<string, string>; fos: OwnerChoice[] } | { ok: false; error: string }> {
+export async function resolveOwners(u: Importer, plan: OwnerPlan, rows: ImportRow[], fixedPodId: string | null, opts: { /** Adding: fewer may be new than when the numbers were typed. */ fewerOk?: boolean } = {}): Promise<{ ok: true; podId: string; owners: Map<string, string>; fos: OwnerChoice[] } | { ok: false; error: string }> {
   if (!plan?.podId) return { ok: false, error: 'Choose the pod the contacts go to.' };
   if (fixedPodId && plan.podId !== fixedPodId) return { ok: false, error: 'A campaign\'s contacts go to the campaign\'s pod.' };
   const choices = await ownerChoices(u, fixedPodId);
@@ -64,7 +64,7 @@ export async function resolveOwners(u: Importer, plan: OwnerPlan, rows: ImportRo
   const chosen = fos as OwnerChoice[];
   if (plan.method === 'numbers') {
     const total = chosen.reduce((n, f) => n + Math.max(0, Math.floor(plan.numbers?.[f.id] ?? 0)), 0);
-    if (total !== rows.length) return { ok: false, error: `The numbers add up to ${total}, but ${rows.length} contact${rows.length === 1 ? ' is' : 's are'} being added. Make them add up.` };
+    if (opts.fewerOk ? total < rows.length : total !== rows.length) return { ok: false, error: `The numbers add up to ${total}, but ${rows.length} contact${rows.length === 1 ? ' is' : 's are'} being added. Make them add up.` };
   }
   const owners = splitOwners(rows.map((r) => ({ key: r.key, firm: firmKey(r) })), chosen, plan.method, { numbers: plan.numbers, keepFirms: plan.keepFirms });
   return { ok: true, podId: pod.id, owners, fos: chosen };
