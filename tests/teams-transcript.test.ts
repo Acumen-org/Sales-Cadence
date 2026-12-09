@@ -46,25 +46,37 @@ describe('finding the transcript that goes with a recording', () => {
     expect(closestTranscript([list[0]], FILE)).toBeNull();
   });
 
-  it('S05: without the video length, a short call straight after the recording is not taken for it', () => {
-    const list = [
-      listed('2026-08-11T14:31:00Z', '2026-08-11T15:30:40Z', 'this-call'),
-      listed('2026-08-11T15:37:00Z', '2026-08-11T15:41:00Z', 'next-call'),
-    ];
-    expect(closestTranscript(list, { ...FILE, durationMs: null })).toContain('/this-call/');
-    expect(closestTranscript([list[1]], { ...FILE, durationMs: null })).toBeNull();
+  it('S05: without the video length nothing tells the call from a neighbouring one, so none is taken', () => {
+    const list = [listed('2026-08-11T15:01:30Z', '2026-08-11T15:30:40Z', 'this-call')];
+    expect(closestTranscript(list, { ...FILE, durationMs: null })).toBeNull();
   });
 
-  it('S05: a recording with no transcript of its own never takes a neighbouring call\'s (9 Dec 2026)', () => {
-    // A production meeting: a 30:28 video, no Teams transcript; the same organizer's other call
-    // (32:25) sat within the old 90-minute sum and was taken for it.
-    const recording = {driveId: 'b!drive', createdAt: '2026-11-09T16:31:00Z', durationMs: (30 * 60 + 28) * 1000 };
-    const before = listed('2026-11-09T15:25:00Z', '2026-11-09T15:57:25Z', 'call-before');
-    const after = listed('2026-11-09T16:33:00Z', '2026-11-09T17:05:25Z', 'call-after');
+  it('S05: the file is dated well after the call ends, and its own transcript is still found (9 Dec 2026)', () => {
+    // Production: a right transcript (23:41 video) was refused when its end had to sit within 10
+    // minutes of the file's date; Microsoft dates the file 10 to 45 minutes after the call.
+    const recording = { driveId: 'b!drive', createdAt: '2026-12-01T16:58:00Z', durationMs: (23 * 60 + 41) * 1000 };
+    const own = listed('2026-12-01T16:05:10Z', '2026-12-01T16:28:48Z', 'own-call');
+    expect(closestTranscript([own], recording)).toContain('/own-call/');
+  });
+
+  it("S05: a recording with no transcript of its own never takes a neighbouring call's (9 Dec 2026)", () => {
+    // Production: a 30:28 video with no Teams transcript was given the same organizer's call of
+    // 32:23 held next to it. The file dated 25 minutes after the call, as Microsoft does.
+    const recording = { driveId: 'b!drive', createdAt: '2026-11-09T16:56:00Z', durationMs: (30 * 60 + 28) * 1000 };
+    const before = listed('2026-11-09T15:28:00Z', '2026-11-09T16:00:23Z', 'call-before');
+    const after = listed('2026-11-09T16:31:00Z', '2026-11-09T17:03:23Z', 'call-after');
     expect(closestTranscript([before, after], recording)).toBeNull();
-    // Its own, saved a minute or two after the recording stopped, is still found among them.
-    const own = listed('2026-11-09T16:00:40Z', '2026-11-09T16:30:05Z', 'own-call');
+    // Its own, among them, is found.
+    const own = listed('2026-11-09T16:00:40Z', '2026-11-09T16:31:03Z', 'own-call');
     expect(closestTranscript([before, own, after], recording)).toContain('/own-call/');
+  });
+
+  it("S05: two calls of the video's length around the recording: neither is taken, as it cannot be told which", () => {
+    const recording = { driveId: 'b!drive', createdAt: '2026-11-09T17:30:00Z', durationMs: 30 * 60_000 };
+    const one = listed('2026-11-09T16:00:00Z', '2026-11-09T16:30:10Z', 'one');
+    const two = listed('2026-11-09T16:31:00Z', '2026-11-09T17:01:05Z', 'two');
+    expect(closestTranscript([one, two], recording)).toBeNull();
+    expect(closestTranscript([two], recording)).toContain('/two/');
   });
 
   it('S05: a transcript much longer or shorter than the video is not taken, since it cannot follow it', () => {
@@ -291,5 +303,18 @@ describe('a saved meeting gets its Teams transcript once Microsoft allows it', (
     await prisma.meeting.update({ where: { id: m.id }, data: { transcript: 'Pasted by hand' } });
     expect(await fetchMeetingTranscript(m.id)).toBe(false);
     expect((await prisma.meeting.findUniqueOrThrow({ where: { id: m.id } })).transcript).toBe('Pasted by hand');
+  });
+});
+
+describe('Activity says what the transcript match saw', () => {
+  it('S05: the result, the video length and the nearest transcript', async () => {
+    const { describeAudit } = await import('@/lib/audit-format');
+    const words = describeAudit('teams_transcript_fetch', { outcome: 'none', videoS: 1828, match: [{ listed: 3, fitted: 0, nearestEndedBeforeSavedS: 1500, nearestLengthOffS: 115 }] }, 'Cadence', 'meeting');
+    expect(words.title).toBe('Teams transcript asked of Microsoft by Cadence');
+    expect(words.fields).toEqual([
+      { label: 'Result', value: 'No matching transcript' },
+      { label: 'Video', value: '30:28' },
+      { label: 'Teams listed', value: '3 transcripts, 0 fitted; nearest 1:55 longer, ended 25:00 before the file was saved' },
+    ]);
   });
 });
