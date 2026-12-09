@@ -1821,6 +1821,10 @@ enum TicketKind {
   /// or answered with something unusable (owner, 8 Dec 2026). One open at a time; it closes itself
   /// once a file is read again.
   AI_IMPORT
+  /// A problem Bellwether's background jobs cannot clear by themselves, sent by Bellwether through
+  /// POST /api/integrations/bellwether/v1/tickets (9 Dec 2026). One open per Bellwether key; Bellwether
+  /// closes it when the problem clears.
+  BELLWETHER
 }
 
 /// A question someone raises for Biz Ops, who look into it and close it with a note (D4, owner, 5

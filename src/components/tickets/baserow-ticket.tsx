@@ -9,6 +9,7 @@ import { PageFrame } from '@/components/page-frame';
 import { Badge, Card, Empty, KeyValue, PersonName, RecordHeader } from '@/components/ui';
 import { LeaveRowOutForm } from '@/components/tickets/leave-row-out-form';
 import type { AiTicketDetails } from '@/lib/ai/tickets';
+import type { BellwetherTicketDetails } from '@/lib/sandbox/bellwether-tickets';
 import { ASSISTANT_SETTINGS_TAB } from '@/lib/workspace';
 
 /**
@@ -24,9 +25,11 @@ const isLink = (v: string) => /^https?:\/\/\S+$/i.test(v);
 export async function BaserowTicketView({ ticket, worker, admin, timezone }: { ticket: Ticket & { resolvedBy: { name: string } | null }; worker: boolean; admin: boolean; timezone: string }) {
   const d = (ticket.details ?? {}) as Partial<BaserowTicketDetails>;
   const ai = (ticket.details ?? {}) as Partial<AiTicketDetails>;
+  const bw = (ticket.details ?? {}) as Partial<BellwetherTicketDetails>;
+  const raiser = ticket.kind === 'BELLWETHER' ? 'Bellwether' : 'Cadence';
   const { name, firm } = baserowTicketSubject(ticket.kind, ticket.details);
   const row = ticket.kind === 'BASEROW_ROW' ? await prisma.baserowMeetingRow.findUnique({ where: { ticketId: ticket.id }, select: { lastCheckedAt: true, status: true } }) : null;
-  const closedBy = ticket.resolvedBy?.name ?? 'Cadence';
+  const closedBy = ticket.resolvedBy?.name ?? raiser;
   const when = (iso: string | null | undefined) => (iso ? formatInstant(new Date(iso), timezone) : null);
 
   const facts = d.scope === 'row' ? (
@@ -56,18 +59,27 @@ export async function BaserowTicketView({ ticket, worker, admin, timezone }: { t
       </div>
       {ticket.open ? <p className="border-t border-line p-4 text-[12.5px] text-ink-600">People importing contacts are told Cadence AI could not read their file. This ticket closes itself the next time a file is read, or when an admin changes Cadence AI in Settings.</p> : null}
     </Card>
+  ) : bw.scope === 'bellwether' ? (
+    <Card title={ticket.open ? 'What is wrong' : 'What was wrong'}>
+      <div className="space-y-1 p-4 text-[13px]">
+        <p className="font-semibold text-ink-900">{bw.what}</p>
+        <p className="text-ink-700"><span className="text-ink-500">Who puts it right: </span>{bw.who === 'nobody' ? 'Bellwether, by itself' : bw.who}</p>
+        {bw.where?.startsWith('https://') ? <p className="text-ink-700"><span className="text-ink-500">Where: </span><a href={bw.where} target="_blank" rel="noreferrer" className="break-all text-brand-700 hover:underline">{bw.where}</a></p> : bw.where ? <p className="text-ink-700"><span className="text-ink-500">Where in Bellwether: </span>{bw.where}</p> : null}
+      </div>
+      {ticket.open ? <p className="border-t border-line p-4 text-[12.5px] text-ink-600">Bellwether keeps trying by itself and closes this ticket once the problem clears.</p> : null}
+    </Card>
   ) : <Card title="What it is about"><p className="p-4 text-[13px] text-ink-700">{ticket.note ?? <Empty />}</p></Card>;
 
   return (
     <PageFrame className="space-y-3 px-6 pb-8 pt-2">
       <RecordHeader
         name={name}
-        sub={`${ticket.kind === 'BASEROW_ROW' ? 'Meeting from Baserow' : ticket.kind === 'AI_IMPORT' ? 'Importing contacts' : 'Baserow connection'} · ${firm}`}
+        sub={`${ticket.kind === 'BASEROW_ROW' ? 'Meeting from Baserow' : ticket.kind === 'AI_IMPORT' ? 'Importing contacts' : ticket.kind === 'BELLWETHER' ? 'Bellwether' : 'Baserow connection'} · ${firm}`}
         shape="circle"
         badges={<Badge tone={ticket.open ? 'amber' : 'green'}>{ticket.open ? 'Open' : 'Closed'}</Badge>}
         actions={<>
           {ticket.meetingId ? <Link href={`/meetings/${ticket.meetingId}`} className="btn-secondary btn-sm">Open the meeting</Link> : null}
-          {admin ? ticket.kind === 'AI_IMPORT' ? <Link href={`/settings?tab=${ASSISTANT_SETTINGS_TAB}`} className="btn-ghost btn-sm">Cadence AI settings</Link> : <Link href="/settings?tab=meetings#baserow" className="btn-ghost btn-sm">Baserow settings</Link> : null}
+          {ticket.kind === 'BELLWETHER' ? (bw.where?.startsWith('https://') ? <a href={bw.where} target="_blank" rel="noreferrer" className="btn-secondary btn-sm">Open in Bellwether</a> : null) : admin ? ticket.kind === 'AI_IMPORT' ? <Link href={`/settings?tab=${ASSISTANT_SETTINGS_TAB}`} className="btn-ghost btn-sm">Cadence AI settings</Link> : <Link href="/settings?tab=meetings#baserow" className="btn-ghost btn-sm">Baserow settings</Link> : null}
           {worker ? <Link href="/tickets" className="btn-ghost btn-sm">All tickets</Link> : null}
         </>}
       />
@@ -89,7 +101,8 @@ export async function BaserowTicketView({ ticket, worker, admin, timezone }: { t
         <aside className="space-y-3">
           <Card title="Raised">
             <div className="p-4"><KeyValue items={[
-              { k: 'By', v: `Cadence, ${formatInstant(ticket.createdAt, timezone)}` },
+              { k: 'By', v: `${raiser}, ${formatInstant(ticket.createdAt, timezone)}` },
+              ...(bw.scope === 'bellwether' ? [{ k: 'Problem since', v: when(bw.since) ?? <Empty /> }, { k: 'Reported', v: bw.raises && bw.raises > 1 ? `${bw.raises} times` : 'Once' }] : []),
               ...(d.scope === 'row' ? [{ k: 'Held since', v: when(d.heldSince) ?? <Empty /> }, { k: 'Last read', v: row ? formatInstant(row.lastCheckedAt, timezone) : <Empty /> }] : []),
               ...(d.scope === 'connection' ? [{ k: 'Not working since', v: when(d.since) ?? <Empty /> }, { k: 'Raised after', v: `${CONNECTION_GRACE_MS / 60_000} minutes of failed reads` }] : []),
             ]} /></div>
@@ -98,12 +111,12 @@ export async function BaserowTicketView({ ticket, worker, admin, timezone }: { t
             ticket.kind === 'BASEROW_ROW' && worker ? (
               <Card title="Close the ticket"><LeaveRowOutForm ticketId={ticket.id} rowId={d.scope === 'row' ? d.rowId ?? null : null} /></Card>
             ) : (
-              <Card title="Open"><p className="p-4 text-[13px] text-ink-600">{ticket.kind === 'BASEROW_CONNECTION' ? 'This ticket closes itself once Cadence reads the Baserow table again.' : ticket.kind === 'AI_IMPORT' ? 'This ticket closes itself once Cadence AI reads a file again, or when an admin changes Cadence AI in Settings.' : 'Biz Ops put it right; the ticket closes itself once the meeting is added.'}</p></Card>
+              <Card title="Open"><p className="p-4 text-[13px] text-ink-600">{ticket.kind === 'BELLWETHER' ? 'This ticket closes itself once Bellwether reports the problem has cleared.' : ticket.kind === 'BASEROW_CONNECTION' ? 'This ticket closes itself once Cadence reads the Baserow table again.' : ticket.kind === 'AI_IMPORT' ? 'This ticket closes itself once Cadence AI reads a file again, or when an admin changes Cadence AI in Settings.' : 'Biz Ops put it right; the ticket closes itself once the meeting is added.'}</p></Card>
             )
           ) : (
             <Card title="Closed">
               <div className="p-4"><KeyValue items={[
-                { k: 'By', v: ticket.resolvedBy?.name ? <PersonName name={closedBy}>{`${closedBy}${ticket.resolvedAt ? `, ${formatInstant(ticket.resolvedAt, timezone)}` : ''}`}</PersonName> : `Cadence${ticket.resolvedAt ? `, ${formatInstant(ticket.resolvedAt, timezone)}` : ''}` },
+                { k: 'By', v: ticket.resolvedBy?.name ? <PersonName name={closedBy}>{`${closedBy}${ticket.resolvedAt ? `, ${formatInstant(ticket.resolvedAt, timezone)}` : ''}`}</PersonName> : `${raiser}${ticket.resolvedAt ? `, ${formatInstant(ticket.resolvedAt, timezone)}` : ''}` },
                 { k: 'Result', v: ticketOutcomeWords(ticket.outcome) ?? <Empty /> },
                 { k: ticket.resolvedBy ? 'What they found' : 'What happened', v: ticket.resolution ?? <Empty /> },
               ]} /></div>
