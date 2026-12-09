@@ -14,7 +14,7 @@ const SHARING = 'https://glynac-my.sharepoint.com/:v:/g/personal/alisa_acumen-st
 const SITE = 'https://glynac-my.sharepoint.com/personal/alisa_acumen-strategy_com';
 const UNIQUE = '88a4d11b-3f06-4bff-a726-8576be121d20';
 const VTT = 'WEBVTT\n\n00:00:01.000 --> 00:00:04.000\n<v Alisa Senior>Thanks for joining.\n';
-const FILE = { driveId: 'b!drive', createdAt: '2026-08-11T15:31:00Z', durationMs: 30 * 60_000 };
+const FILE = { driveId: 'b!drive', createdAt: '2026-08-11T15:01:00Z', durationMs: 30 * 60_000 };
 const item = { name: 'Alisa and Lloyd-20260811_150100-Meeting Recording.mp4', file: { mimeType: 'video/mp4' }, sharepointIds: { siteUrl: SITE, listItemUniqueId: UNIQUE }, createdDateTime: FILE.createdAt, video: { duration: FILE.durationMs }, parentReference: { driveId: FILE.driveId } };
 const listed = (from: string, to: string, id: string) => ({ createdDateTime: from, endDateTime: to, transcriptContentUrl: `https://graph.example/v1.0/users/owner-1/onlineMeetings/m/transcripts/${id}/content` });
 const accessToken = (roles: string[]) => `h.${Buffer.from(JSON.stringify({ roles })).toString('base64url')}.s`;
@@ -51,30 +51,35 @@ describe('finding the transcript that goes with a recording', () => {
     expect(closestTranscript(list, { ...FILE, durationMs: null })).toBeNull();
   });
 
-  it('S05: the file is dated well after the call ends, and its own transcript is still found (9 Dec 2026)', () => {
-    // Production: a right transcript (23:41 video) was refused when its end had to sit within 10
-    // minutes of the file's date; Microsoft dates the file 10 to 45 minutes after the call.
-    const recording = { driveId: 'b!drive', createdAt: '2026-12-01T16:58:00Z', durationMs: (23 * 60 + 41) * 1000 };
-    const own = listed('2026-12-01T16:05:10Z', '2026-12-01T16:28:48Z', 'own-call');
+  it('S05: Microsoft dates the file when the recording starts, and the transcript runs its length (9 Dec 2026)', () => {
+    // Production, 1 Dec meeting: one transcript listed, exactly the 23:41 video, ending 23:41 after
+    // the file's date. Refused while the file's date was taken for the recording's end.
+    const recording = { driveId: 'b!drive', createdAt: '2026-12-01T16:05:00Z', durationMs: (23 * 60 + 41) * 1000 };
+    const own = listed('2026-12-01T16:05:04Z', '2026-12-01T16:28:45Z', 'own-call');
     expect(closestTranscript([own], recording)).toContain('/own-call/');
   });
 
-  it("S05: a recording with no transcript of its own never takes a neighbouring call's (9 Dec 2026)", () => {
-    // Production: a 30:28 video with no Teams transcript was given the same organizer's call of
-    // 32:23 held next to it. The file dated 25 minutes after the call, as Microsoft does.
-    const recording = { driveId: 'b!drive', createdAt: '2026-11-09T16:56:00Z', durationMs: (30 * 60 + 28) * 1000 };
-    const before = listed('2026-11-09T15:28:00Z', '2026-11-09T16:00:23Z', 'call-before');
+  it("S05: a recording never takes a neighbouring call's transcript, and finds its own among them (9 Dec 2026)", () => {
+    // Production: a 30:28 video was given the same organizer's 32:23 call held next to it; Microsoft
+    // in fact listed its own as well (ending 30:35 after the file's date).
+    const recording = { driveId: 'b!drive', createdAt: '2026-11-09T16:00:00Z', durationMs: (30 * 60 + 28) * 1000 };
+    const before = listed('2026-11-09T15:27:30Z', '2026-11-09T15:59:53Z', 'call-before');
     const after = listed('2026-11-09T16:31:00Z', '2026-11-09T17:03:23Z', 'call-after');
     expect(closestTranscript([before, after], recording)).toBeNull();
-    // Its own, among them, is found.
-    const own = listed('2026-11-09T16:00:40Z', '2026-11-09T16:31:03Z', 'own-call');
+    const own = listed('2026-11-09T16:00:07Z', '2026-11-09T16:30:35Z', 'own-call');
     expect(closestTranscript([before, own, after], recording)).toContain('/own-call/');
   });
 
-  it("S05: two calls of the video's length around the recording: neither is taken, as it cannot be told which", () => {
-    const recording = { driveId: 'b!drive', createdAt: '2026-11-09T17:30:00Z', durationMs: 30 * 60_000 };
-    const one = listed('2026-11-09T16:00:00Z', '2026-11-09T16:30:10Z', 'one');
-    const two = listed('2026-11-09T16:31:00Z', '2026-11-09T17:01:05Z', 'two');
+  it("S05: a call of the video's length that started well before or after the recording is not taken", () => {
+    const recording = { driveId: 'b!drive', createdAt: '2026-11-09T16:00:00Z', durationMs: 30 * 60_000 };
+    expect(closestTranscript([listed('2026-11-09T15:30:00Z', '2026-11-09T16:00:05Z', 'before')], recording)).toBeNull();
+    expect(closestTranscript([listed('2026-11-09T16:30:30Z', '2026-11-09T17:00:30Z', 'after')], recording)).toBeNull();
+  });
+
+  it("S05: two transcripts that both fit: neither is taken, as it cannot be told which", () => {
+    const recording = { driveId: 'b!drive', createdAt: '2026-11-09T16:00:00Z', durationMs: 30 * 60_000 };
+    const one = listed('2026-11-09T16:00:05Z', '2026-11-09T16:30:10Z', 'one');
+    const two = listed('2026-11-09T16:02:00Z', '2026-11-09T16:32:05Z', 'two');
     expect(closestTranscript([one, two], recording)).toBeNull();
     expect(closestTranscript([two], recording)).toContain('/two/');
   });
@@ -309,12 +314,12 @@ describe('a saved meeting gets its Teams transcript once Microsoft allows it', (
 describe('Activity says what the transcript match saw', () => {
   it('S05: the result, the video length and the nearest transcript', async () => {
     const { describeAudit } = await import('@/lib/audit-format');
-    const words = describeAudit('teams_transcript_fetch', { outcome: 'none', videoS: 1828, match: [{ listed: 3, fitted: 0, nearestEndedBeforeSavedS: 1500, nearestLengthOffS: 115 }] }, 'Cadence', 'meeting');
+    const words = describeAudit('teams_transcript_fetch', { outcome: 'none', videoS: 1828, match: [{ listed: 3, fitted: 0, nearestStartedAfterSavedS: -1950, nearestLengthOffS: 115 }] }, 'Cadence', 'meeting');
     expect(words.title).toBe('Teams transcript asked of Microsoft by Cadence');
     expect(words.fields).toEqual([
       { label: 'Result', value: 'No matching transcript' },
       { label: 'Video', value: '30:28' },
-      { label: 'Teams listed', value: '3 transcripts, 0 fitted; nearest 1:55 longer, ended 25:00 before the file was saved' },
+      { label: 'Teams listed', value: '3 transcripts, 0 fitted; nearest 1:55 longer, started 32:30 before the recording' },
     ]);
   });
 });

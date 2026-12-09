@@ -37,10 +37,11 @@ const TIMEOUT_MS = 10_000;
  */
 const LENGTH_WINDOW_MS = 60_000;
 /**
- * S05: how long before the file's date the transcript may have ended. Microsoft dates the file when it
- * has finished saving it, which on production was more than 10 minutes after the call (9 Dec 2026).
+ * S05: how far the transcript's start may sit from the recording file's date. Microsoft dates a Teams
+ * recording's file when the recording starts: on production (9 Dec 2026) each right transcript began
+ * within seconds of it and ran exactly the video's length.
  */
-const SAVED_WITHIN_MS = 60 * 60_000;
+const START_WINDOW_MS = 5 * 60_000;
 const HOUR = 3_600_000;
 
 const graphUrl = () => env().MICROSOFT_GRAPH_URL.replace(/\/+$/, '');
@@ -102,35 +103,31 @@ export function closestTranscript(list: Listed[], file: RecordingFile): string |
 /** The online meeting a transcript belongs to: Graph says so, or its content address does. */
 const meetingIdOf = (t: { url: string; meetingId: unknown }) => (typeof t.meetingId === 'string' && t.meetingId ? t.meetingId : /\/onlineMeetings\/([^/]+)\/transcripts\//.exec(t.url)?.[1] ?? null);
 
-/** S05: a transcript that began this long after the recording was saved belongs to a later meeting. */
-const STARTED_AFTER_MS = 5 * 60_000;
-
 /**
  * What the match saw, for the audit (and so Activity): how many transcripts Microsoft listed, how many
- * fitted, and for the nearest in length how long before the file's date it ended and how far its
+ * fitted, and for the nearest in length how long after the file's date it started and how far its
  * length was from the video's.
  */
-export type MatchNote = { listed: number; fitted: number; nearestEndedBeforeSavedS?: number; nearestLengthOffS?: number };
+export type MatchNote = { listed: number; fitted: number; nearestStartedAfterSavedS?: number; nearestLengthOffS?: number };
 
 function closestEntry(list: Listed[], file: RecordingFile, notes: MatchNote[] = []): { url: string; meetingId: unknown } | null {
   const saved = new Date(file.createdAt).getTime();
   const fits: { url: string; meetingId: unknown }[] = [];
-  let nearest: { endedBefore: number; lengthOff: number } | null = null;
+  let nearest: { startedAfter: number; lengthOff: number } | null = null;
   for (const t of list) {
     const from = new Date(String(t.createdDateTime ?? '')).getTime();
     const to = new Date(String(t.endDateTime ?? t.createdDateTime ?? '')).getTime();
     if (typeof t.transcriptContentUrl !== 'string' || !Number.isFinite(from) || !Number.isFinite(to)) continue;
-    if (from > saved + STARTED_AFTER_MS) continue;
-    const endedBefore = saved - to;
+    const startedAfter = from - saved;
     const lengthOff = file.durationMs ? (to - from) - file.durationMs : Number.NaN;
-    if (!nearest || (Number.isFinite(lengthOff) && Math.abs(lengthOff) < Math.abs(nearest.lengthOff))) nearest = { endedBefore, lengthOff };
+    if (!nearest || (Number.isFinite(lengthOff) && Math.abs(lengthOff) < Math.abs(nearest.lengthOff))) nearest = { startedAfter, lengthOff };
     // S05: without the video's length nothing tells this call from a neighbouring one.
     if (!file.durationMs || Math.abs(lengthOff) > LENGTH_WINDOW_MS) continue;
-    if (endedBefore < -STARTED_AFTER_MS || endedBefore > SAVED_WITHIN_MS) continue;
+    if (Math.abs(startedAfter) > START_WINDOW_MS) continue;
     fits.push({ url: t.transcriptContentUrl, meetingId: t.meetingId });
   }
   const sec = (ms: number) => (Number.isFinite(ms) ? Math.round(ms / 1000) : undefined);
-  notes.push({ listed: list.length, fitted: fits.length, ...(nearest ? { nearestEndedBeforeSavedS: sec(nearest.endedBefore), nearestLengthOffS: sec(nearest.lengthOff) } : {}) });
+  notes.push({ listed: list.length, fitted: fits.length, ...(nearest ? { nearestStartedAfterSavedS: sec(nearest.startedAfter), nearestLengthOffS: sec(nearest.lengthOff) } : {}) });
   // S05: two calls of the same length around the recording: which one is it cannot be told, so neither.
   return fits.length === 1 ? fits[0] : null;
 }
@@ -173,10 +170,11 @@ async function transcriptContent(url: string, token: string, fetchImpl: typeof f
 export async function transcriptForFile(file: RecordingFile, organizers: string[], token: string, viewers: TranscriptViewer[], fetchImpl: typeof fetch = fetch, base = graphUrl(), notes: MatchNote[] = []): Promise<Answer> {
   const owner = await driveOwner(file.driveId, token, fetchImpl, base);
   const ids = [...new Set([owner, ...organizers].filter((id): id is string => Boolean(id)))];
-  const end = new Date(file.createdAt).getTime();
-  if (!Number.isFinite(end)) return null;
-  const from = iso(end - (file.durationMs ?? 0) - 2 * HOUR);
-  const to = iso(end + 2 * HOUR);
+  // The file is dated when the recording starts (S05): look two hours either side of the call.
+  const begun = new Date(file.createdAt).getTime();
+  if (!Number.isFinite(begun)) return null;
+  const from = iso(begun - 2 * HOUR);
+  const to = iso(begun + (file.durationMs ?? 0) + 2 * HOUR);
   let lastRefusal: Answer = null;
   for (const id of ids) {
     const user = encodeURIComponent(id);
