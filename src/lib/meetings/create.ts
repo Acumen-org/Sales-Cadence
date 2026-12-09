@@ -11,11 +11,11 @@ import { resolveAttendees, type AttendeeSelection } from './attendees';
 import { renumberProspects } from './numbering';
 import { meetingCompany } from './account';
 import { fetchMeetingTranscript } from './teams-transcript';
-import { pushMeetingToCrm } from './crm';
+import { pushMeetingToCrm, removeMeetingFromCrm } from './crm';
 import { extractRecordingUrl, parseMeetingLink } from './providers';
 import { sharePointPlayer, needsPlayer } from './sharepoint-player';
 import { libraryFieldsFor } from './library';
-import { approvalForSave, askForApproval, declinedTwin } from './approval';
+import { approvalForSave, askForApproval, declinedTwin, settleApprovalAsks } from './approval';
 import { detectTranscriptFormat } from './transcript';
 import { meetingDayInstant, parseMeetingDay } from './day';
 
@@ -180,4 +180,114 @@ export async function createMeeting(
   await afterMeetingChange(meeting.id, prospectIds, !transcript && needsPlayer(meeting.sourceUrl), user);
   const asked = approval.ask ? await askForApproval(meeting.id, 'user' in by ? by.user : { label: by.system.label ?? 'Cadence' }) : '';
   return { ok: true, meeting, asked };
+}
+
+// ---------------------------------------------------------------------------
+// The Baserow import's changes to a meeting it has already (owner, 9 Dec 2026)
+// ---------------------------------------------------------------------------
+
+/** What a later Baserow row brings to a meeting Cadence has: only what the meeting lacks is taken. */
+export type MeetingAdditions = { sourceUrl: string; teamIds: string[]; prospectIds: string[]; products: string[] };
+type SystemAuthor = { system: AuditActor; details?: Record<string, unknown> };
+
+/** A product as people write it: PHH, Acubooth, Glynac. */
+const productWord = (code: string) => (code.length <= 3 ? code : code[0] + code.slice(1).toLowerCase());
+
+/** What of `add` the meeting does not have yet, in words for Settings and the ticket; [] for nothing. */
+export function additionWords(add: MeetingAdditions, names: { team: Map<string, string> }): string[] {
+  return [
+    ...(add.sourceUrl ? ['the recording'] : []),
+    ...(add.teamIds.length ? [`${add.teamIds.map((id) => names.team.get(id) ?? 'a colleague').join(', ')} to our team`] : []),
+    ...(add.prospectIds.length ? [`${add.prospectIds.length} ${add.prospectIds.length === 1 ? 'prospect' : 'prospects'}`] : []),
+    ...(add.products.length ? [`${add.products.length === 1 ? 'product' : 'products'} ${add.products.map(productWord).join(', ')}`] : []),
+  ];
+}
+
+/**
+ * Owner, 9 Dec 2026: "If there is extra info, then merge." A meeting gets what a second row for it
+ * brings and it lacks: its recording (only when it has none), people on our team, prospects and
+ * products. Nothing on it is replaced or taken off. Saved as the edit forms save, then numbered and
+ * written to the CRM; a recording added to a meeting waiting for approval takes it out of approval,
+ * as the booker's own "Add recording link" does.
+ */
+export async function addToMeeting(meetingId: string, wanted: MeetingAdditions, by: SystemAuthor): Promise<{ ok: true; added: MeetingAdditions } | { ok: false; error: string }> {
+  const existing = await prisma.meeting.findUnique({ where: { id: meetingId }, include: { attendees: true } });
+  if (!existing || existing.review === 'DISMISSED' || existing.approval === 'DECLINED') return { ok: false, error: 'The meeting it belongs to was deleted or declined in Cadence.' };
+  const team = new Set(existing.attendees.flatMap((a) => (a.userId && !a.prospect ? [a.userId] : [])));
+  const prospects = new Set(existing.attendees.flatMap((a) => (a.prospect && a.personId ? [a.personId] : [])));
+  const added: MeetingAdditions = {
+    sourceUrl: !existing.sourceUrl.trim() ? wanted.sourceUrl.trim() : '',
+    teamIds: [...new Set(wanted.teamIds)].filter((id) => !team.has(id)),
+    prospectIds: [...new Set(wanted.prospectIds)].filter((id) => !prospects.has(id)),
+    products: [...new Set(wanted.products)].filter((p) => !existing.products.includes(p)),
+  };
+  const peopleChange = added.teamIds.length > 0 || added.prospectIds.length > 0;
+  if (!added.sourceUrl && !peopleChange && !added.products.length) return { ok: true, added };
+
+  const allProspects = [...prospects, ...added.prospectIds];
+  let people: { attendees: MeetingAttendeeInput[]; prospectIds: string[] } | null = null;
+  if (peopleChange) {
+    const guests = existing.attendees.filter((a) => !a.userId && !a.prospect).map((a) => ({ name: a.name, email: a.email }));
+    const found = await meetingPeople({ teamIds: [...team, ...added.teamIds], prospectIds: allProspects }, existing.createdById, guests);
+    if ('error' in found) return { ok: false, error: found.error };
+    people = found;
+    const declined = added.prospectIds.length ? await declinedTwin(found.prospectIds, existing.occurredAt, meetingId) : null;
+    if (declined) return { ok: false, error: declined };
+  }
+  const company = people ? await meetingCompany(people.prospectIds) : null;
+  const url = added.sourceUrl;
+  const link = url ? parseMeetingLink(url) : null;
+  const [resolved, player] = await Promise.all([
+    link && !link.mediaUrl && !link.isJoinLink ? inspectLink(url) : null,
+    link && !link.embedUrl ? sharePointPlayer(url) : null,
+  ]);
+  const transcript = existing.transcript || resolved?.transcript || null;
+  const leavesApproval = Boolean(url) && existing.approval === 'WAITING';
+  const now = new Date();
+  const saved = await prisma.$transaction(async (tx) => {
+    // Only as it was read: a decision or an edit made a moment ago stands, and the next pass tries again.
+    const held = await tx.meeting.updateMany({ where: { id: meetingId, approval: existing.approval, review: existing.review, sourceUrl: existing.sourceUrl }, data: { editedAt: now } });
+    if (!held.count) return false;
+    if (people) await tx.meetingAttendee.deleteMany({ where: { meetingId } });
+    await tx.meeting.update({
+      where: { id: meetingId },
+      data: {
+        ...(link ? {
+          provider: link.provider, sourceUrl: url, embedUrl: link.embedUrl ?? player?.embedUrl ?? null, mediaUrl: link.mediaUrl ?? resolved?.mediaUrl ?? null, notRecorded: false,
+          ...libraryFieldsFor(url, existing),
+          ...(transcript !== existing.transcript ? { transcript, transcriptFormat: transcript ? detectTranscriptFormat(transcript) : null } : {}),
+        } : {}),
+        ...(leavesApproval ? { approval: null, approvalById: null, approvalAt: null } : {}),
+        ...(added.products.length ? { products: [...existing.products, ...added.products] } : {}),
+        ...(people && company ? { companyId: company.id, companyName: company.name, attendees: { create: people.attendees } } : {}),
+      },
+    });
+    const changes: Record<string, { from: string; to: string }> = {};
+    if (url) changes.sourceUrl = { from: existing.sourceUrl, to: url };
+    if (added.products.length) changes.products = { from: existing.products.join(','), to: [...existing.products, ...added.products].join(',') };
+    if (added.prospectIds.length) changes.prospects = { from: [...prospects].sort().join(','), to: [...allProspects].sort().join(',') };
+    await logAudit({ entityType: 'meeting', entityId: meetingId, action: 'updated', actor: by.system, details: { changes, teamAdded: added.teamIds.length, transcriptChanged: transcript !== existing.transcript, ...(by.details ?? {}) } }, tx);
+    return true;
+  });
+  if (!saved) return { ok: false, error: 'The meeting changed in Cadence while the row was read; it is read again at the next pass.' };
+  if (leavesApproval) await settleApprovalAsks(meetingId, 'link_added', now);
+  await afterMeetingChange(meetingId, allProspects, Boolean(url) && !transcript && needsPlayer(url));
+  return { ok: true, added };
+}
+
+/**
+ * Owner, 9 Dec 2026: "delete in baserow means delete in cadence too". The meeting made from a row
+ * deleted in Baserow is deleted as the meeting page's Delete does it: from Cadence and the CRM, its
+ * approval asks settled, its prospects' later meetings numbered again. False when it was gone already.
+ */
+export async function deleteMeetingBy(meetingId: string, by: SystemAuthor): Promise<boolean> {
+  const existing = await prisma.meeting.findUnique({ where: { id: meetingId }, include: { attendees: { select: { personId: true, prospect: true } } } });
+  if (!existing) return false;
+  const gone = await prisma.meeting.deleteMany({ where: { id: meetingId } });
+  if (!gone.count) return false;
+  if (existing.approval === 'WAITING') await settleApprovalAsks(meetingId, 'deleted');
+  await logAudit({ entityType: 'meeting', entityId: meetingId, action: 'deleted', actor: by.system, details: { title: existing.title, ...(by.details ?? {}) } });
+  await removeMeetingFromCrm(existing);
+  await afterMeetingChange(null, existing.attendees.flatMap((a) => (a.prospect && a.personId ? [a.personId] : [])));
+  return true;
 }
