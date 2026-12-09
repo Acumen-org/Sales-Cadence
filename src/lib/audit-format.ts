@@ -411,9 +411,11 @@ function describe(action: string, details: Details, actorLabel: string | null, e
       const match = Array.isArray(d.match) ? (d.match as Record<string, unknown>[]) : [];
       match.forEach((m, i) => {
         const label = match.length > 1 ? `Organizer ${i + 1}` : 'Teams listed';
+        const started = num(m.nearestStartedAfterSavedS);
         const ended = num(m.nearestEndedBeforeSavedS);
         const off = num(m.nearestLengthOffS);
-        const near = Number.isFinite(off) ? `; nearest ${mins(Math.abs(off))} ${off < 0 ? 'shorter' : 'longer'}${Number.isFinite(ended) ? `, ended ${mins(ended)} before the file was saved` : ''}` : '';
+        const when = Number.isFinite(started) ? `, started ${mins(Math.abs(started))} ${started < 0 ? 'before' : 'after'} the recording` : Number.isFinite(ended) ? `, ended ${mins(ended)} before the file was saved` : '';
+        const near = Number.isFinite(off) ? `; nearest ${mins(Math.abs(off))} ${off < 0 ? 'shorter' : 'longer'}${when}` : '';
         fields.push({ label, value: `${plural(num(m.listed) || 0, 'transcript', 'transcripts')}, ${num(m.fitted) || 0} fitted${near}` });
       });
       return { title: `${titled ?? 'Teams transcript asked of Microsoft'}${by}`, fields };
