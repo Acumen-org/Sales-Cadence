@@ -31,7 +31,15 @@ const TRANSCRIPT_ROLE = 'OnlineMeetingTranscript.Read.All';
 const REFUSED = 'teamsTranscriptRefused';
 const TIMEOUT_MS = 10_000;
 /** How far a transcript's start and end may sit from the recording's, together. */
-const MATCH_WINDOW_MS = 90 * 60_000;
+/**
+ * S05: how far a transcript's start, and separately its end, may sit from the recording's. Each edge
+ * on its own: a sum of both let a call held straight before or after by the same organizer stand in
+ * for a recording that had no transcript of its own (9 Dec 2026: a meeting on production got the
+ * same day's other call). The file is saved a little after the recording stops, so a few minutes, not more.
+ */
+const EDGE_WINDOW_MS = 10 * 60_000;
+/** S05: a transcript this much longer or shorter than the video cannot follow it, whichever call it is. */
+const LENGTH_WINDOW_MS = 3 * 60_000;
 const HOUR = 3_600_000;
 
 const graphUrl = () => env().MICROSOFT_GRAPH_URL.replace(/\/+$/, '');
@@ -107,8 +115,10 @@ function closestEntry(list: Listed[], file: RecordingFile): { url: string; meeti
     if (from > end + STARTED_AFTER_MS) continue;
     // S05: without the video's length its start is unknown, so only the ends are compared: a short
     // call the organizer held straight after would otherwise sit closer than the recorded meeting.
+    if (Math.abs(to - end) > EDGE_WINDOW_MS) continue;
+    if (file.durationMs && (Math.abs(from - start) > EDGE_WINDOW_MS || Math.abs((to - from) - file.durationMs) > LENGTH_WINDOW_MS)) continue;
     const gap = file.durationMs ? Math.abs(from - start) + Math.abs(to - end) : Math.abs(to - end);
-    if (gap <= MATCH_WINDOW_MS && (!best || gap < best.gap)) best = { url: t.transcriptContentUrl, gap, meetingId: t.meetingId };
+    if (!best || gap < best.gap) best = { url: t.transcriptContentUrl, gap, meetingId: t.meetingId };
   }
   return best ? { url: best.url, meetingId: best.meetingId } : null;
 }

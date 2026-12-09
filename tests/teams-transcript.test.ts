@@ -55,6 +55,25 @@ describe('finding the transcript that goes with a recording', () => {
     expect(closestTranscript([list[1]], { ...FILE, durationMs: null })).toBeNull();
   });
 
+  it('S05: a recording with no transcript of its own never takes a neighbouring call\'s (9 Dec 2026)', () => {
+    // A production meeting: a 30:28 video, no Teams transcript; the same organizer's other call
+    // (32:25) sat within the old 90-minute sum and was taken for it.
+    const recording = {driveId: 'b!drive', createdAt: '2026-11-09T16:31:00Z', durationMs: (30 * 60 + 28) * 1000 };
+    const before = listed('2026-11-09T15:25:00Z', '2026-11-09T15:57:25Z', 'call-before');
+    const after = listed('2026-11-09T16:33:00Z', '2026-11-09T17:05:25Z', 'call-after');
+    expect(closestTranscript([before, after], recording)).toBeNull();
+    // Its own, saved a minute or two after the recording stopped, is still found among them.
+    const own = listed('2026-11-09T16:00:40Z', '2026-11-09T16:30:05Z', 'own-call');
+    expect(closestTranscript([before, own, after], recording)).toContain('/own-call/');
+  });
+
+  it('S05: a transcript much longer or shorter than the video is not taken, since it cannot follow it', () => {
+    // Real cases on 9 Dec 2026: a 53:58 video given a 1:04:54 transcript, a 41:10 one given 14:52.
+    const longer = listed('2026-08-11T14:55:00Z', '2026-08-11T15:30:40Z', 'longer');
+    const shorter = listed('2026-08-11T15:05:00Z', '2026-08-11T15:30:40Z', 'shorter');
+    expect(closestTranscript([longer, shorter], FILE)).toBeNull();
+  });
+
   it('says what an admin has to change when Microsoft refuses', () => {
     expect(refusalText({ error: { message: 'Forbidden', innerError: { code: 'GraphAccessToTranscriptsDisabled' } } }, 403)).toBe('Microsoft Graph access to transcripts is off in the Teams admin center');
     expect(refusalText({ error: { message: 'No application access policy found for this app.' } }, 403)).toBe('No Teams application access policy lets the app read meetings');
