@@ -12,6 +12,7 @@ import { createMeeting, MeetingSchema, type MeetingFields } from '../meetings/cr
 import { linkKey, linkNeedle } from '../meetings/link-key';
 import { extractRecordingUrl, parseMeetingLink } from '../meetings/providers';
 import { currentToken, mayReadFiles } from '../meetings/sharepoint-player';
+import { checkSourceLink } from '../meetings/library';
 import { isRecapLink, parseRecapLink, recapRecording, type RecapIds } from '../meetings/teams-recap';
 import { cleanBaserowUrl, listFields, listRows, type BaserowConnection, type Failed } from './client';
 import { matchBooker, matchTeam, ownerAsBooker, type TeamUser } from './match';
@@ -198,6 +199,16 @@ async function sameRecordingMeeting(url: string): Promise<{ id: string; title: s
   return m ? { id: m.id, title: m.title, occurredAt: m.occurredAt, prospectIds: m.attendees.flatMap((a) => (a.personId ? [a.personId] : [])) } : null;
 }
 
+/** A link Microsoft keeps the file of: SharePoint, OneDrive for work, or OneDrive's short links. */
+function isMicrosoftFile(url: string): boolean {
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    return host.endsWith('.sharepoint.com') || host === '1drv.ms' || host === 'onedrive.live.com';
+  } catch {
+    return false;
+  }
+}
+
 /** A day as the reasons write it: "Wed, 9 Dec 2026". */
 const dayWords = (day: LocalDate) => formatLocalDate(day, 'long');
 
@@ -283,7 +294,7 @@ export async function evaluateRow(row: ParsedRow, ctx: PassContext, graphFetch: 
     const answer = await recapRecording(link.ids, access.token, graphFetch);
     if (!answer) return { status: 'WAITING', reason: REASONS.microsoftBusy, problem: false, problems: [] };
     if ('refused' in answer) return hold([problem('microsoftRefused', answer.refused)]);
-    if ('gone' in answer) return hold([problem('microsoftGone', answer.why)]);
+    if ('gone' in answer) return hold([problem('microsoftGone', answer.why, extractRecordingUrl(row.recordingLink).trim())]);
     if ('notRecording' in answer) return hold([problem('notRecording')]);
     // Recorded on another day than the meeting: another meeting's recording (production, 8 Dec 2026: a
     // team meeting's recording of 7 Dec on prospect rows of 8 and 9 Dec). Meeting Date is written in
@@ -293,6 +304,22 @@ export async function evaluateRow(row: ParsedRow, ctx: PassContext, graphFetch: 
     if (made && (made < row.day || made > addDays(row.day, 1))) return hold([problem('recordingOtherDay', answer.name, dayWords(made), dayWords(row.day))]);
     sourceUrl = answer.webUrl;
     lookedUp = { ...link.ids, name: answer.name };
+  }
+  if (link.kind === 'url' && isMicrosoftFile(link.url)) {
+    // A SharePoint or OneDrive link is asked of Microsoft too, as the library copy will ask it: a link
+    // to no file (cut short in Baserow, 9 Dec 2026) or to another day's recording is held, not made a
+    // meeting whose recording never plays. Microsoft not set up or refusing: the meeting is made as
+    // before, with its link; not answering: asked again at the next pass.
+    const access = await ctx.graph();
+    if ('token' in access) {
+      const found = await checkSourceLink(link.url, access.token, graphFetch);
+      if (!found) return { status: 'WAITING', reason: REASONS.microsoftBusy, problem: false, problems: [] };
+      if (found && 'notFound' in found) return hold([problem('linkNotFound', found.notFound, link.url)]);
+      if (found && 'name' in found && found.createdAt) {
+        const made = toLocalDate(found.createdAt, workspaceTimezone());
+        if (made < row.day || made > addDays(row.day, 1)) return hold([problem('recordingOtherDay', found.name, dayWords(made), dayWords(row.day))]);
+      }
+    }
   }
   if (sourceUrl) {
     // The same recording on a meeting with one of these prospects is that meeting; on one with only
