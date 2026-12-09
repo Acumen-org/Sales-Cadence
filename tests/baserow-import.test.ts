@@ -766,7 +766,7 @@ describe('a meeting Cadence already has', () => {
     await pass(bs);
     expect(await prisma.meeting.findUnique({ where: { id: m } })).toMatchObject({ sourceUrl: WEB_URL });
     expect(await stateOf(170)).toMatchObject({ status: 'SKIPPED', reason: REASONS.deletedMeetingKept(171) });
-    expect(await stateOf(171)).toMatchObject({ status: 'IMPORTED', meetingId: m });
+    expect(await stateOf(171)).toMatchObject({ status: 'IMPORTED', meetingId: m, reason: null });
     // Then that row is deleted too: the meeting goes.
     bs.state.rows.length = 0;
     await pass(bs);
