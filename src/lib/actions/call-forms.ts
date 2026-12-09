@@ -23,6 +23,13 @@ import { importTwilioCalls } from '../calls/import';
 import { getTwilioReader } from '../calls/twilio';
 import { recordCallTouch } from '../calls/call-log';
 import { zonedInstant } from '../calls/words';
+import { parseAnswers, type CallAnswers } from '../calls/answers';
+
+/** The form's answers, sent as one JSON field; none (an older page still open) keeps the outcome path. */
+function answersFrom(v: FormDataEntryValue | null): CallAnswers | null {
+  if (typeof v !== 'string' || !v.trim()) return null;
+  try { const raw = JSON.parse(v); return raw && typeof raw === 'object' ? parseAnswers(raw as Record<string, unknown>) : null; } catch { return null; }
+}
 import { closeFormWithoutForm, handFormTo } from '../calls/form-tools';
 import { markNotSalesCall } from '../calls/not-sales';
 import type { ActionResult } from './users';
@@ -104,6 +111,7 @@ export async function submitCallFormAction(formData: FormData): Promise<ActionRe
     closes: formData.has('closes') ? String(formData.get('closes') ?? '') || 'none' : null,
     claim: formData.has('claimShown') ? formData.get('claim') === '1' : null,
     newOwnerId: String(formData.get('newOwnerId') ?? '') || null,
+    answers: answersFrom(formData.get('answers')),
   };
   const r = await submitCallForm(callId, input, { id: user.id, name: user.name, timezone: user.timezone, role: user.role, podIds: user.podIds });
   // B184: a refused save changes nothing, so the page keeps the form and what was typed.

@@ -7,6 +7,8 @@ import { DEFAULT_SEQUENCE_STEPS } from '@/lib/sequences/default-sequence';
 import { resetDb, seedBasics, type Basics } from './helpers/db';
 import { readyContact } from './helpers/sandbox';
 import { findSuppressed } from '@/lib/sandbox/suppression';
+import { addMonths, NO_ANSWERS } from '@/lib/calls/answers';
+import type { LocalDate } from '@/lib/dates';
 
 const rules = DEFAULT_SETTINGS.rules;
 
@@ -66,6 +68,23 @@ describe('the post-call form (plan section 10)', () => {
       expect(await prisma.callForm.findUniqueOrThrow({ where: { callId: call.id } })).toEqual(expect.objectContaining({ nextStep: 'email', nextStepDate: date, nextActionId: next.id }));
       // Nothing about a sandbox contact goes to Twenty until it moves.
       expect(getMockTwentyClient().writes.filter((w) => w.op === 'createNote' || w.op === 'setPersonNextAction')).toHaveLength(0);
+    });
+
+    it('owner, 9 Dec 2026: the answers decide the outcome, whatever outcome is sent, and are kept on the form', async () => {
+      const contact = await readyContact(b.users.alisa.id, b.pods.Alisa.id);
+      const call = await logManualCall({ userId: b.users.alisa.id, sandboxContactId: contact.id });
+      const date = addMonths(new Date().toISOString().slice(0, 10) as LocalDate, 3);
+      const answers = { ...NO_ANSWERS, who: 'gatekeeper' as const, gatekeeper: 'through' as const, reach: 'picked_up' as const, ending: 'not_interested' as const, reasons: ['not_now' as const], theirWords: 'Ask me after tax season.', custodian: 'schwab' as const, gatekeeperName: 'Dana' };
+      const r = await submitCallForm(call.id, { outcome: 'no_answer', answers, rating: 3, notes: 'Busy until April', nextStep: 'call_again', nextStepDate: date }, alisa());
+      expect(r.ok).toBe(true);
+      expect(await prisma.callForm.findUniqueOrThrow({ where: { callId: call.id } })).toEqual(expect.objectContaining({
+        outcome: 'connected', whoAnswered: 'gatekeeper', gatekeeperDid: 'through', reach: 'picked_up', ending: 'not_interested', noReasons: ['not_now'], theirWords: 'Ask me after tax season.', custodian: 'schwab', gatekeeperName: 'Dana', calledBecause: null,
+      }));
+      expect(await prisma.nextAction.findFirstOrThrow({ where: { sandboxContactId: contact.id, state: 'OPEN' } })).toEqual(expect.objectContaining({ action: 'CALL', dueDate: date }));
+      // A question left unanswered is named, and nothing is saved.
+      const other = await logManualCall({ userId: b.users.alisa.id, sandboxContactId: contact.id });
+      expect(await submitCallForm(other.id, { outcome: 'connected', answers: { ...NO_ANSWERS, who: 'gatekeeper' }, nextStep: 'none' }, alisa())).toEqual({ ok: false, error: 'Say what the gatekeeper did.', field: 'answers' });
+      expect(await prisma.callForm.count({ where: { callId: other.id } })).toBe(0);
     });
 
     it('lets only the rep who made the call fill in its form', async () => {

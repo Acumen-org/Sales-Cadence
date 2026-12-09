@@ -31,6 +31,17 @@ function jsonList(v: FormDataEntryValue | null): unknown {
   }
 }
 
+/** Parse a JSON object from a hidden field; undefined lets the zod default apply. */
+function jsonObject(v: FormDataEntryValue | null): unknown {
+  if (typeof v !== 'string' || !v.trim()) return undefined;
+  try {
+    const parsed = JSON.parse(v);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function issues(err: { issues: Array<{ path: PropertyKey[]; message: string }> }) {
   return issueText(err.issues);
 }
@@ -96,6 +107,8 @@ export async function saveRulesSettingsAction(formData: FormData): Promise<Actio
     answeredCallIsReply: bool(formData.get('answeredCallIsReply')),
     callDispositions: jsonList(formData.get('callDispositionsJson')),
     skipReasons: jsonList(formData.get('skipReasonsJson')),
+    // Owner, 9 Dec 2026: the post-call form's call-back rules. Absent from the page, the saved ones stay.
+    callBackRules: formData.has('callBackRulesJson') ? jsonObject(formData.get('callBackRulesJson')) : (await getSettings()).rules.callBackRules,
   });
   if (!parsed.success) return { ok: false, error: issues(parsed.error) };
   const dupKeys = (list: Array<{ key: string }>) => list.map((x) => x.key).filter((k, i, a) => a.indexOf(k) !== i);

@@ -16,6 +16,7 @@ import { defaultNextStepDate, outcomeGroup, SILENT_OUTCOMES, type OutcomeGroup }
 import { callTimeWords, talkWords } from './words';
 import { lineFirms } from './party';
 import { sameNumberCount } from './not-sales';
+import type { CallBackRules } from './answers';
 
 /**
  * What the post-call form shows for one call (cold outreach PLAN 4.6), read when it opens: who the call
@@ -63,6 +64,14 @@ export type CallFormContext = {
   firm?: string | null;
   /** "Not a sales call" (owner, 8 Dec 2026): the rep's other waiting calls to this number it can take along. */
   notSales?: { sameNumber: number };
+  /** The person's firm and title, under their name. */
+  about?: { firm: string | null; title: string | null };
+  /** B025: the call lasted long enough that somebody or something picked up, so Nobody and Busy are off. */
+  talked?: boolean;
+  /** They have an email address: a rule that proposes an email may. Without one it proposes a call. */
+  canEmail?: boolean;
+  /** Settings > Rules' call-back rules: the day the next step starts on (owner, 9 Dec 2026). */
+  callBackRules?: CallBackRules;
 };
 
 const PREFILL: Record<string, string> = { busy: 'busy', 'no-answer': 'no_answer', failed: 'no_answer', canceled: 'no_answer' };
@@ -80,7 +89,7 @@ function discardRefusal(call: { formDoneAt: Date | null; discardedAt: Date | nul
 }
 
 export async function callFormContext(callId: string, user: Viewer, now = new Date()): Promise<{ ok: true; context: CallFormContext } | { ok: false; error: string }> {
-  const call = await prisma.callLog.findUnique({ where: { id: callId }, include: { form: true, person: { select: { firstName: true, lastName: true, optedOut: true, dnd: true, deletedAt: true } }, sandboxContact: { select: { firstName: true, lastName: true, status: true, ownerId: true, owner: { select: { name: true, active: true } }, optedOutAt: true, statusChangedAt: true } } } });
+  const call = await prisma.callLog.findUnique({ where: { id: callId }, include: { form: true, person: { select: { firstName: true, lastName: true, optedOut: true, dnd: true, deletedAt: true, companyName: true, jobTitle: true, email: true } }, sandboxContact: { select: { firstName: true, lastName: true, status: true, ownerId: true, owner: { select: { name: true, active: true } }, optedOutAt: true, statusChangedAt: true, companyName: true, jobTitle: true, email: true } } } });
   if (!call) return { ok: false, error: 'This call is no longer in Cadence.' };
   if (call.form || call.formDoneAt) return { ok: false, error: 'This call already has its form: it was saved, perhaps in another tab.' };
   if (call.discardedAt) return { ok: false, error: 'This call was discarded, so it needs no form.' };
@@ -153,6 +162,10 @@ export async function callFormContext(callId: string, user: Viewer, now = new Da
       discard: discardRefusal(call, user, now),
       firm: firms.get(call.id) ?? null,
       notSales: { sameNumber },
+      about: { firm: call.person?.companyName || call.sandboxContact?.companyName || null, title: call.person?.jobTitle || call.sandboxContact?.jobTitle || null },
+      talked: (call.talkSec ?? 0) >= settings.calling.connectSeconds,
+      canEmail: Boolean(call.person?.email || call.sandboxContact?.email),
+      callBackRules: settings.rules.callBackRules,
     },
   };
 }
