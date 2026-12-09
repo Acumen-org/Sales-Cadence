@@ -67,7 +67,14 @@ function baserow(opts: { rows?: Row[]; fields?: string[]; rowIdField?: boolean; 
 }
 
 /** Microsoft played here, on the global fetch: the app token, the recap link's file, and its player. */
-function microsoft(opts: { roles?: string[]; item?: number | Record<string, unknown> } = {}) {
+const SHARE_ERRORS: Record<number, { code: string; message: string }> = {
+  // What Microsoft gives for a sharing link to no file (production, 9 Dec 2026: a link cut at 150 characters).
+  403: { code: 'accessDenied', message: 'The system cannot find the file specified. (Exception from HRESULT: 0x80070002)' },
+  401: { code: 'InvalidAuthenticationToken', message: 'Access token has expired or is not yet valid.' },
+  404: { code: 'itemNotFound', message: 'The resource could not be found.' },
+  503: { code: 'serviceNotAvailable', message: 'Service unavailable' },
+};
+function microsoft(opts: { roles?: string[]; item?: number | Record<string, unknown>; share?: number | Record<string, unknown> } = {}) {
   const calls: string[] = [];
   const impl = vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input);
@@ -77,7 +84,10 @@ function microsoft(opts: { roles?: string[]; item?: number | Record<string, unkn
       if (typeof opts.item === 'number') return json({ error: opts.item === 404 ? { code: 'itemNotFound', message: 'The resource could not be found.' } : { message: 'Access denied' } }, opts.item);
       return json({ name: 'Intro with Acme-20261130_140512-Meeting Recording.mp4', file: { mimeType: 'video/mp4' }, webUrl: WEB_URL, createdDateTime: '2026-11-30T20:35:12Z', parentReference: { driveId: DRIVE }, sharepointIds: { siteUrl: 'https://glynac-my.sharepoint.com/personal/pia_jalan_acumen_example', listItemUniqueId: UNIQUE }, ...(opts.item ?? {}) });
     }
-    if (url.includes('/v1.0/shares/')) return json({ name: 'Intro with Acme-20261130_140512-Meeting Recording.mp4', file: { mimeType: 'video/mp4' }, createdDateTime: '2026-11-30T20:35:12Z', parentReference: { driveId: DRIVE }, sharepointIds: { siteUrl: 'https://glynac-my.sharepoint.com/personal/pia_jalan_acumen_example', listItemUniqueId: UNIQUE } });
+    if (url.includes('/v1.0/shares/')) {
+      if (typeof opts.share === 'number') return json({ error: SHARE_ERRORS[opts.share] }, opts.share);
+      return json({ id: ITEM, name: 'Intro with Acme-20261130_140512-Meeting Recording.mp4', file: { mimeType: 'video/mp4' }, createdDateTime: '2026-11-30T20:35:12Z', parentReference: { driveId: DRIVE }, sharepointIds: { siteUrl: 'https://glynac-my.sharepoint.com/personal/pia_jalan_acumen_example', listItemUniqueId: UNIQUE }, ...(opts.share ?? {}) });
+    }
     return json({ error: { message: `unexpected ${url}` } }, 404);
   });
   vi.stubGlobal('fetch', impl);
@@ -516,7 +526,8 @@ describe('when a row is ready', () => {
     await signedIn(); microsoft({ item: 403 });
     expect(await reasonAfter(42)).toMatchObject({ reason: 'Microsoft refused Cadence the recording behind the Teams recap link: Access denied', problem: true });
     await signedIn(); microsoft({ item: 404 });
-    expect(await reasonAfter(43)).toMatchObject({ reason: "Microsoft found no recording under the Teams recap link (Microsoft's answer: 404 itemNotFound The resource could not be found.)", problem: true });
+    expect(await reasonAfter(43)).toMatchObject({ reason: REASONS.microsoftGone('404 itemNotFound The resource could not be found.', RECAP), problem: true });
+    expect((await stateOf(43))!.reason).toContain("Microsoft's answer: 404 itemNotFound The resource could not be found.");
     await signedIn(); microsoft({ item: { name: 'Agenda.docx', file: { mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' } } });
     expect(await reasonAfter(44)).toMatchObject({ reason: 'Recording Link is not a recording', problem: true });
     // Microsoft says slow down: held, nobody rung, asked again later.
@@ -600,6 +611,50 @@ describe('a meeting Cadence already has', () => {
     // That day come, and nothing else wrong, it is added and its ticket closes.
     expect(await pass(bs, new Date('2026-12-02T20:00:00Z'))).toMatchObject({ imported: 1 });
     expect(await prisma.ticket.findFirstOrThrow({ where: { details: { path: ['rowId'], equals: 96 } } })).toMatchObject({ open: false, outcome: 'added' });
+  });
+
+  // Production, 9 Dec 2026: row 493's SharePoint link reached Cadence cut at 150 characters and became a
+  // meeting whose recording never played; a long link must come through whole.
+  const LONG = 'https://glynac-my.sharepoint.com/:v:/r/personal/vibin_krishna_acumen-strategy_com/Documents/Recordings/Intro%20with%20Acme-20261130_140512-Meeting%20Recording.mp4?csf=1&web=1&e=AbCdEf&nav=eyJyZWZlcnJhbEluZm8iOnsicmVmZXJyYWxBcHAiOiJTdHJlYW1XZWJBcHAiLCJyZWZlcnJhbFZpZXciOiJTaGFyZURpYWxvZy1MaW5rIn19';
+  const CUT = LONG.slice(0, 150);
+
+  it('holds a SharePoint link to no file, and shows the link as read with its length', async () => {
+    microsoft({ share: 403 });
+    const bs = await switchOn();
+    bs.state.rows.push(row(120, { 'Recording Link': CUT }));
+    await pass(bs);
+    const held = (await stateOf(120))!;
+    expect(held).toMatchObject({ status: 'WAITING', problem: true });
+    expect(held.reason).toBe(REASONS.linkNotFound('403 The system cannot find the file specified. (Exception from HRESULT: 0x80070002)', CUT));
+    expect(held.reason).toContain(`(150 characters): ${CUT}`);
+    expect((await prisma.ticket.findFirstOrThrow({ where: { baserowRow: { is: { rowId: 120 } } } })).details).toMatchObject({ problems: [{ fix: FIXES.linkNotFound }] });
+    expect(await prisma.meeting.count()).toBe(0);
+  });
+
+  it("holds a SharePoint link to another day's recording, as for a recap link", async () => {
+    microsoft({ share: { name: 'Tech Operation, Biz-ops and Data Squad deliverables-20261127_140057UTC-Meeting Recording.mp4', createdDateTime: '2026-11-27T14:35:12Z' } });
+    const bs = await switchOn();
+    bs.state.rows.push(row(121, { 'Recording Link': LONG }));
+    await pass(bs);
+    expect(await stateOf(121)).toMatchObject({ status: 'WAITING', problem: true, reason: REASONS.recordingOtherDay('Tech Operation, Biz-ops and Data Squad deliverables-20261127_140057UTC-Meeting Recording.mp4', 'Fri, 27 Nov 2026', 'Mon, 30 Nov 2026') });
+    expect(await prisma.meeting.count()).toBe(0);
+  });
+
+  it('adds a SharePoint link Microsoft finds with its link whole; waits when Microsoft does not answer; adds when Microsoft refuses', async () => {
+    const bs = await switchOn();
+    microsoft({ share: 503 });
+    bs.state.rows.push(row(122, { 'Recording Link': LONG }));
+    await pass(bs);
+    expect(await stateOf(122)).toMatchObject({ status: 'WAITING', problem: false, reason: REASONS.microsoftBusy });
+    resetGraphThrottle(); // Microsoft's back-off past
+    microsoft();
+    expect(await pass(bs)).toMatchObject({ imported: 1 });
+    const made = await prisma.meeting.findFirstOrThrow({ where: { baserowRows: { some: { rowId: 122 } } } });
+    expect(made.sourceUrl).toBe(LONG);
+    // A refusal is not a missing file: the meeting is made with its link, as before.
+    microsoft({ share: 401 });
+    bs.state.rows.push(row(123, { 'Recording Link': LONG.replace('Intro%20with%20Acme', 'Call%20with%20Otto'), 'External Attendee': `${otto.name} (${otto.email})` }));
+    expect(await pass(bs)).toMatchObject({ imported: 1 });
   });
 
   it('does not bring back a meeting that was declined', async () => {
