@@ -439,7 +439,8 @@ export async function runBaserowImport(opts: { now?: Date; fetchImpl?: typeof fe
   const [lowestWaiting, highestSeen, lowestWatched] = await Promise.all([
     prisma.baserowMeetingRow.aggregate({ where: { tableId, status: 'WAITING' }, _min: { rowId: true } }),
     prisma.baserowMeetingRow.aggregate({ where: { tableId }, _max: { rowId: true } }),
-    prisma.baserowMeetingRow.aggregate({ where: { tableId, status: 'IMPORTED', meetingId: { not: null }, firstSeenAt: { gte: watchFrom } }, _min: { rowId: true } }),
+    // From when it became a meeting: the row itself is made at booking, weeks before.
+    prisma.baserowMeetingRow.aggregate({ where: { tableId, status: 'IMPORTED', meeting: { is: { createdAt: { gte: watchFrom } } } }, _min: { rowId: true } }),
   ]);
   const from = Math.min(
     lowestWaiting._min.rowId !== null ? lowestWaiting._min.rowId - 1 : highestSeen._max.rowId ?? 0,
@@ -531,13 +532,34 @@ export async function runBaserowImport(opts: { now?: Date; fetchImpl?: typeof fe
 
   // Owner, 9 Dec 2026: "delete in baserow means delete in cadence too". A row read above `above` that
   // Baserow no longer lists is asked for by itself; only Baserow's own "row does not exist" counts.
-  // A meeting made from it is deleted; one it was only linked to (already in Cadence) stays.
+  // A meeting made from it is deleted, unless another row for the same meeting (one that was resent
+  // and merged into it) is still in Baserow: that row then stands for the meeting. One a row was only
+  // linked to (already in Cadence) stays. Not sure of an answer: nothing is done until the next pass.
   const listedIds = rows.map((r) => r.id);
+  const listedSet = new Set(listedIds);
   const unlisted = await prisma.baserowMeetingRow.findMany({ where: { tableId, rowId: { gt: above, notIn: listedIds }, status: { in: ['WAITING', 'IMPORTED'] } }, orderBy: { rowId: 'asc' }, take: MAX_DELETES, select: { rowId: true, status: true, meetingId: true } });
   for (const u of unlisted) {
     if ((await rowGone(c, u.rowId, opts.fetchImpl)) !== true) continue;
-    const meetingGone = u.status === 'IMPORTED' && u.meetingId ? await deleteMeetingBy(u.meetingId, { system: BASEROW_ACTOR, details: { baserowRowId: u.rowId, baserowTableId: tableId, deletedInBaserow: true } }) : false;
-    stats.skipped += (await prisma.baserowMeetingRow.updateMany({ where: { tableId, rowId: u.rowId, status: u.status }, data: { status: 'SKIPPED', reason: meetingGone ? REASONS.deletedWithMeeting : REASONS.deleted, problem: false, meetingId: null, lastCheckedAt: now } })).count;
+    let reason: string = REASONS.deleted;
+    if (u.status === 'IMPORTED' && u.meetingId) {
+      const others = await prisma.baserowMeetingRow.findMany({ where: { tableId, meetingId: u.meetingId, rowId: { not: u.rowId }, status: { in: ['IMPORTED', 'DUPLICATE'] } }, orderBy: { rowId: 'asc' }, select: { rowId: true } });
+      let heir: number | null = null;
+      let unsure = false;
+      for (const o of others) {
+        const gone = listedSet.has(o.rowId) ? false : await rowGone(c, o.rowId, opts.fetchImpl);
+        if (gone === false) { heir = o.rowId; break; }
+        if (gone === null) unsure = true;
+      }
+      if (heir === null && unsure) continue;
+      if (heir !== null) {
+        // The row still there takes the meeting over: deleting that one deletes the meeting.
+        await prisma.baserowMeetingRow.updateMany({ where: { tableId, rowId: heir, meetingId: u.meetingId }, data: { status: 'IMPORTED', lastCheckedAt: now } });
+        reason = REASONS.deletedMeetingKept(heir);
+      } else if (await deleteMeetingBy(u.meetingId, { system: BASEROW_ACTOR, details: { baserowRowId: u.rowId, baserowTableId: tableId, deletedInBaserow: true } })) {
+        reason = REASONS.deletedWithMeeting;
+      }
+    }
+    stats.skipped += (await prisma.baserowMeetingRow.updateMany({ where: { tableId, rowId: u.rowId, status: u.status }, data: { status: 'SKIPPED', reason, problem: false, meetingId: null, lastCheckedAt: now } })).count;
   }
 
   // Every row that is no longer held, however it got there, has its ticket closed with what became of it.

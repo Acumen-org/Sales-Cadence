@@ -752,6 +752,43 @@ describe('a meeting Cadence already has', () => {
     expect(await prisma.meeting.findUnique({ where: { id: m } })).not.toBeNull();
   });
 
+  // Tidying up after a resend: the first row is deleted as the duplicate, the second still stands.
+  it('keeps the meeting when another row sent for it is still in Baserow, and that row takes it over', async () => {
+    microsoft();
+    const bs = await switchOn();
+    bs.state.rows.push(row(170, { 'Meeting Outcome': 'no_recording', 'Recording Link': '' }));
+    await pass(bs);
+    const m = (await stateOf(170))!.meetingId!;
+    bs.state.rows.push(row(171));
+    await pass(bs);
+    expect(await stateOf(171)).toMatchObject({ status: 'DUPLICATE', meetingId: m });
+    bs.state.rows.splice(bs.state.rows.findIndex((r) => r.id === 170), 1);
+    await pass(bs);
+    expect(await prisma.meeting.findUnique({ where: { id: m } })).toMatchObject({ sourceUrl: WEB_URL });
+    expect(await stateOf(170)).toMatchObject({ status: 'SKIPPED', reason: REASONS.deletedMeetingKept(171) });
+    expect(await stateOf(171)).toMatchObject({ status: 'IMPORTED', meetingId: m });
+    // Then that row is deleted too: the meeting goes.
+    bs.state.rows.length = 0;
+    await pass(bs);
+    expect(await prisma.meeting.findUnique({ where: { id: m } })).toBeNull();
+    expect(await stateOf(171)).toMatchObject({ status: 'SKIPPED', reason: REASONS.deletedWithMeeting });
+  });
+
+  it('watches a row from when it became a meeting, not from when it was booked', async () => {
+    microsoft();
+    const bs = await switchOn();
+    // Booked on 1 Dec for a meeting on 30 Dec; its post-meeting form comes in on 30 Dec.
+    bs.state.rows.push(row(180, { 'Meeting Date': 'Wednesday, December 30, 2026 at 2:05 PM CT', 'Meeting Outcome': '' }));
+    await pass(bs, new Date('2026-12-01T16:00:00Z'));
+    bs.state.rows[bs.state.rows.length - 1] = row(180, { 'Meeting Date': 'Wednesday, December 30, 2026 at 2:05 PM CT', 'Meeting Outcome': 'no_recording', 'Recording Link': '' });
+    expect(await pass(bs, new Date('2026-12-30T22:00:00Z'))).toMatchObject({ imported: 1 });
+    const m = (await stateOf(180))!.meetingId!;
+    // Deleted in Baserow on 2 Jan: 32 days after the row was made, 3 after the meeting.
+    bs.state.rows.length = 0;
+    await pass(bs, new Date('2027-01-02T16:00:00Z'));
+    expect(await prisma.meeting.findUnique({ where: { id: m } })).toBeNull();
+  });
+
   it('closes the ticket of a held row deleted in Baserow', async () => {
     microsoft();
     const bs = await switchOn();
