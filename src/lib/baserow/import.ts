@@ -283,7 +283,7 @@ export async function evaluateRow(row: ParsedRow, ctx: PassContext, graphFetch: 
     const answer = await recapRecording(link.ids, access.token, graphFetch);
     if (!answer) return { status: 'WAITING', reason: REASONS.microsoftBusy, problem: false, problems: [] };
     if ('refused' in answer) return hold([problem('microsoftRefused', answer.refused)]);
-    if ('gone' in answer) return hold([problem('microsoftGone')]);
+    if ('gone' in answer) return hold([problem('microsoftGone', answer.why)]);
     if ('notRecording' in answer) return hold([problem('notRecording')]);
     // Recorded on another day than the meeting: another meeting's recording (production, 8 Dec 2026: a
     // team meeting's recording of 7 Dec on prospect rows of 8 and 9 Dec). Meeting Date is written in

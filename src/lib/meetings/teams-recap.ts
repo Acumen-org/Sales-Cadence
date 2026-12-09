@@ -46,8 +46,8 @@ export type RecapAnswer =
   | { webUrl: string; name: string; recordedAt: Date | null }
   /** Microsoft turned the app away (401, 403). */
   | { refused: string }
-  /** No such file: deleted, or expired. */
-  | { gone: true }
+  /** Microsoft has no file under those ids (deleted, expired, another company's, or a link cut short); `why` is its own answer. */
+  | { gone: true; why: string }
   /** A file, but not a video or audio one, or not in SharePoint. */
   | { notRecording: true }
   /** Not asked, or no answer (throttled, timed out): ask again later. */
@@ -64,10 +64,16 @@ export async function recapRecording(ids: RecapIds, token: string, fetchImpl: ty
     return null;
   }
   if (noteThrottle(res)) return null;
-  const body = (await res.json().catch(() => ({}))) as { name?: unknown; file?: { mimeType?: unknown }; webUrl?: unknown; createdDateTime?: unknown; error?: { message?: unknown } };
+  const body = (await res.json().catch(() => ({}))) as { name?: unknown; file?: { mimeType?: unknown }; webUrl?: unknown; createdDateTime?: unknown; error?: { code?: unknown; message?: unknown } };
   if (res.status === 401 || res.status === 403) return { refused: String(body.error?.message ?? res.status).split(/\r?\n/)[0] };
   // A drive or item id Microsoft cannot read as one is no file either.
-  if (res.status === 404 || res.status === 400 || res.status === 410) return { gone: true };
+  // Microsoft's own answer goes on the ticket: a 400 (ids it cannot read) and a 404 (no such file) have
+  // different causes (production, 9 Dec 2026: rows held as "deleted or expired" for a call made that day).
+  if (res.status === 404 || res.status === 400 || res.status === 410) {
+    const code = typeof body.error?.code === 'string' ? body.error.code : '';
+    const message = typeof body.error?.message === 'string' ? body.error.message.split(/\r?\n/)[0].slice(0, 200) : '';
+    return { gone: true, why: [String(res.status), code, message && message !== code ? message : ''].filter(Boolean).join(' ') };
+  }
   if (!res.ok) return null;
   const name = typeof body.name === 'string' ? body.name : '';
   if (!/^(video|audio)\//i.test(String(body.file?.mimeType ?? '')) && !MEDIA_NAME.test(name)) return { notRecording: true };

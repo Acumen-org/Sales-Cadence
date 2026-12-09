@@ -74,7 +74,7 @@ function microsoft(opts: { roles?: string[]; item?: number | Record<string, unkn
     calls.push(url);
     if (url.includes('/oauth2/v2.0/token')) return json({ access_token: accessToken(opts.roles ?? ['Files.Read.All']) });
     if (url.includes(`/v1.0/drives/${encodeURIComponent(DRIVE)}/items/${ITEM}`)) {
-      if (typeof opts.item === 'number') return json({ error: { message: opts.item === 404 ? 'itemNotFound' : 'Access denied' } }, opts.item);
+      if (typeof opts.item === 'number') return json({ error: opts.item === 404 ? { code: 'itemNotFound', message: 'The resource could not be found.' } : { message: 'Access denied' } }, opts.item);
       return json({ name: 'Intro with Acme-20261130_140512-Meeting Recording.mp4', file: { mimeType: 'video/mp4' }, webUrl: WEB_URL, createdDateTime: '2026-11-30T20:35:12Z', parentReference: { driveId: DRIVE }, sharepointIds: { siteUrl: 'https://glynac-my.sharepoint.com/personal/pia_jalan_acumen_example', listItemUniqueId: UNIQUE }, ...(opts.item ?? {}) });
     }
     if (url.includes('/v1.0/shares/')) return json({ name: 'Intro with Acme-20261130_140512-Meeting Recording.mp4', file: { mimeType: 'video/mp4' }, createdDateTime: '2026-11-30T20:35:12Z', parentReference: { driveId: DRIVE }, sharepointIds: { siteUrl: 'https://glynac-my.sharepoint.com/personal/pia_jalan_acumen_example', listItemUniqueId: UNIQUE } });
@@ -516,7 +516,7 @@ describe('when a row is ready', () => {
     await signedIn(); microsoft({ item: 403 });
     expect(await reasonAfter(42)).toMatchObject({ reason: 'Microsoft refused Cadence the recording behind the Teams recap link: Access denied', problem: true });
     await signedIn(); microsoft({ item: 404 });
-    expect(await reasonAfter(43)).toMatchObject({ reason: REASONS.microsoftGone, problem: true });
+    expect(await reasonAfter(43)).toMatchObject({ reason: "Microsoft found no recording under the Teams recap link (Microsoft's answer: 404 itemNotFound The resource could not be found.)", problem: true });
     await signedIn(); microsoft({ item: { name: 'Agenda.docx', file: { mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' } } });
     expect(await reasonAfter(44)).toMatchObject({ reason: 'Recording Link is not a recording', problem: true });
     // Microsoft says slow down: held, nobody rung, asked again later.
