@@ -16,6 +16,10 @@ export const REASONS = {
   formNotIn: 'Post-meeting form not in yet',
   didNotHappen: 'Did not happen',
   beforeStart: 'Set aside when "Start from now" was pressed',
+  merged: (added: string[]) => `Cadence already had this meeting; added to it from this row: ${added.join('; ')}`,
+  deletedWithMeeting: 'Deleted in Baserow, so the meeting made from it was deleted in Cadence and the CRM',
+  deleted: 'Deleted in Baserow',
+  deletedMeetingKept: (heir: number) => `Deleted in Baserow. Its meeting stays: Baserow row ${heir}, sent for the same meeting, is still there`,
   expired: (last: string | null) => `Waited 30 days without becoming ready${last ? `. Last reason: ${last}` : ''}`,
   leftOut: (who: string, note: string) => `Left out by ${who} when closing its ticket: ${note}`,
 

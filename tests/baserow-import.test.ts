@@ -13,11 +13,11 @@ import { NOT_EMAILED_KINDS } from '@/lib/bell-email/run';
 import { bellWords } from '@/lib/notifications';
 import { parseRecapLink } from '@/lib/meetings/teams-recap';
 import { resetGraphThrottle } from '@/lib/meetings/sharepoint-player';
-import { pushMeetingToCrm } from '@/lib/meetings/crm';
+import { pushMeetingToCrm, removeMeetingFromCrm } from '@/lib/meetings/crm';
 import { meetingDay } from '@/lib/meetings/day';
 import { resetDb, seedBasics, type Basics } from './helpers/db';
 
-vi.mock('@/lib/meetings/crm', async (orig) => ({ ...(await orig<typeof import('@/lib/meetings/crm')>()), pushMeetingToCrm: vi.fn(async () => undefined) }));
+vi.mock('@/lib/meetings/crm', async (orig) => ({ ...(await orig<typeof import('@/lib/meetings/crm')>()), pushMeetingToCrm: vi.fn(async () => undefined), removeMeetingFromCrm: vi.fn(async () => undefined) }));
 // The recording's page is not read here: no test reaches the network.
 vi.mock('@/lib/meetings/resolve-media', async (orig) => ({ ...(await orig<typeof import('@/lib/meetings/resolve-media')>()), inspectLink: vi.fn(async () => ({ title: null, description: null, date: null, mediaUrl: null })) }));
 
@@ -43,7 +43,7 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 type Row = { id: number } & Record<string, unknown>;
 
 /** Baserow played here: the field listing, and rows by page, with the "Baserow Id" filter. */
-function baserow(opts: { rows?: Row[]; fields?: string[]; rowIdField?: boolean; status?: number; fail?: 'timeout' | 'network' } = {}) {
+function baserow(opts: { rows?: Row[]; fields?: string[]; rowIdField?: boolean; status?: number; fail?: 'timeout' | 'network'; oneRow?: number } = {}) {
   const state = { rows: opts.rows ?? [], calls: [] as { url: string; auth: string | null }[] };
   const names = opts.fields ?? [...MAPPED_FIELDS, 'Meeting ID', 'Meeting Link', 'Created on', 'Post Meeting Submitted At'];
   const fields = [...names.map((name, i) => ({ id: 100 + i, name, type: 'text', table_id: TABLE })), ...(opts.rowIdField === false ? [] : [{ id: 77, name: 'Baserow Id', type: 'formula', table_id: TABLE }])];
@@ -60,6 +60,13 @@ function baserow(opts: { rows?: Row[]; fields?: string[]; rowIdField?: boolean; 
       const all = state.rows.filter((r) => r.id > above).sort((a, b) => a.id - b.id);
       const results = all.slice((page - 1) * size, page * size);
       return json({ count: all.length, next: page * size < all.length ? 'more' : null, previous: null, results });
+    }
+    // One row by its id: there, or Baserow's own "does not exist" (deleted, or in its trash).
+    const one = new RegExp(`^/api/database/rows/table/${TABLE}/(\\d+)/$`).exec(url.pathname);
+    if (one) {
+      if (opts.oneRow) return json({ error: 'ERROR', detail: 'no' }, opts.oneRow);
+      const found = state.rows.find((r) => r.id === Number(one[1]));
+      return found ? json(found) : json({ error: 'ERROR_ROW_DOES_NOT_EXIST', detail: `The row ${one[1]} does not exist.` }, 404);
     }
     return json({ error: 'ERROR_TABLE_DOES_NOT_EXIST' }, 404);
   }) as typeof fetch;
@@ -398,10 +405,11 @@ describe('when a row is ready', () => {
     // S01: the look-up with Cadence's own Microsoft permission is logged.
     expect(await prisma.auditLog.count({ where: { entityId: m.id, action: 'recording_looked_up', actorLabel: 'Baserow' } })).toBe(1);
 
-    // The next pass does not read it again, and makes no second meeting.
+    // The next pass lists it again, to notice it if it is deleted in Baserow (owner, 9 Dec 2026), but
+    // does not work it through again, and makes no second meeting.
     bs.state.calls.length = 0;
-    expect(await pass(bs)).toMatchObject({ read: 0, imported: 0, changed: false });
-    expect(bs.state.calls.some((c) => c.url.includes('filter__field_77__higher_than=11'))).toBe(true);
+    expect(await pass(bs)).toMatchObject({ read: 1, imported: 0, changed: false });
+    expect(bs.state.calls.some((c) => c.url.includes('filter__field_77__higher_than=10'))).toBe(true);
     expect(await prisma.meeting.count()).toBe(1);
   });
 
@@ -566,7 +574,9 @@ describe('a meeting Cadence already has', () => {
     // Even with something else missing: it is in Cadence already.
     bs.state.rows.push(row(60, { Product: '' }), row(61, { 'Meeting Date': 'Tuesday, December 1, 2026 at 9:00 AM CT', 'Meeting Outcome': 'no_recording' }));
     expect(await pass(bs)).toMatchObject({ duplicates: 1, imported: 1 });
-    expect(await stateOf(60)).toMatchObject({ status: 'DUPLICATE', meetingId: m.id, reason: 'Cadence already has a meeting with these prospects on this day' });
+    // It brings the recording and the team the meeting lacked: they are added to it (owner, 9 Dec 2026).
+    expect(await stateOf(60)).toMatchObject({ status: 'DUPLICATE', meetingId: m.id, reason: 'Cadence already had this meeting; added to it from this row: the recording; Alina Kolodny to our team' });
+    expect(await prisma.meeting.findUniqueOrThrow({ where: { id: m.id } })).toMatchObject({ title: 'Added by hand', sourceUrl: WEB_URL });
     // Another day is another meeting.
     expect(await stateOf(61)).toMatchObject({ status: 'IMPORTED' });
     expect(await prisma.meeting.count()).toBe(2);
@@ -655,6 +665,140 @@ describe('a meeting Cadence already has', () => {
     microsoft({ share: 401 });
     bs.state.rows.push(row(123, { 'Recording Link': LONG.replace('Intro%20with%20Acme', 'Call%20with%20Otto'), 'External Attendee': `${otto.name} (${otto.email})` }));
     expect(await pass(bs)).toMatchObject({ imported: 1 });
+  });
+
+  // Owner, 9 Dec 2026: "If there is extra info, then merge." Production: row 491 (no recording) was
+  // added, then row 492 sent the same meeting with its recording, which was dropped.
+  it('merges a second row for a meeting into it: the recording it lacked, our team and products it brings', async () => {
+    microsoft();
+    const bs = await switchOn();
+    bs.state.rows.push(row(130, { 'Meeting Outcome': 'no_recording', 'Recording Link': '' }));
+    expect(await pass(bs)).toMatchObject({ imported: 1 });
+    const made = await prisma.meeting.findFirstOrThrow({ include: { attendees: true } });
+    expect(made).toMatchObject({ sourceUrl: '', notRecorded: true, products: ['PHH'] });
+    bs.state.rows.push(row(131, { 'Our Team in a Call': 'Alina Kolodny, Pia Jalan', Product: 'PHH, Glynac' }));
+    expect(await pass(bs)).toMatchObject({ imported: 0, duplicates: 1 });
+    expect(await prisma.meeting.count()).toBe(1);
+    const merged = await prisma.meeting.findUniqueOrThrow({ where: { id: made.id }, include: { attendees: true } });
+    expect(merged).toMatchObject({ sourceUrl: WEB_URL, notRecorded: false, products: ['PHH', 'GLYNAC'], approval: null });
+    expect(merged.attendees.filter((a) => a.userId).map((a) => a.userId).sort()).toEqual([alina.id, pia.id].sort());
+    expect(await stateOf(131)).toMatchObject({ status: 'DUPLICATE', meetingId: made.id, reason: REASONS.merged(['the recording', 'Pia Jalan to our team', 'product Glynac']) });
+    expect(await prisma.auditLog.findFirst({ where: { entityId: made.id, action: 'updated' } })).toMatchObject({ details: { baserowRowId: 131, changes: { sourceUrl: { from: '', to: WEB_URL } } } });
+    // A third row with nothing new is a plain duplicate, and never replaces the recording.
+    bs.state.rows.push(row(132, { 'Recording Link': 'https://glynac-my.sharepoint.com/:v:/g/personal/pia_jalan/EYx1abc?e=Zt9q' }));
+    await pass(bs);
+    expect(await stateOf(132)).toMatchObject({ status: 'DUPLICATE', meetingId: made.id, reason: REASONS.duplicateDay });
+    expect((await prisma.meeting.findUniqueOrThrow({ where: { id: made.id } })).sourceUrl).toBe(WEB_URL);
+  });
+
+  it('holds a second row whose recording needs putting right, and leaves the meeting as it is', async () => {
+    microsoft();
+    const bs = await switchOn();
+    bs.state.rows.push(row(133, { 'Meeting Outcome': 'no_recording', 'Recording Link': '' }));
+    await pass(bs);
+    microsoft({ share: 403 });
+    const CUT_LINK = 'https://glynac-my.sharepoint.com/:v:/r/personal/vibin_krishna_acumen-strategy_com/Documents/Recordings/Tech%20Operation,%20Biz-ops%20and%20Data%20Squa';
+    bs.state.rows.push(row(134, { 'Recording Link': CUT_LINK }));
+    await pass(bs);
+    expect(await stateOf(134)).toMatchObject({ status: 'WAITING', problem: true });
+    expect((await stateOf(134))!.reason).toContain(`(${CUT_LINK.length} characters)`);
+    expect(await prisma.meeting.findFirstOrThrow()).toMatchObject({ sourceUrl: '', notRecorded: true });
+  });
+
+  // Owner, 9 Dec 2026: "delete in baserow means delete in cadence too".
+  it('deletes the meeting made from a row deleted in Baserow, from Cadence and the CRM', async () => {
+    microsoft();
+    const bs = await switchOn();
+    bs.state.rows.push(row(140), row(141, { 'External Attendee': `${otto.name} (${otto.email})`, 'Recording Link': 'https://glynac-my.sharepoint.com/:v:/g/personal/pia_jalan/EYotto?e=Ab12' }));
+    expect(await pass(bs)).toMatchObject({ imported: 2 });
+    const first = (await stateOf(140))!.meetingId!;
+    const before = await prisma.meeting.findUniqueOrThrow({ where: { id: first } });
+    vi.mocked(removeMeetingFromCrm).mockClear();
+    bs.state.rows.splice(bs.state.rows.findIndex((r) => r.id === 140), 1);
+    await pass(bs);
+    expect(await prisma.meeting.findUnique({ where: { id: first } })).toBeNull();
+    expect(vi.mocked(removeMeetingFromCrm)).toHaveBeenCalledWith(expect.objectContaining({ twentyMeetingId: before.twentyMeetingId }));
+    expect(await stateOf(140)).toMatchObject({ status: 'SKIPPED', reason: REASONS.deletedWithMeeting, meetingId: null });
+    expect(await prisma.auditLog.findFirst({ where: { entityId: first, action: 'deleted' } })).toMatchObject({ details: { baserowRowId: 140, deletedInBaserow: true } });
+    // The row still there keeps its meeting.
+    expect(await stateOf(141)).toMatchObject({ status: 'IMPORTED' });
+    expect(await prisma.meeting.count()).toBe(1);
+  });
+
+  it('deletes nothing when Baserow does not say the row is gone', async () => {
+    microsoft();
+    const bs = baserow({ oneRow: 500 });
+    expect(await saveBaserowConnection({ enabled: true, baseUrl: `${BASE}/`, tableId: TABLE, token: 'database-token' }, bs.impl)).toMatchObject({ ok: true });
+    bs.state.rows.push(row(150));
+    await pass(bs);
+    bs.state.rows.length = 0;
+    await pass(bs);
+    expect(await stateOf(150)).toMatchObject({ status: 'IMPORTED' });
+    expect(await prisma.meeting.count()).toBe(1);
+  });
+
+  it('keeps a meeting a deleted row was only linked to (already in Cadence)', async () => {
+    microsoft();
+    const bs = await switchOn();
+    bs.state.rows.push(row(150));
+    await pass(bs);
+    const m = (await prisma.meeting.findFirstOrThrow()).id;
+    bs.state.rows.push(row(151));
+    await pass(bs);
+    expect(await stateOf(151)).toMatchObject({ status: 'DUPLICATE', meetingId: m, reason: REASONS.duplicateDay });
+    bs.state.rows.splice(bs.state.rows.findIndex((r) => r.id === 151), 1);
+    await pass(bs);
+    expect(await stateOf(151)).toMatchObject({ status: 'DUPLICATE' });
+    expect(await prisma.meeting.findUnique({ where: { id: m } })).not.toBeNull();
+  });
+
+  // Tidying up after a resend: the first row is deleted as the duplicate, the second still stands.
+  it('keeps the meeting when another row sent for it is still in Baserow, and that row takes it over', async () => {
+    microsoft();
+    const bs = await switchOn();
+    bs.state.rows.push(row(170, { 'Meeting Outcome': 'no_recording', 'Recording Link': '' }));
+    await pass(bs);
+    const m = (await stateOf(170))!.meetingId!;
+    bs.state.rows.push(row(171));
+    await pass(bs);
+    expect(await stateOf(171)).toMatchObject({ status: 'DUPLICATE', meetingId: m });
+    bs.state.rows.splice(bs.state.rows.findIndex((r) => r.id === 170), 1);
+    await pass(bs);
+    expect(await prisma.meeting.findUnique({ where: { id: m } })).toMatchObject({ sourceUrl: WEB_URL });
+    expect(await stateOf(170)).toMatchObject({ status: 'SKIPPED', reason: REASONS.deletedMeetingKept(171) });
+    expect(await stateOf(171)).toMatchObject({ status: 'IMPORTED', meetingId: m });
+    // Then that row is deleted too: the meeting goes.
+    bs.state.rows.length = 0;
+    await pass(bs);
+    expect(await prisma.meeting.findUnique({ where: { id: m } })).toBeNull();
+    expect(await stateOf(171)).toMatchObject({ status: 'SKIPPED', reason: REASONS.deletedWithMeeting });
+  });
+
+  it('watches a row from when it became a meeting, not from when it was booked', async () => {
+    microsoft();
+    const bs = await switchOn();
+    // Booked on 1 Dec for a meeting on 30 Dec; its post-meeting form comes in on 30 Dec.
+    bs.state.rows.push(row(180, { 'Meeting Date': 'Wednesday, December 30, 2026 at 2:05 PM CT', 'Meeting Outcome': '' }));
+    await pass(bs, new Date('2026-12-01T16:00:00Z'));
+    bs.state.rows[bs.state.rows.length - 1] = row(180, { 'Meeting Date': 'Wednesday, December 30, 2026 at 2:05 PM CT', 'Meeting Outcome': 'no_recording', 'Recording Link': '' });
+    expect(await pass(bs, new Date('2026-12-30T22:00:00Z'))).toMatchObject({ imported: 1 });
+    const m = (await stateOf(180))!.meetingId!;
+    // Deleted in Baserow on 2 Jan: 32 days after the row was made, 3 after the meeting.
+    bs.state.rows.length = 0;
+    await pass(bs, new Date('2027-01-02T16:00:00Z'));
+    expect(await prisma.meeting.findUnique({ where: { id: m } })).toBeNull();
+  });
+
+  it('closes the ticket of a held row deleted in Baserow', async () => {
+    microsoft();
+    const bs = await switchOn();
+    bs.state.rows.push(row(160, { Product: '' }));
+    await pass(bs);
+    expect(await prisma.ticket.findFirstOrThrow({ where: { baserowRow: { is: { rowId: 160 } } } })).toMatchObject({ open: true });
+    bs.state.rows.length = 0;
+    await pass(bs);
+    expect(await stateOf(160)).toMatchObject({ status: 'SKIPPED', reason: REASONS.deleted });
+    expect(await prisma.ticket.findFirstOrThrow({ where: { details: { path: ['rowId'], equals: 160 } } })).toMatchObject({ open: false, outcome: 'left_out' });
   });
 
   it('does not bring back a meeting that was declined', async () => {

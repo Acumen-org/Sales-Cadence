@@ -53,6 +53,24 @@ async function get(c: BaserowConnection, path: string, fetchImpl: typeof fetch):
   }
 }
 
+/**
+ * Whether Baserow says a row is gone (deleted, or in its trash): true only on its own "row does not
+ * exist" answer, false when the row is there, null for anything else (no answer, refused, another
+ * 404), which leaves the row as it is. Deleting a meeting rests on it (owner, 9 Dec 2026).
+ */
+export async function rowGone(c: BaserowConnection, rowId: number, fetchImpl: typeof fetch = fetch): Promise<boolean | null> {
+  let res: Response;
+  try {
+    res = await fetchImpl(`${c.baseUrl}/api/database/rows/table/${c.tableId}/${rowId}/?user_field_names=true`, { headers: { authorization: `Token ${c.token}`, accept: 'application/json' }, signal: AbortSignal.timeout(TIMEOUT_MS), redirect: 'error', cache: 'no-store' });
+  } catch {
+    return null;
+  }
+  if (res.ok) return false;
+  if (res.status !== 404) return null;
+  const body = (await res.json().catch(() => ({}))) as { error?: unknown };
+  return body.error === 'ERROR_ROW_DOES_NOT_EXIST' ? true : null;
+}
+
 /** The table's fields: id, name and type. */
 export async function listFields(c: BaserowConnection, fetchImpl: typeof fetch = fetch): Promise<{ ok: true; fields: BaserowField[] } | Failed> {
   const answer = await get(c, `/api/database/fields/table/${c.tableId}/`, fetchImpl);

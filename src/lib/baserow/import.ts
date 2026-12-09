@@ -8,13 +8,13 @@ import { getSettings, type BaserowSettings } from '../settings';
 import { workspaceTimezone } from '../workspace';
 import { microsoftConfig } from '../auth/microsoft';
 import { DECLINED_WHERE } from '../meetings/approval';
-import { createMeeting, MeetingSchema, type MeetingFields } from '../meetings/create';
+import { addToMeeting, additionWords, createMeeting, deleteMeetingBy, MeetingSchema, type MeetingAdditions, type MeetingFields } from '../meetings/create';
 import { linkKey, linkNeedle } from '../meetings/link-key';
 import { extractRecordingUrl, parseMeetingLink } from '../meetings/providers';
 import { currentToken, mayReadFiles } from '../meetings/sharepoint-player';
 import { checkSourceLink } from '../meetings/library';
 import { isRecapLink, parseRecapLink, recapRecording, type RecapIds } from '../meetings/teams-recap';
-import { cleanBaserowUrl, listFields, listRows, type BaserowConnection, type Failed } from './client';
+import { cleanBaserowUrl, listFields, listRows, rowGone, type BaserowConnection, type Failed } from './client';
 import { matchBooker, matchTeam, ownerAsBooker, type TeamUser } from './match';
 import { FIELDS, ROW_ID_FIELD, parseRow, type FieldKey, type ListedPerson, type ParsedRow } from './parse';
 import { REASONS, joinReasons, personWords, problem, type Problem } from './reasons';
@@ -41,6 +41,10 @@ export const BASEROW_STATUS_KEY = 'baserowImportStatus';
 export const WAIT_DAYS = 30;
 /** Meetings made in one pass; the rest wait five minutes, so a backlog never holds up the worker. */
 const MAX_IMPORTS = 10;
+/** How long a row made into a meeting is watched for being deleted in Baserow (owner, 9 Dec 2026). */
+export const WATCH_DAYS = 30;
+/** Rows found deleted in one pass; more wait for the next passes, five minutes apart. */
+const MAX_DELETES = 10;
 
 export type FieldCheck = { at: string; found: string[]; missing: string[]; rowIdField: boolean };
 export type PassStats = { read: number; imported: number; duplicates: number; skipped: number; held: number; waiting: number };
@@ -107,6 +111,8 @@ export type Decision =
   | { status: 'WAITING'; reason: string; /** Something Biz Ops should put right (a ticket); false for what clears by itself. */ problem: boolean; problems: Problem[] }
   | { status: 'SKIPPED'; reason: string }
   | { status: 'DUPLICATE'; reason: string; meetingId: string }
+  /** Cadence has the meeting, and the row brings something it lacks (owner, 9 Dec 2026: "then merge"). */
+  | { status: 'MERGE'; meetingId: string; add: MeetingAdditions; lookedUp: Ready['lookedUp'] }
   | { status: 'READY'; ready: Ready };
 
 type GraphAccess = { token: string } | { wait: Problem; problem: boolean };
@@ -274,7 +280,8 @@ export async function evaluateRow(row: ParsedRow, ctx: PassContext, graphFetch: 
   // Already in Cadence, whatever else the row lacks: same prospects, same day.
   if (row.day && prospects.ids.length && !prospects.problems.length) {
     const twin = await sameDayMeeting(prospects.ids, row.day);
-    if (twin) return { status: 'DUPLICATE', meetingId: twin.id, reason: twin.declined ? REASONS.duplicateDeclined : REASONS.duplicateDay };
+    if (twin?.declined) return { status: 'DUPLICATE', meetingId: twin.id, reason: REASONS.duplicateDeclined };
+    if (twin) return mergeInto(twin.id, row, row.day, team.userIds, prospects.ids, ctx, graphFetch);
   }
 
   if (!row.productsText) problems.push(problem('noProduct'));
@@ -286,13 +293,31 @@ export async function evaluateRow(row: ParsedRow, ctx: PassContext, graphFetch: 
   // A booker left unknown always comes with a reason: a prospect's, or its own.
   if (problems.length || !booker || !row.day) return hold(problems);
 
+  const recording = await recordingOf(row, link, row.day, prospects.ids, ctx, graphFetch, null);
+  if ('status' in recording) return recording;
+  const { sourceUrl, lookedUp } = recording;
+  // The form's own validation, on the same fields.
+  const parsed = MeetingSchema.safeParse({ title: row.title.slice(0, 200), sourceUrl, bookedById: booker.id, occurredAt: row.day, products: row.products.known, transcript: null, notRecorded });
+  if (!parsed.success) return hold([problem('notSaved', issueText(parsed.error.issues))]);
+  return { status: 'READY', ready: { fields: parsed.data, teamIds: team.userIds, prospectIds: prospects.ids, guests: team.guests, lookedUp, scheduledBy: 'scheduler' in named ? named.scheduler.name : null } };
+}
+
+const holdFor = (problems: Problem[]): Decision => ({ status: 'WAITING', reason: joinReasons(problems), problem: true, problems });
+const busy = (reason: string): Decision => ({ status: 'WAITING', reason, problem: false, problems: [] });
+
+/**
+ * The recording a row names, checked with Microsoft: its address to keep, or why the row waits. Also
+ * for a row merged into a meeting Cadence has (`twinId`): the recording on that meeting is no other's.
+ */
+async function recordingOf(row: ParsedRow, link: Link, day: LocalDate, prospectIds: string[], ctx: PassContext, graphFetch: typeof fetch, twinId: string | null): Promise<{ sourceUrl: string; lookedUp: Ready['lookedUp'] } | Decision> {
+  const hold = holdFor;
   let sourceUrl = link.kind === 'url' ? link.url : '';
   let lookedUp: Ready['lookedUp'] = null;
   if (link.kind === 'recap') {
     const access = await ctx.graph();
-    if ('wait' in access) return access.problem ? hold([access.wait]) : { status: 'WAITING', reason: access.wait.text, problem: false, problems: [] };
+    if ('wait' in access) return access.problem ? hold([access.wait]) : busy(access.wait.text);
     const answer = await recapRecording(link.ids, access.token, graphFetch);
-    if (!answer) return { status: 'WAITING', reason: REASONS.microsoftBusy, problem: false, problems: [] };
+    if (!answer) return busy(REASONS.microsoftBusy);
     if ('refused' in answer) return hold([problem('microsoftRefused', answer.refused)]);
     if ('gone' in answer) return hold([problem('microsoftGone', answer.why, extractRecordingUrl(row.recordingLink).trim())]);
     if ('notRecording' in answer) return hold([problem('notRecording')]);
@@ -301,7 +326,7 @@ export async function evaluateRow(row: ParsedRow, ctx: PassContext, graphFetch: 
     // workspace time, and a meeting is never recorded before it happens; one that runs past midnight
     // makes its file the next day.
     const made = answer.recordedAt ? toLocalDate(answer.recordedAt, workspaceTimezone()) : null;
-    if (made && (made < row.day || made > addDays(row.day, 1))) return hold([problem('recordingOtherDay', answer.name, dayWords(made), dayWords(row.day))]);
+    if (made && (made < day || made > addDays(day, 1))) return hold([problem('recordingOtherDay', answer.name, dayWords(made), dayWords(day))]);
     sourceUrl = answer.webUrl;
     lookedUp = { ...link.ids, name: answer.name };
   }
@@ -313,11 +338,11 @@ export async function evaluateRow(row: ParsedRow, ctx: PassContext, graphFetch: 
     const access = await ctx.graph();
     if ('token' in access) {
       const found = await checkSourceLink(link.url, access.token, graphFetch);
-      if (!found) return { status: 'WAITING', reason: REASONS.microsoftBusy, problem: false, problems: [] };
-      if (found && 'notFound' in found) return hold([problem('linkNotFound', found.notFound, link.url)]);
-      if (found && 'name' in found && found.createdAt) {
+      if (!found) return busy(REASONS.microsoftBusy);
+      if ('notFound' in found) return hold([problem('linkNotFound', found.notFound, link.url)]);
+      if ('name' in found && found.createdAt) {
         const made = toLocalDate(found.createdAt, workspaceTimezone());
-        if (made < row.day || made > addDays(row.day, 1)) return hold([problem('recordingOtherDay', found.name, dayWords(made), dayWords(row.day))]);
+        if (made < day || made > addDays(day, 1)) return hold([problem('recordingOtherDay', found.name, dayWords(made), dayWords(day))]);
       }
     }
   }
@@ -325,13 +350,46 @@ export async function evaluateRow(row: ParsedRow, ctx: PassContext, graphFetch: 
     // The same recording on a meeting with one of these prospects is that meeting; on one with only
     // others it is a recording put on the wrong row, which someone must look at.
     const other = await sameRecordingMeeting(sourceUrl);
-    if (other && other.prospectIds.some((id) => prospects.ids.includes(id))) return { status: 'DUPLICATE', meetingId: other.id, reason: REASONS.duplicateRecording };
-    if (other) return hold([problem('recordingTaken', other.title, dayWords(toLocalDate(other.occurredAt, workspaceTimezone())))]);
+    if (other && other.id !== twinId) {
+      if (other.prospectIds.some((id) => prospectIds.includes(id))) return { status: 'DUPLICATE', meetingId: other.id, reason: REASONS.duplicateRecording };
+      return hold([problem('recordingTaken', other.title, dayWords(toLocalDate(other.occurredAt, workspaceTimezone())))]);
+    }
   }
-  // The form's own validation, on the same fields.
-  const parsed = MeetingSchema.safeParse({ title: row.title.slice(0, 200), sourceUrl, bookedById: booker.id, occurredAt: row.day, products: row.products.known, transcript: null, notRecorded });
-  if (!parsed.success) return hold([problem('notSaved', issueText(parsed.error.issues))]);
-  return { status: 'READY', ready: { fields: parsed.data, teamIds: team.userIds, prospectIds: prospects.ids, guests: team.guests, lookedUp, scheduledBy: 'scheduler' in named ? named.scheduler.name : null } };
+  return { sourceUrl, lookedUp };
+}
+
+/**
+ * A row for a meeting Cadence has (same prospects, same day). Owner, 9 Dec 2026: "If there is extra
+ * info, then merge": what the row brings and the meeting lacks is added (its recording only when the
+ * meeting has none, checked as a new meeting's is); nothing else on the meeting changes. A recording
+ * that needs putting right holds the row with a ticket, as for a new meeting; with nothing to add it
+ * is a plain duplicate, as before.
+ */
+async function mergeInto(meetingId: string, row: ParsedRow, day: LocalDate, teamIds: string[], prospectIds: string[], ctx: PassContext, graphFetch: typeof fetch): Promise<Decision> {
+  const plain: Decision = { status: 'DUPLICATE', meetingId, reason: REASONS.duplicateDay };
+  const m = await prisma.meeting.findUnique({ where: { id: meetingId }, select: { sourceUrl: true, products: true, attendees: { select: { userId: true, personId: true, prospect: true } } } });
+  if (!m) return plain;
+  const team = new Set(m.attendees.flatMap((a) => (a.userId && !a.prospect ? [a.userId] : [])));
+  const prospects = new Set(m.attendees.flatMap((a) => (a.prospect && a.personId ? [a.personId] : [])));
+  const add: MeetingAdditions = {
+    sourceUrl: '',
+    teamIds: teamIds.filter((id) => !team.has(id)),
+    prospectIds: prospectIds.filter((id) => !prospects.has(id)),
+    products: row.products.known.filter((p) => !m.products.includes(p)),
+  };
+  let lookedUp: Ready['lookedUp'] = null;
+  if (!m.sourceUrl.trim() && 'outcome' in row.outcome && row.outcome.outcome === 'recording_available') {
+    const link = classifyRecordingLink(row.recordingLink);
+    if (link.kind === 'bad') return holdFor([problem('notRecording')]);
+    if (link.kind !== 'empty') {
+      const found = await recordingOf(row, link, day, prospectIds, ctx, graphFetch, meetingId);
+      if ('status' in found) return found;
+      add.sourceUrl = found.sourceUrl;
+      lookedUp = found.lookedUp;
+    }
+  }
+  if (!add.sourceUrl && !add.teamIds.length && !add.prospectIds.length && !add.products.length) return plain;
+  return { status: 'MERGE', meetingId, add, lookedUp };
 }
 
 // ---------------------------------------------------------------------------
@@ -375,11 +433,20 @@ export async function runBaserowImport(opts: { now?: Date; fetchImpl?: typeof fe
   if (check.fields.missing.length) return finish(missingFieldsError(check.fields.missing), check.fields);
 
   // From just below the lowest row still waiting, or past everything seen; never below the starting point.
-  const [lowestWaiting, highestSeen] = await Promise.all([
+  // Also from the lowest row made into a meeting in the last WATCH_DAYS, so a row deleted in Baserow
+  // since is noticed and its meeting deleted (owner, 9 Dec 2026).
+  const watchFrom = new Date(now.getTime() - WATCH_DAYS * 86_400_000);
+  const [lowestWaiting, highestSeen, lowestWatched] = await Promise.all([
     prisma.baserowMeetingRow.aggregate({ where: { tableId, status: 'WAITING' }, _min: { rowId: true } }),
     prisma.baserowMeetingRow.aggregate({ where: { tableId }, _max: { rowId: true } }),
+    // From when it became a meeting: the row itself is made at booking, weeks before.
+    prisma.baserowMeetingRow.aggregate({ where: { tableId, status: 'IMPORTED', meeting: { is: { createdAt: { gte: watchFrom } } } }, _min: { rowId: true } }),
   ]);
-  const above = Math.max(watermark, lowestWaiting._min.rowId !== null ? lowestWaiting._min.rowId - 1 : highestSeen._max.rowId ?? 0);
+  const from = Math.min(
+    lowestWaiting._min.rowId !== null ? lowestWaiting._min.rowId - 1 : highestSeen._max.rowId ?? 0,
+    lowestWatched._min.rowId !== null ? lowestWatched._min.rowId - 1 : Number.MAX_SAFE_INTEGER,
+  );
+  const above = Math.max(watermark, from);
   const listed = await listRows(c, { above, rowIdFieldId: check.rowIdFieldId }, opts.fetchImpl);
   if (!listed.ok) return finish(listed.error, check.fields);
   const rows = listed.rows.filter((r) => r.id > watermark);
@@ -402,6 +469,18 @@ export async function runBaserowImport(opts: { now?: Date; fetchImpl?: typeof fe
     const still = { tableId, rowId: row.id, status: 'WAITING' as const };
     try {
       let decision = await evaluateRow(row, ctx, opts.graphFetch);
+      if (decision.status === 'MERGE') {
+        const { meetingId, lookedUp } = decision;
+        const merged = await addToMeeting(meetingId, decision.add, { system: BASEROW_ACTOR, details: { baserowRowId: row.id, baserowTableId: tableId, mergedFromRow: true } });
+        if (merged.ok) {
+          const words = additionWords(merged.added, { team: new Map(ctx.users.map((u) => [u.id, u.name])) });
+          if (lookedUp && merged.added.sourceUrl) await logAudit({ entityType: 'meeting', entityId: meetingId, action: 'recording_looked_up', actor: BASEROW_ACTOR, details: { driveId: lookedUp.driveId, title: lookedUp.name, baserowRowId: row.id } });
+          decision = { status: 'DUPLICATE', meetingId, reason: words.length ? REASONS.merged(words) : REASONS.duplicateDay };
+        } else {
+          const why = problem('notSaved', merged.error);
+          decision = { status: 'WAITING', reason: why.text, problem: true, problems: [why] };
+        }
+      }
       if (decision.status === 'READY') {
         const { ready } = decision;
         const saved = await createMeeting(
@@ -450,6 +529,38 @@ export async function runBaserowImport(opts: { now?: Date; fetchImpl?: typeof fe
   // Rows that waited 30 days, also those Baserow no longer returns (deleted there).
   const stale = await prisma.baserowMeetingRow.findMany({ where: { tableId, status: 'WAITING', firstSeenAt: { lte: expiry } }, select: { rowId: true, reason: true } });
   for (const s of stale) stats.skipped += (await prisma.baserowMeetingRow.updateMany({ where: { tableId, rowId: s.rowId, status: 'WAITING' }, data: { status: 'SKIPPED', reason: REASONS.expired(s.reason), problem: false } })).count;
+
+  // Owner, 9 Dec 2026: "delete in baserow means delete in cadence too". A row read above `above` that
+  // Baserow no longer lists is asked for by itself; only Baserow's own "row does not exist" counts.
+  // A meeting made from it is deleted, unless another row for the same meeting (one that was resent
+  // and merged into it) is still in Baserow: that row then stands for the meeting. One a row was only
+  // linked to (already in Cadence) stays. Not sure of an answer: nothing is done until the next pass.
+  const listedIds = rows.map((r) => r.id);
+  const listedSet = new Set(listedIds);
+  const unlisted = await prisma.baserowMeetingRow.findMany({ where: { tableId, rowId: { gt: above, notIn: listedIds }, status: { in: ['WAITING', 'IMPORTED'] } }, orderBy: { rowId: 'asc' }, take: MAX_DELETES, select: { rowId: true, status: true, meetingId: true } });
+  for (const u of unlisted) {
+    if ((await rowGone(c, u.rowId, opts.fetchImpl)) !== true) continue;
+    let reason: string = REASONS.deleted;
+    if (u.status === 'IMPORTED' && u.meetingId) {
+      const others = await prisma.baserowMeetingRow.findMany({ where: { tableId, meetingId: u.meetingId, rowId: { not: u.rowId }, status: { in: ['IMPORTED', 'DUPLICATE'] } }, orderBy: { rowId: 'asc' }, select: { rowId: true } });
+      let heir: number | null = null;
+      let unsure = false;
+      for (const o of others) {
+        const gone = listedSet.has(o.rowId) ? false : await rowGone(c, o.rowId, opts.fetchImpl);
+        if (gone === false) { heir = o.rowId; break; }
+        if (gone === null) unsure = true;
+      }
+      if (heir === null && unsure) continue;
+      if (heir !== null) {
+        // The row still there takes the meeting over: deleting that one deletes the meeting.
+        await prisma.baserowMeetingRow.updateMany({ where: { tableId, rowId: heir, meetingId: u.meetingId }, data: { status: 'IMPORTED', lastCheckedAt: now } });
+        reason = REASONS.deletedMeetingKept(heir);
+      } else if (await deleteMeetingBy(u.meetingId, { system: BASEROW_ACTOR, details: { baserowRowId: u.rowId, baserowTableId: tableId, deletedInBaserow: true } })) {
+        reason = REASONS.deletedWithMeeting;
+      }
+    }
+    stats.skipped += (await prisma.baserowMeetingRow.updateMany({ where: { tableId, rowId: u.rowId, status: u.status }, data: { status: 'SKIPPED', reason, problem: false, meetingId: null, lastCheckedAt: now } })).count;
+  }
 
   // Every row that is no longer held, however it got there, has its ticket closed with what became of it.
   await closeSettledRowTickets(now);
