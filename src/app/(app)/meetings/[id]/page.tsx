@@ -18,7 +18,7 @@ import { meetingDay } from '@/lib/meetings/day';
 import { parseAnalysis } from '@/lib/meetings/analysis';
 import { isTimedTranscript, parseTranscript, talkShare } from '@/lib/meetings/transcript';
 import { parseMeetingLink, platformLabel } from '@/lib/meetings/providers';
-import { addRecordingLinkAction, canManageMeetingAction, deleteMeetingAction, saveTranscriptAction } from '@/lib/actions/meetings';
+import { addRecordingLinkAction, canDeleteMeetingAction, canManageMeetingAction, deleteMeetingAction, saveTranscriptAction } from '@/lib/actions/meetings';
 import { ActionButton, ActionForm } from '@/components/action-form';
 import { attendeeIsExternal } from '@/lib/meetings-query';
 import { MeetingAnalysisPanel } from '@/components/meetings/meeting-analysis';
@@ -74,6 +74,8 @@ export default async function MeetingPage({ params, searchParams }: { params: Pr
   const untimed = Boolean(meeting.transcript) && !isTimedTranscript(cues);
   // A declined meeting is read only until it is added back.
   const mayEdit = !declined && (await canManageMeetingAction(id));
+  // Biz Ops delete meetings without editing them (owner, 10 Dec 2026).
+  const mayDelete = mayEdit || (!declined && (await canDeleteMeetingAction(id)));
   const { rules } = await getSettings();
   // Externality follows the address and the current domain list, not the flag stored at creation.
   meeting.attendees = meeting.attendees.map((a) => ({ ...a, external: attendeeIsExternal(a, rules.internalDomains) }));
@@ -113,7 +115,7 @@ export default async function MeetingPage({ params, searchParams }: { params: Pr
                   Edit
                 </Link>
               ) : null}
-              {mayEdit ? (
+              {mayDelete ? (
                 <ActionButton action={deleteMeetingAction} payload={{ meetingId: meeting.id }} className="btn-ghost btn-sm text-red-600" confirm={deleteMeetingConfirm({ title: meeting.title, inCrm: Boolean(meeting.twentyMeetingId || meeting.twentyNoteId) })}>
                   Delete
                 </ActionButton>

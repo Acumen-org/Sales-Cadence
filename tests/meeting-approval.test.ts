@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { User } from '@prisma/client';
 import { prisma } from '@/lib/db';
 import type { SessionUser } from '@/lib/auth/current-user';
-import { addRecordingLinkAction, createMeetingAction, updateMeetingAction } from '@/lib/actions/meetings';
+import { addRecordingLinkAction, canDeleteMeetingAction, canManageMeetingAction, createMeetingAction, deleteMeetingAction, updateMeetingAction } from '@/lib/actions/meetings';
 import { addMeetingBackAction, approveMeetingAction, declineMeetingAction } from '@/lib/actions/meeting-approval';
 import { approvalList, askForMeetingsSince, mayOpenDeclined, meetingsTabCounts, waitingForMe } from '@/lib/meetings/approval';
 import { canApproveMeeting } from '@/lib/auth/rbac';
@@ -54,6 +54,29 @@ beforeEach(async () => {
   Object.assign(pods, {
     [sam.id]: [b.pods.Alisa.id], [bea.id]: [], [b.users.ria.id]: [],
     [b.users.alisa.id]: [b.pods.Alisa.id], [b.users.karson.id]: [b.pods.Alisa.id], [b.users.daniel.id]: [b.pods.Leigh.id],
+  });
+});
+
+// Owner, 10 Dec 2026: "biz ops has permission to delete meetings too".
+describe('Biz Ops delete meetings', () => {
+  it('Biz Ops delete any meeting, from Cadence and the CRM, but still do not edit one', async () => {
+    const { meeting } = await add(b.users.karson);
+    as(bea);
+    expect(await canDeleteMeetingAction(meeting.id)).toBe(true);
+    expect(await canManageMeetingAction(meeting.id)).toBe(false);
+    expect(await updateMeetingAction(withPeople(form({ meetingId: meeting.id, title: 'Renamed by Biz Ops' }), b.users.karson.id, ['person-01']))).toMatchObject({ ok: false });
+    expect(await deleteMeetingAction(payload(meeting.id))).toMatchObject({ ok: true, message: 'Meeting deleted.' });
+    expect(await prisma.meeting.findUnique({ where: { id: meeting.id } })).toBeNull();
+    expect(vi.mocked(removeMeetingFromCrm)).toHaveBeenCalled();
+    expect(await prisma.auditLog.findFirst({ where: { entityId: meeting.id, action: 'deleted' } })).toMatchObject({ actorId: bea.id });
+  });
+
+  it('an FO of another pod still may not delete it, and is told who may', async () => {
+    const { meeting } = await add(b.users.karson);
+    as(b.users.daniel);
+    expect(await canDeleteMeetingAction(meeting.id)).toBe(false);
+    expect(await deleteMeetingAction(payload(meeting.id))).toMatchObject({ ok: false, error: expect.stringContaining('Biz Ops') });
+    expect(await prisma.meeting.findUnique({ where: { id: meeting.id } })).not.toBeNull();
   });
 });
 
