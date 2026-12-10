@@ -129,8 +129,8 @@ test('a reached call can end with no next step, and the form asks why', async ({
   await form.getByRole('radio', { name: 'The advisor', exact: true }).click();
   await form.getByRole('radio', { name: 'Wants information', exact: true }).click();
   await form.getByRole('radio', { name: '5', exact: true }).click();
-  await form.getByLabel(/What was said/).fill('Only wanted the event tickets');
-  await form.getByLabel('Next step').selectOption('none');
+  await form.getByRole('textbox', { name: 'What was said' }).fill('Only wanted the event tickets');
+  await form.getByRole('combobox', { name: 'Next step', exact: true }).selectOption('none');
   const why = form.getByLabel(/Why no next step/);
   await expect(why).toBeVisible();
   await expect(form.getByRole('button', { name: 'Save' })).toBeDisabled();
