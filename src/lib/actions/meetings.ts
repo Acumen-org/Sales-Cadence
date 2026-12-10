@@ -7,7 +7,7 @@ import { z } from 'zod';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../db';
 import { requireUser, toActor, type SessionUser } from '../auth/current-user';
-import { isAdmin, isPodLeader, canApproveMeeting, canCreateMeeting, ROLES_NEEDING_POD, whyNotManageMeeting } from '../auth/rbac';
+import { isAdmin, isPodLeader, canApproveMeeting, canCreateMeeting, canDeleteAnyMeeting, ROLES_NEEDING_POD, whyNotDeleteMeeting, whyNotManageMeeting } from '../auth/rbac';
 import { logAudit, userActor } from '../audit';
 import { inspectLink } from '../meetings/resolve-media';
 import type { AttendeeSelection } from '../meetings/attendees';
@@ -47,6 +47,17 @@ async function mayManageMeeting(user: SessionUser, meeting: { id: string; create
     AND: [{ OR: [{ podOwner: { in: pods.map((p) => p.podOwnerValue) } }, { enrollments: { some: { podId: { in: user.podIds } } } }] }],
   } });
   return count > 0;
+}
+
+/** Whoever may manage a meeting may delete it, and so may Biz Ops (owner, 10 Dec 2026). */
+async function mayDeleteMeeting(user: SessionUser, meeting: { id: string; createdById: string | null; companyId: string | null }): Promise<boolean> {
+  return canDeleteAnyMeeting(toActor(user)) || mayManageMeeting(user, meeting);
+}
+
+export async function canDeleteMeetingAction(meetingId: string): Promise<boolean> {
+  const user = await requireUser();
+  const meeting = await prisma.meeting.findUnique({ where: { id: meetingId }, select: { id: true, createdById: true, companyId: true } });
+  return meeting ? mayDeleteMeeting(user, meeting) : false;
 }
 
 export async function canManageMeetingAction(meetingId: string): Promise<boolean> {
@@ -377,7 +388,7 @@ export async function deleteMeetingAction(formData: FormData): Promise<ActionRes
   const id = String(formData.get('meetingId') ?? '');
   const existing = await prisma.meeting.findUnique({ where: { id }, include: { attendees: { select: { personId: true, prospect: true } } } });
   if (!existing || existing.review === 'DISMISSED') return { ok: false, error: 'Meeting not found.' };
-  if (!(await mayManageMeeting(user, existing))) return { ok: false, error: whyNotManageMeeting(toActor(user), 'delete this meeting') };
+  if (!(await mayDeleteMeeting(user, existing))) return { ok: false, error: whyNotDeleteMeeting(toActor(user)) };
   await prisma.meeting.delete({ where: { id } });
   if (existing.approval === 'WAITING') await settleApprovalAsks(id, 'deleted');
   await logAudit({ entityType: 'meeting', entityId: id, action: 'deleted', actor: userActor(user), details: { title: existing.title } });

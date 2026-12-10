@@ -230,7 +230,14 @@ export function whyNotApproveMeeting(a: Actor, m: MeetingApprovalRef, bookerName
   return `Only the Sales Leader of ${bookerName ? `${bookerName}'s` : 'the booking FO\'s'} pod, and admins, can approve or decline this meeting.`;
 }
 
-/** `what` is the action, as in "delete this meeting". */
+/** Owner, 10 Dec 2026: Biz Ops may delete any meeting (they still do not edit one). */
+export const canDeleteAnyMeeting = (a: Actor) => isBizOps(a);
+
+export function whyNotDeleteMeeting(_a: Actor): string {
+  return 'Only the person who recorded this meeting, admins, Biz Ops, and the Senior FOs, Sales Leaders and Pod Managers of a pod whose contact attended can delete this meeting.';
+}
+
+/** `what` is the action, as in "edit this meeting". */
 export function whyNotManageMeeting(_a: Actor, what: string): string {
   return `Only the person who recorded this meeting, admins, and the Senior FOs, Sales Leaders and Pod Managers of a pod whose contact attended can ${what}.`;
 }
