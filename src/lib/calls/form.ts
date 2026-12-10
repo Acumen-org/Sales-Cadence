@@ -24,6 +24,7 @@ import { talkWords, zonedInstant } from './words';
 import { recordCallTouch } from './call-log';
 import { formOwnerChoices } from './form-owner';
 import { assignContact } from '../sandbox/contacts';
+import { cleanAnswers, missingAnswer, outcomeOf, type CallAnswers } from './answers';
 
 /**
  * The post-call form (plan section 10, cold outreach PLAN 4.6): after every call, and a call is
@@ -95,10 +96,13 @@ export type CallFormInput = {
   claim?: boolean | null;
   /** An owned cold contact given to someone else in its pod from the form (owner, 10 Nov 2026). */
   newOwnerId?: string | null;
+  /** The form's questions (owner, 9 Dec 2026). When given, the outcome is worked out from them, never taken from `outcome`. */
+  answers?: CallAnswers | null;
 };
 export type CallFormValue = {
   outcome: string; rating: number | null; notes: string | null; nextStep: NextStepKey; nextStepDate: string | null; interest: string | null;
   productsDiscussed: string[]; decisionMaker: string | null; what: string | null; meetingTime: string | null; noNextStepReason: string | null;
+  answers: CallAnswers | null;
 };
 
 /**
@@ -124,13 +128,22 @@ export type FormRulesContext = {
   noSubject?: boolean;
   /** B004: the person or contact can take no next step now (opted out, removed, moved, Do not contact). */
   subjectGone?: boolean;
+  /** They called us: the questions are who you spoke to. */
+  incoming?: boolean;
 };
 
 export function validateCallForm(input: CallFormInput, ctx: FormRulesContext): { ok: true; value: CallFormValue } | { ok: false; error: string; field: string } {
-  const outcome = callOutcomes(ctx.rules).find((o) => o.key === input.outcome);
-  if (!outcome) return { ok: false, error: 'Pick the outcome of the call.', field: 'outcome' };
+  // Owner, 9 Dec 2026: the questions decide the outcome; one still unanswered is named.
+  const answers = input.answers ? cleanAnswers(input.answers, Boolean(ctx.incoming)) : null;
+  if (answers) {
+    const gap = missingAnswer(answers, Boolean(ctx.incoming));
+    if (gap) return { ok: false, error: gap, field: 'answers' };
+  }
+  const outcomeKey = answers ? outcomeOf(answers, Boolean(ctx.incoming)) : input.outcome;
+  const outcome = callOutcomes(ctx.rules).find((o) => o.key === outcomeKey);
+  if (!outcome) return { ok: false, error: answers ? `Settings > Rules has no "${outcomeKey}" call outcome, so this call cannot be saved. Ask an admin to add it back.` : 'Pick the outcome of the call.', field: 'outcome' };
   // B025: a call with talk time was picked up; No answer and Busy are not what happened.
-  if (SILENT_OUTCOMES.has(outcome.key) && (ctx.talkSec ?? 0) >= (ctx.connectSeconds ?? 30)) return { ok: false, error: `This call lasted ${talkWords(ctx.talkSec)}, so someone picked up. Pick Voicemail, Gatekeeper, Line connected with no conversation, or what was said.`, field: 'outcome' };
+  if (SILENT_OUTCOMES.has(outcome.key) && (ctx.talkSec ?? 0) >= (ctx.connectSeconds ?? 30)) return { ok: false, error: answers ? `This call lasted ${talkWords(ctx.talkSec)}, so someone or something picked up: it was not ${answers.who === 'busy' ? 'busy' : 'left ringing'}. Pick who answered.` : `This call lasted ${talkWords(ctx.talkSec)}, so someone picked up. Pick Voicemail, Gatekeeper, Line connected with no conversation, or what was said.`, field: 'outcome' };
   const rating = input.rating == null || (input.rating as unknown) === '' ? null : Number(input.rating);
   const notes = input.notes?.trim() || null;
   // M46: notes too long are refused, never cut short without a word.
@@ -178,7 +191,7 @@ export function validateCallForm(input: CallFormInput, ctx: FormRulesContext): {
   if (what && what.length > 200) return { ok: false, error: 'Keep the next step under 200 characters.', field: 'what' };
   if (input.interest && !(INTEREST as readonly string[]).includes(input.interest)) return { ok: false, error: 'Interest is hot, warm or cold.', field: 'interest' };
   if (input.decisionMaker && !(DECISION_MAKER as readonly string[]).includes(input.decisionMaker)) return { ok: false, error: 'Decision maker is yes, no or unknown.', field: 'decisionMaker' };
-  return { ok: true, value: { outcome: outcome.key, rating: outcome.answered ? rating : null, notes, nextStep: step.key as NextStepKey, nextStepDate: dated(step.key) ? date : null, interest: input.interest || null, productsDiscussed: [...new Set(input.productsDiscussed ?? [])].slice(0, 10), decisionMaker: input.decisionMaker || null, what: dated(step.key) ? what : null, meetingTime, noNextStepReason: reasonNeeded ? reason : null } };
+  return { ok: true, value: { outcome: outcome.key, rating: outcome.answered ? rating : null, notes, nextStep: step.key as NextStepKey, nextStepDate: dated(step.key) ? date : null, interest: input.interest || null, productsDiscussed: [...new Set(input.productsDiscussed ?? [])].slice(0, 10), decisionMaker: input.decisionMaker || null, what: dated(step.key) ? what : null, meetingTime, noNextStepReason: reasonNeeded ? reason : null, answers } };
 }
 
 const pendingInclude = { person: { select: { firstName: true, lastName: true } }, sandboxContact: { select: { firstName: true, lastName: true } } } as const;
@@ -261,7 +274,7 @@ export async function submitCallForm(callId: string, input: CallFormInput, user:
   const running = await runningEnrollment(subject);
   const open = await openStepAfter(subject, closes);
   // B026: with nobody to set it on, no next step can be kept; the rep says who it was first.
-  const valid = validateCallForm(input, { rules: settings.rules, today, talkSec: call.talkSec, connectSeconds: settings.calling.connectSeconds, inCampaign: Boolean(running), hasOpenStep: Boolean(open), noSubject: !hasSubject, subjectGone: hasSubject && (await subjectGone(subject)) });
+  const valid = validateCallForm(input, { rules: settings.rules, today, talkSec: call.talkSec, connectSeconds: settings.calling.connectSeconds, inCampaign: Boolean(running), hasOpenStep: Boolean(open), noSubject: !hasSubject, subjectGone: hasSubject && (await subjectGone(subject)), incoming: call.direction === 'INBOUND' });
   if (!valid.ok) return valid;
   const v = valid.value;
   const actor: AuditActor & { id: string } = { type: 'USER', id: user.id, label: user.name };
@@ -331,7 +344,7 @@ export async function submitCallForm(callId: string, input: CallFormInput, user:
     const claimed = await tx.callLog.updateMany({ where: { id: callId, formDoneAt: null, discardedAt: null }, data: { formDoneAt: now, formDueAt: call.formDueAt ?? now, ...(call.direction === 'INBOUND' ? {} : linkData(closes)) } });
     if (!claimed.count) return null;
     const audience = call.audience ?? await audienceFor(subject, tx);
-    return tx.callForm.create({ data: { callId, userId: user.id, outcome: v.outcome, rating: v.rating, notes: v.notes, nextStep: v.nextStep, nextStepDate: v.nextStepDate, nextStepLabel: v.what, noNextStepReason: v.noNextStepReason, interest: v.interest, productsDiscussed: v.productsDiscussed, decisionMaker: v.decisionMaker, flags, submittedAt: now, audience } });
+    return tx.callForm.create({ data: { callId, userId: user.id, outcome: v.outcome, rating: v.rating, notes: v.notes, nextStep: v.nextStep, nextStepDate: v.nextStepDate, nextStepLabel: v.what, noNextStepReason: v.noNextStepReason, interest: v.interest, productsDiscussed: v.productsDiscussed, decisionMaker: v.decisionMaker, flags, submittedAt: now, audience, ...answerColumns(v.answers) } });
   });
   if (!form) return { ok: false, error: 'This call already has its form: it was saved, perhaps in another tab. Copy anything you typed that is not in it.' };
   if (flags.includes('long_voicemail')) await flagToLeaders(call, user, `${user.name} left a ${talkWords(call.talkSec)} voicemail for ${name}.`);
@@ -430,6 +443,13 @@ export async function submitCallForm(callId: string, input: CallFormInput, user:
     ? { addMeeting: subject.personId ? `/meetings/new?personId=${encodeURIComponent(subject.personId)}` : null, moveToCrm: subject.sandboxContactId ? `${subjectHref(coldRef(subject.sandboxContactId))}?move=1` : null }
     : undefined;
   return { ok: true, message, reminder, followUp };
+}
+
+/** The form's answers as CallForm's columns; an empty answer is kept as null. */
+export function answerColumns(a: CallAnswers | null) {
+  if (!a) return {};
+  const v = (x: string) => x || null;
+  return { whoAnswered: v(a.who), gatekeeperDid: v(a.gatekeeper), reach: v(a.reach), ending: v(a.ending), noReasons: a.reasons, theirWords: v(a.theirWords), calledBecause: v(a.calledBecause), custodian: v(a.custodian), gatekeeperName: v(a.gatekeeperName) };
 }
 
 const nameOf = async (userId: string) => (await prisma.user.findUnique({ where: { id: userId }, select: { name: true } }))?.name ?? 'Someone else';

@@ -10,6 +10,7 @@ import type { CreateNoteInput } from '../twenty/types';
 import { enrollmentStatusLabel } from '../enrollment-labels';
 import { optionLabels } from '../twenty/labels';
 import { plainText } from './normalize';
+import { answerRows } from '../calls/answers';
 
 /**
  * The Twenty notes a sandbox contact's history becomes when it moves (plan 8.3), and the one note
@@ -45,6 +46,7 @@ export async function callNoteDraft(callId: string, prefix?: string): Promise<No
   const f = call.form;
   const lines = [
     `Outcome: ${outcome}${f.rating ? ` (${f.rating}/5)` : ''}`,
+    ...answerRows(f, call.direction === 'INBOUND').map((r) => `${r.label}: ${r.value}`),
     `Next step: ${nextStepWords(f)}`,
     ...(f.interest ? [`Interest: ${f.interest}`] : []),
     ...(f.decisionMaker ? [`Decision maker: ${f.decisionMaker}`] : []),

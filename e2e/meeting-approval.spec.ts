@@ -125,10 +125,12 @@ test('a reached call can end with no next step, and the form asks why', async ({
   await page.getByRole('button', { name: 'Log a call' }).first().click();
   await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
   const form = page.getByRole('form', { name: /Form for your call with/ });
-  await form.getByText('Connected', { exact: true }).click();
-  await form.getByRole('button', { name: '5', exact: true }).click();
-  await form.getByLabel(/What was said/).fill('Only wanted the event tickets');
-  await form.getByLabel('Next step').selectOption('none');
+  // Owner, 9 Dec 2026: the form asks who answered and how it ended.
+  await form.getByRole('radio', { name: 'The advisor', exact: true }).click();
+  await form.getByRole('radio', { name: 'Wants information', exact: true }).click();
+  await form.getByRole('radio', { name: '5', exact: true }).click();
+  await form.getByRole('textbox', { name: 'What was said' }).fill('Only wanted the event tickets');
+  await form.getByRole('combobox', { name: 'Next step', exact: true }).selectOption('none');
   const why = form.getByLabel(/Why no next step/);
   await expect(why).toBeVisible();
   await expect(form.getByRole('button', { name: 'Save' })).toBeDisabled();

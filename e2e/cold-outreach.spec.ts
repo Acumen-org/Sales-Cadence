@@ -155,17 +155,20 @@ test('the rep\'s path: push and claim, a studio campaign, its step in both task 
   await expect(waiting).toBeVisible();
   await page.getByRole('button', { name: new RegExp(`^Call with ${FULL}`) }).click();
   const form = page.getByRole('form', { name: `Form for your call with ${FULL}` });
-  await expect(form.getByText(/^Closes /)).toBeVisible();
-  await form.getByText('Connected', { exact: true }).click();
-  await form.getByRole('button', { name: '4', exact: true }).click();
-  await form.getByLabel('What was said').fill('Interested in PHH; send the deck.');
-  await form.locator('select[name="interest"]').selectOption('warm');
+  await expect(form.getByText('This call closes')).toBeVisible();
+  // Owner, 9 Dec 2026: the form asks who answered and how it ended; the outcome follows from the answers.
+  await form.getByRole('radio', { name: 'The advisor', exact: true }).click();
+  await form.getByRole('radio', { name: 'Wants information', exact: true }).click();
+  await form.getByRole('radio', { name: '4', exact: true }).click();
+  await form.getByRole('textbox', { name: 'What was said' }).fill('Interested in PHH; send the deck.');
+  await form.getByRole('radio', { name: 'Warm', exact: true }).click();
   await expect(form.getByText(`answered, so ${CAMPAIGN} ends`)).toBeVisible();
   await form.locator('select[name="nextStep"]').selectOption('email');
   await form.getByRole('button', { name: 'Save' }).click();
   await expect(waiting).toHaveCount(0);
   await expect.poll(async () => (await db.task.findUniqueOrThrow({ where: { id: callStep.id } })).state).toBe('DONE');
   await expect.poll(async () => (await db.enrollment.findUniqueOrThrow({ where: { id: enrollment.id } })).status).not.toBe('ACTIVE');
+  expect(await db.callForm.findFirstOrThrow({ where: { call: { sandboxContactId: contactId } } })).toEqual(expect.objectContaining({ outcome: 'connected', whoAnswered: 'advisor', ending: 'info', rating: 4, interest: 'warm' }));
 
   // 6. Move to CRM, then undo it.
   await page.reload();
