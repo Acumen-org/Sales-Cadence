@@ -6,6 +6,8 @@ import { saveMatchingSettingsAction, saveRulesSettingsAction, saveSyncSettingsAc
 import { ActionForm } from '@/components/action-form';
 import { Card, Field } from '@/components/ui';
 import { TIMEZONE_CHOICES } from '@/lib/workspace';
+import { InfoTip } from '@/components/info-tip';
+import { CALL_BACK_RULE_INFO, CALL_BACK_RULES, type WaitUnit } from '@/lib/calls/answers';
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
@@ -135,6 +137,7 @@ export function RulesForm({ rules }: { rules: Settings['rules'] }) {
           <Check name="exitOnBounce" label="A skip reason flagged as bounce ends the sequence (Bounced)" checked={rules.exitOnBounce} />
           <Check name="answeredCallIsReply" label="A call logged with an answered outcome counts as a reply and finishes the sequence" checked={rules.answeredCallIsReply} />
         </div>
+        <CallBackRulesEditor initial={rules.callBackRules} />
         <DispositionsEditor initial={rules.callDispositions} />
         <SkipReasonsEditor initial={rules.skipReasons} />
         <button type="submit" className="btn-primary">
@@ -163,6 +166,47 @@ const uniqueKey = (base: string, taken: string[]) => {
 /** A key Cadence made up for a new row follows its label until someone types a key of their own. */
 const AUTO_KEY = /^(outcome|reason)_\d+(_\d+)?$/;
 const keyFor = (rows: { key: string }[], i: number, label: string) => (!rows[i].key || AUTO_KEY.test(rows[i].key) ? uniqueKey(slug(label), rows.filter((_, k) => k !== i).map((r) => r.key)) : rows[i].key);
+
+/**
+ * The post-call form's call-back rules (owner, 9 Dec 2026): after each kind of call, how long until
+ * the next step. The form starts the next step on that day; the rep can pick another.
+ */
+function CallBackRulesEditor({ initial }: { initial: Settings['rules']['callBackRules'] }) {
+  const [rules, setRules] = useState(initial);
+  return (
+    <div>
+      <input type="hidden" name="callBackRulesJson" value={JSON.stringify(rules)} />
+      <label className="mb-1 flex items-center">Call-back rules<InfoTip title="Call-back rules" hover>After each kind of call, the post-call form starts the next step this long after the day it is filled in. Working days skip the days nobody works. The rep can always pick another day.</InfoTip></label>
+      <table className="table">
+        <thead>
+          <tr>
+            <th>After this call</th>
+            <th>Next step</th>
+            <th>Wait</th>
+          </tr>
+        </thead>
+        <tbody>
+          {CALL_BACK_RULES.map((k) => (
+            <tr key={k}>
+              <td className="text-[13px] text-ink-900">{CALL_BACK_RULE_INFO[k].after}</td>
+              <td className="text-[13px] text-ink-900">{CALL_BACK_RULE_INFO[k].step === 'email' ? 'Email' : 'Call again'}</td>
+              <td>
+                <span className="flex items-center gap-2">
+                  <input type="number" min={1} max={36} aria-label={`Wait after: ${CALL_BACK_RULE_INFO[k].after}`} value={rules[k].wait} onChange={(e) => setRules((r) => ({ ...r, [k]: { ...r[k], wait: Math.max(1, Math.min(36, Math.round(Number(e.target.value) || 1))) } }))} className="w-16 py-1 text-xs" />
+                  <select aria-label={`Unit after: ${CALL_BACK_RULE_INFO[k].after}`} value={rules[k].unit} onChange={(e) => setRules((r) => ({ ...r, [k]: { ...r[k], unit: e.target.value as WaitUnit } }))} className="py-1 text-xs">
+                    <option value="workdays">working days</option>
+                    <option value="weeks">weeks</option>
+                    <option value="months">months</option>
+                  </select>
+                </span>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
 
 /** Editable list of call outcomes; serialised as JSON for the server action. */
 function DispositionsEditor({ initial }: { initial: Disposition[] }) {

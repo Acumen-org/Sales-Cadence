@@ -2,29 +2,37 @@
 
 import { WorkingDayHint } from '@/components/tasks/working-day-hint';
 import Link from 'next/link';
-import { useCallback, useEffect, useRef, useState, useTransition } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, useTransition, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import clsx from 'clsx';
 import { addCallContactAction, chooseCallContactAction, discardCallAction, loadCallFormAction, markNotSalesCallAction, searchCallContactsAction, submitCallFormAction } from '@/lib/actions/call-forms';
 import type { CallContactOption, CallFormContext, FormOutcomeView } from '@/lib/calls/form-context';
 import { Modal } from '@/components/modal';
 import { ConfirmDialog, useConfirm } from '@/components/confirm-dialog';
+import { InfoTip } from '@/components/info-tip';
 import { Notice } from '@/components/ui';
 import { OPEN_FORM_EVENT } from '@/lib/calls/words';
+import { addDays, isLocalDate, type LocalDate } from '@/lib/dates';
+import { nextWorkingDay } from '@/lib/engine/clock';
+import { shortDay } from '@/lib/task-cues';
+import {
+  addMonths, CALL_BACK_RULE_INFO, CALLED_BECAUSE, CALLED_WORDS, cleanAnswers, CUSTODIAN_WORDS, CUSTODIANS, DEFAULT_CALL_BACK_RULES, ENDING, ENDING_WORDS, GATEKEEPER, GATEKEEPER_WORDS, HELP, INCOMING_WHO_WORDS, missingAnswer, NO_ANSWERS,
+  outcomeOf, parseAnswers, REACH_WORDS, reachChoices, reachedAdvisor, REASON_WORDS, REASONS, ruleDate, ruleKeyFor, waitWords, WHO_WORDS,
+  type CallAnswers, type CallBackRuleKey, type Who,
+} from '@/lib/calls/answers';
 
 /** A call waiting for its form, as the waiting notice lists it. */
 export type PendingCall = { id: string; name: string; at: string; incoming: boolean };
 
-const GROUPS: { key: FormOutcomeView['group']; label: string }[] = [
-  { key: 'reached', label: 'Reached them' },
-  { key: 'not_reached', label: 'Didn\'t reach them' },
-  { key: 'stop', label: 'Stop' },
-];
 const DATED = new Set(['call_again', 'email', 'linkedin', 'meeting']);
 const STEP_LABELS: Record<string, string> = { call_again: 'Call again', email: 'Email', linkedin: 'LinkedIn', meeting: 'Meeting', keep: 'Keep the current next step', campaign: 'The campaign continues', none: 'No further action' };
 const draftKey = (callId: string) => `cadence.callForm.${callId}`;
 
-type Draft = { outcome: string; notes: string; rating: number | null; step: string; date: string; time: string; what: string; interest: string; decisionMaker: string; products: string[]; /** Why there is no next step. */ why?: string };
+/** Which day the next step is on: the rule's, a quick choice, or one picked (owner, 9 Dec 2026). */
+type DayKey = 'rule' | 'tomorrow' | 'week' | 'two_weeks' | 'month' | 'pick';
+const DAY_KEYS: DayKey[] = ['rule', 'tomorrow', 'week', 'two_weeks', 'month', 'pick'];
+
+type Draft = { /** Forms opened before 9 Dec 2026 kept the outcome itself; it is read as nothing now. */ outcome?: string; answers?: Partial<CallAnswers>; notes: string; rating: number | null; step: string; date: string; dayKey?: DayKey; time: string; what: string; interest: string; decisionMaker: string; products: string[]; /** Why there is no next step. */ why?: string };
 
 export function readDraft(callId: string): Partial<Draft> | null {
   try { const raw = window.localStorage.getItem(draftKey(callId)); return raw ? JSON.parse(raw) as Partial<Draft> : null; } catch { return null; }
@@ -36,12 +44,21 @@ export function dropDraft(callId: string) {
   try { window.localStorage.removeItem(draftKey(callId)); } catch { /* ignore */ }
 }
 
-/** Where the form starts: a draft kept from before (B087), else the outcome the call's status suggests and the step that fits it. */
+/** Busy, Wrong number and Not in service: answers of the second row, under "Busy, wrong number or not in service". */
+const isLineProblem = (who: string) => who === 'busy' || who === 'wrong_number' || who === 'not_in_service';
+
+/** The answers a call starts on: a draft's, else what Twilio's status says (busy, or rang out), unless talk time rules it out (B025). */
+function startingAnswers(c: CallFormContext, draft: Partial<Draft> | null): CallAnswers {
+  if (draft?.answers) return parseAnswers(draft.answers as Record<string, unknown>);
+  const who: Who | '' = c.incoming || c.talked ? '' : c.prefill === 'busy' ? 'busy' : c.prefill === 'no_answer' ? 'nobody' : '';
+  return { ...NO_ANSWERS, reasons: [], who };
+}
+
+/** Where the form starts: a draft kept from before (B087), else what the call's status suggests. */
 export function startingValues(c: CallFormContext, draft: Partial<Draft> | null) {
-  const first = draft?.outcome ?? c.prefill ?? '';
-  const o = c.outcomes.find((x) => x.key === first && !x.disabled);
+  const answers = startingAnswers(c, draft);
   return {
-    outcome: o?.key ?? '', rating: draft?.rating ?? null, notes: draft?.notes ?? '', step: draft?.step || defaultStep(o, c), stepTouched: Boolean(draft?.step), date: draft?.date ?? c.defaultDate, time: draft?.time ?? '',
+    answers, rating: draft?.rating ?? null, notes: draft?.notes ?? '', step: draft?.step ?? '', stepTouched: Boolean(draft?.step), date: draft?.date ?? '', dayKey: draft?.dayKey && DAY_KEYS.includes(draft.dayKey) ? draft.dayKey : 'rule' as DayKey, time: draft?.time ?? '',
     what: draft?.what ?? '', whatTouched: Boolean(draft?.what), why: draft?.why ?? '', interest: draft?.interest ?? '', decisionMaker: draft?.decisionMaker ?? '', products: draft?.products ?? [],
     closes: c.closes.linked?.key ?? (c.closes.choices.length ? '' : 'none'),
   };
@@ -61,7 +78,42 @@ export function defaultStep(outcome: FormOutcomeView | undefined, ctx: Pick<Call
   return ctx.open ? 'keep' : 'call_again';
 }
 
-/** What a Stop outcome does, named before it is chosen (N042). */
+/**
+ * The next step the answers propose (owner, 9 Dec 2026). The rules of B028, B093 and N054 stand: a
+ * campaign that continues, a step that is kept, a meeting, nothing after a Stop. Where they give a
+ * dated step, the call-back rule picks Call or Email and the day. A rule's email goes to a call when
+ * there is no address; a wrong number proposes an email only when there is one.
+ */
+export function proposedStep(outcome: FormOutcomeView | undefined, answers: CallAnswers, ctx: CallFormContext): { step: string; rule: CallBackRuleKey | null } {
+  const base = defaultStep(outcome, ctx);
+  const rule = outcome ? ruleKeyFor(answers, ctx.incoming) : null;
+  if (outcome?.key === 'wrong_number') return { step: ctx.who?.active && ctx.canEmail ? 'email' : base, rule: ctx.who?.active && ctx.canEmail ? rule : null };
+  if (base !== 'call_again' || !rule) return { step: base, rule: null };
+  const ruled = CALL_BACK_RULE_INFO[rule].step;
+  return { step: ruled === 'email' && !ctx.canEmail ? 'call_again' : ruled, rule };
+}
+
+/** The next steps the select offers for an outcome (B028, B023, N042), as the server allows them. */
+export function stepChoices(chosen: FormOutcomeView | undefined, reached: boolean, ctx: Pick<CallFormContext, 'who' | 'open' | 'campaign'>): string[] {
+  if (!ctx.who || !ctx.who.active) return ['none'];
+  if (chosen?.key === 'do_not_contact' || chosen?.key === 'not_interested') return ['none'];
+  if (chosen?.group === 'stop') return ['email', 'linkedin', 'none'];
+  return [...(ctx.open ? ['keep'] : []), ...(ctx.campaign && !reached ? ['campaign'] : []), 'call_again', 'email', 'linkedin', 'meeting', ...(chosen?.key === 'meeting_booked' ? [] : ['none'])];
+}
+
+/** The quick days under the next step: the rule's day first, then tomorrow, a week, two weeks and a month, each moved off a day nobody works. */
+export function dayChoices(ctx: CallFormContext, rule: CallBackRuleKey | null): { key: DayKey; date: LocalDate; label: string }[] {
+  const today = ctx.today as LocalDate;
+  const wd = ctx.workingDays?.length ? ctx.workingDays : [1, 2, 3, 4, 5];
+  const rules = ctx.callBackRules ?? DEFAULT_CALL_BACK_RULES;
+  const first = rule ? ruleDate(rules[rule], today, wd) : (ctx.defaultDate as LocalDate);
+  const list: { key: DayKey; date: LocalDate; label: string }[] = [{ key: 'rule', date: first, label: shortDay(first) }];
+  const more: [DayKey, LocalDate, string][] = [['tomorrow', nextWorkingDay(addDays(today, 1), wd), 'Tomorrow'], ['week', nextWorkingDay(addDays(today, 7), wd), 'In 1 week'], ['two_weeks', nextWorkingDay(addDays(today, 14), wd), 'In 2 weeks'], ['month', nextWorkingDay(addMonths(today, 1), wd), 'In 1 month']];
+  for (const [key, date, label] of more) if (!list.some((x) => x.date === date)) list.push({ key, date, label });
+  return list;
+}
+
+/** What a Stop outcome does, named before it is saved (N042). */
 export function stopEffects(outcome: FormOutcomeView, ctx: CallFormContext): string[] {
   const who = ctx.who?.firstName ?? 'This person';
   const campaign = ctx.campaign ? [`${ctx.campaign.name} ends.`] : [];
@@ -71,33 +123,93 @@ export function stopEffects(outcome: FormOutcomeView, ctx: CallFormContext): str
   return [`The number is marked wrong: nobody is asked to call it again.`, 'Only an Email, a LinkedIn message or nothing can follow.'];
 }
 
+/* ---------- the pieces of the form ---------- */
+
+/** A question's title: bold when required, "(optional)" in words when not, and its i. */
+function Title({ text, help, optional, hint }: { text: string; help?: string; optional?: boolean; hint?: string }) {
+  return <span className="flex items-center text-[13px] font-semibold text-ink-900">
+    {text}{optional ? <span className="ml-1 font-normal text-ink-600">(optional)</span> : null}{hint ? <span className="ml-1 font-normal text-ink-600">{hint}</span> : null}
+    {help ? <InfoTip title={text.replace(/\?$/, '')} hover>{help}</InfoTip> : null}
+  </span>;
+}
+
+const GRID: Record<number, string> = { 1: 'grid-cols-1', 2: 'grid-cols-2', 3: 'grid-cols-3', 4: 'grid-cols-2 sm:grid-cols-4', 5: 'grid-cols-2 sm:grid-cols-5', 6: 'grid-cols-2 sm:grid-cols-3' };
+
+type Choice = { value: string; label: string; stop?: boolean; off?: string | null };
+
+/** One question answered by a tap: a row of buttons, the chosen one filled. Several may be chosen when `many`. */
+function Choices({ name, title, help, optional, hint, choices, value, onPick, many }: { name: string; title: string; help?: string; optional?: boolean; hint?: string; choices: Choice[]; value: string | string[]; onPick: (v: string) => void; many?: boolean }) {
+  const chosen = (v: string) => (Array.isArray(value) ? value.includes(v) : value === v);
+  // Short labels sit on one row; long ones take three to a row, so no button breaks its words badly.
+  const letters = choices.reduce((n, c) => n + c.label.length, 0);
+  const cols = choices.every((c) => c.label.length <= 2) ? 'grid-cols-5' : choices.length > 3 && letters > 50 && choices.length !== 4 ? GRID[6] : GRID[Math.min(choices.length, 6)] ?? GRID[6];
+  return <fieldset data-question={name}>
+    <legend className="w-full"><Title text={title} help={help} optional={optional} hint={hint} /></legend>
+    <div className={clsx('mt-1.5 grid gap-1 rounded-xl bg-[#eef0ec] p-1', cols)} role={many ? 'group' : 'radiogroup'} aria-label={title}>
+      {choices.map((c) => {
+        const on = chosen(c.value);
+        return <button key={c.value} type="button" role={many ? undefined : 'radio'} aria-checked={many ? undefined : on} aria-pressed={many ? on : undefined} disabled={Boolean(c.off)} title={c.off ?? undefined} data-answer={`${name}:${c.value}`}
+          onClick={() => onPick(c.value)}
+          className={clsx('rounded-lg px-2 py-2 text-center text-[13px] font-medium leading-tight transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500',
+            c.off ? 'cursor-not-allowed text-ink-400 line-through decoration-ink-300' : on ? (c.stop ? 'bg-red-700 text-white shadow-surface' : 'bg-brand-900 text-white shadow-surface') : c.stop ? 'text-red-700 hover:bg-white' : 'text-ink-800 hover:bg-white')}>
+          {c.label}
+        </button>;
+      })}
+    </div>
+  </fieldset>;
+}
+
+/** A typed answer. Its label names only the field; the i beside it is its own button. */
+function TextAnswer({ name, title, help, optional, value, onChange, rows, placeholder, maxLength }: { name: string; title: string; help?: string; optional?: boolean; value: string; onChange: (v: string) => void; rows?: number; placeholder?: string; maxLength?: number }) {
+  const id = `${useId()}-${name}`;
+  return <div data-question={name}>
+    <span className="flex items-center text-[13px] font-semibold text-ink-900">
+      <label htmlFor={id} className="m-0 text-[13px] font-semibold text-ink-900">{title}{optional ? <span className="ml-1 font-normal text-ink-600">(optional)</span> : null}</label>
+      {help ? <InfoTip title={title} hover>{help}</InfoTip> : null}
+    </span>
+    {rows ? <textarea id={id} name={name} rows={rows} value={value} maxLength={maxLength} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} className="mt-1.5 w-full" />
+      : <input id={id} name={name} value={value} maxLength={maxLength} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} className="mt-1.5 w-full" />}
+  </div>;
+}
+
+/** A fact about the call: a small label over its dark value (owner, 8 Dec 2026: never a grey row of facts). */
+function Fact({ label, children }: { label: string; children: ReactNode }) {
+  return <div className="min-w-0">
+    <dt className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-600">{label}</dt>
+    <dd className="mt-0.5 text-[14px] font-semibold leading-snug text-ink-900">{children}</dd>
+  </div>;
+}
+
 /**
- * The post-call form (PLAN 4.6), read from the server when it opens. Top to bottom: what the call
- * closes, who it was with, what happened (three labelled groups, the red Stop group asks first),
- * the conversation, and what happens next, worked out from the outcome. Save names what is still
- * missing; the result names the next step. Notes are kept as a draft until it is in (B087).
+ * The post-call form (PLAN 4.6; questions from the owner and Bryan, 9 Dec 2026). Top to bottom: who
+ * the call was with and what it closes, then one question at a time, each shown only when the answer
+ * before it calls for it: who answered, what the gatekeeper did, whether you got through, how it
+ * ended and why. The answers decide the outcome Reports count and propose the next step and its day
+ * from the call-back rules. Save names what is still missing. Kept as a draft until it is in (B087).
  */
 export function PostCallForm({ callId, onClose, initial }: { callId: string; onClose: () => void; /** Already read: the form starts at once (and renders on the server, for the tests). */ initial?: CallFormContext }) {
   const [loaded, setLoaded] = useState<{ ok: true; context: CallFormContext } | { ok: false; error: string; retry?: boolean } | null>(initial ? { ok: true, context: initial } : null);
-  const start0 = initial ? startingValues(initial, null) : null;
-  const [outcome, setOutcome] = useState(start0?.outcome ?? '');
+  const start0 = initial ? startingValues(initial, typeof window === 'undefined' ? null : readDraft(callId)) : null;
+  const [answers, setAnswers] = useState<CallAnswers>(start0?.answers ?? { ...NO_ANSWERS, reasons: [] });
   const [rating, setRating] = useState<number | null>(start0?.rating ?? null);
   const [notes, setNotes] = useState(start0?.notes ?? '');
-  const [step, setStep] = useState(start0?.step ?? '');
-  const [stepTouched, setStepTouched] = useState(false);
-  const [date, setDate] = useState(start0?.date ?? '');
-  const [time, setTime] = useState('');
-  const [what, setWhat] = useState('');
-  const [whatTouched, setWhatTouched] = useState(false);
+  const [chosenStep, setChosenStep] = useState(start0?.step ?? '');
+  const [stepTouched, setStepTouched] = useState(start0?.stepTouched ?? false);
+  const [dayKey, setDayKey] = useState<DayKey>(start0?.dayKey ?? 'rule');
+  const [picked, setPicked] = useState(start0?.date ?? '');
+  const [time, setTime] = useState(start0?.time ?? '');
+  const [what, setWhat] = useState(start0?.what ?? '');
+  const [whatTouched, setWhatTouched] = useState(start0?.whatTouched ?? false);
   // Owner, 20 Nov 2026: No further action says why, unless the outcome left no other choice.
   const [why, setWhy] = useState(start0?.why ?? '');
   const [closes, setCloses] = useState<string | null>(start0?.closes ?? null);
   const [claim, setClaim] = useState(true);
   // Owner, 10 Nov 2026: the form can give an owned cold contact to someone in its pod; '' keeps the owner.
   const [newOwner, setNewOwner] = useState('');
-  const [interest, setInterest] = useState('');
-  const [decisionMaker, setDecisionMaker] = useState('');
-  const [products, setProducts] = useState<string[]>([]);
+  const [interest, setInterest] = useState(start0?.interest ?? '');
+  const [decisionMaker, setDecisionMaker] = useState(start0?.decisionMaker ?? '');
+  const [products, setProducts] = useState<string[]>(start0?.products ?? []);
+  const [lineOpen, setLineOpen] = useState(Boolean(start0 && isLineProblem(start0.answers.who)));
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<{ message: string; followUp: { addMeeting: string | null; moveToCrm: string | null } | null } | null>(null);
   const [pending, start] = useTransition();
@@ -111,30 +223,31 @@ export function PostCallForm({ callId, onClose, initial }: { callId: string; onC
     setLoaded(r);
     if (!r.ok) return;
     const v = startingValues(r.context, readDraft(callId));
-    setOutcome(v.outcome); setRating(v.rating); setNotes(v.notes); setStep(v.step); setStepTouched(v.stepTouched); setDate(v.date); setTime(v.time);
+    setAnswers(v.answers); setRating(v.rating); setNotes(v.notes); setChosenStep(v.step); setStepTouched(v.stepTouched); setDayKey(v.dayKey); setPicked(v.date); setTime(v.time);
     setWhat(v.what); setWhatTouched(v.whatTouched); setWhy(v.why); setInterest(v.interest); setDecisionMaker(v.decisionMaker); setProducts(v.products); setCloses(v.closes);
+    setLineOpen(isLineProblem(v.answers.who));
   }, [callId]);
   useEffect(() => { void load(); }, [load]);
 
   const ctx = loaded?.ok ? loaded.context : null;
-  // N045: focus starts on the outcome already chosen, else on the first one.
+  // N045: focus starts on the first question, on the answer already chosen if there is one.
   useEffect(() => {
     if (!ctx) return;
-    const el = formRef.current?.querySelector<HTMLInputElement>('input[name="outcome"]:checked') ?? formRef.current?.querySelector<HTMLInputElement>('input[name="outcome"]:not(:disabled)');
-    el?.focus();
+    const first = formRef.current?.querySelector<HTMLElement>('[data-question] button[aria-checked="true"]') ?? formRef.current?.querySelector<HTMLElement>('[data-question] button:not(:disabled)');
+    first?.focus({ preventScroll: true });
   }, [ctx]);
   // B087: what is typed survives closing the form and a refresh, until the form is in.
   useEffect(() => {
-    if (ctx && !saved) writeDraft(callId, { outcome, notes, rating, step: stepTouched ? step : '', date, time, what: whatTouched ? what : '', interest, decisionMaker, products, why });
-  }, [callId, ctx, saved, outcome, notes, rating, step, stepTouched, date, time, what, whatTouched, interest, decisionMaker, products, why]);
+    if (ctx && !saved) writeDraft(callId, { answers, notes, rating, step: stepTouched ? chosenStep : '', date: picked, dayKey, time, what: whatTouched ? what : '', interest, decisionMaker, products, why });
+  }, [callId, ctx, saved, answers, notes, rating, chosenStep, stepTouched, picked, dayKey, time, what, whatTouched, interest, decisionMaker, products, why]);
 
-  if (!loaded) return <p className="text-[13px] text-ink-500" role="status">Opening the form</p>;
+  if (!loaded) return <p className="text-[13px] text-ink-600" role="status">Opening the form</p>;
   if (!loaded.ok || !ctx) {
     // B184: saved in another tab: say so, and keep what was typed here so it can be copied.
     const draft = readDraft(callId);
     return <div className="space-y-3">
       <Notice tone="warn">{loaded.ok ? 'This form could not be opened.' : loaded.error}</Notice>
-      {draft?.notes ? <label className="block text-xs text-ink-500">What you typed here<textarea readOnly rows={4} value={draft.notes} className="mt-1 w-full" /></label> : null}
+      {draft?.notes ? <label className="block text-xs text-ink-600">What you typed here<textarea readOnly rows={4} value={draft.notes} className="mt-1 w-full" /></label> : null}
       <div className="flex justify-end gap-2">
         {!loaded.ok && 'retry' in loaded ? <button type="button" className="btn-primary" onClick={() => { setLoaded(null); void load(); }}>Try again</button> : null}
         <button type="button" className="btn-secondary" onClick={() => { if (loaded.ok || !('retry' in loaded)) dropDraft(callId); onClose(); router.refresh(); }}>Close</button>
@@ -153,36 +266,76 @@ export function PostCallForm({ callId, onClose, initial }: { callId: string; onC
     </div>;
   }
 
-  const chosen = ctx.outcomes.find((o) => o.key === outcome);
-  const reached = chosen?.answered ?? false;
+  const incoming = ctx.incoming;
+  // The open next step, once picked under "This call closes", is closed by this call: there is nothing left to keep.
+  const view: CallFormContext = ctx.open?.key && closes === ctx.open.key && !ctx.open.repeats ? { ...ctx, open: null } : ctx;
+  const outcomeKey = outcomeOf(answers, incoming);
+  const chosen = outcomeKey ? ctx.outcomes.find((o) => o.key === outcomeKey) : undefined;
+  const reached = reachedAdvisor(answers, incoming);
   const first = ctx.who?.firstName ?? 'them';
-  const steps = !ctx.who || !ctx.who.active ? ['none'] : chosen?.key === 'do_not_contact' || chosen?.key === 'not_interested' ? ['none'] : chosen?.group === 'stop' ? ['email', 'linkedin', 'none'] : [...(ctx.open ? ['keep'] : []), ...(ctx.campaign && !reached ? ['campaign'] : []), 'call_again', 'email', 'linkedin', 'meeting', ...(chosen?.key === 'meeting_booked' ? [] : ['none'])];
-  const stepWords = (key: string) => key === 'keep' && ctx.open ? `Keep: ${ctx.open.words}${ctx.open.repeats ? ' (repeats)' : ''}` : key === 'campaign' && ctx.campaign ? `The campaign continues${ctx.campaign.next ? `: next is ${ctx.campaign.next}` : ''}` : ctx.campaign && !reached && DATED.has(key) && key !== 'meeting' ? `Take ${first} out: ${STEP_LABELS[key].toLowerCase()}` : STEP_LABELS[key];
+  const plan = proposedStep(chosen, answers, view);
+  const steps = stepChoices(chosen, reached, view);
+  const step = stepTouched && steps.includes(chosenStep) ? chosenStep : plan.step;
+  const rules = ctx.callBackRules ?? DEFAULT_CALL_BACK_RULES;
+  // The rule's day holds while the step is the one the rule proposed; another step starts two working days on.
+  const rule = plan.rule && step === plan.step ? plan.rule : null;
+  const days = dayChoices(ctx, rule);
+  const date = step === 'meeting' ? picked : dayKey === 'pick' ? picked : (days.find((d) => d.key === dayKey) ?? days[0]).date;
+  const stepWords = (key: string) => key === 'keep' && view.open ? `Keep: ${view.open.words}${view.open.repeats ? ' (repeats)' : ''}` : key === 'campaign' && ctx.campaign ? `The campaign continues${ctx.campaign.next ? `: next is ${ctx.campaign.next}` : ''}` : ctx.campaign && !reached && DATED.has(key) && key !== 'meeting' ? `Take ${first} out: ${STEP_LABELS[key].toLowerCase()}` : STEP_LABELS[key];
   // N043 (PLAN 4.6): "What" starts as "Follow up: <first line of the notes>", for the rep to edit.
   const firstLine = notes.split('\n').map((l) => l.trim()).find(Boolean) ?? '';
   const whatShown = whatTouched ? what : DATED.has(step) && firstLine ? `Follow up: ${firstLine}`.slice(0, 200) : '';
-  const needsReason = outcome === 'no_conversation';
   // Mirrors noNextStepNeedsReason (src/lib/calls/form.ts): a chosen No further action says why.
   const whyNeeded = step === 'none' && Boolean(ctx.who?.active) && chosen?.group !== 'stop';
-  const missing = !outcome ? 'Pick what happened.' : reached && !rating ? 'Rate the call.' : (reached || needsReason) && !notes.trim() ? needsReason ? 'Say why there was no conversation.' : 'Write what was said.' : !steps.includes(step) ? 'Pick the next step.' : DATED.has(step) && !date ? 'Pick the day of the next step.' : whyNeeded && !why.trim() ? 'Say why there is no next step.' : closes === '' ? 'Say which step this call closes, or none.' : null;
+  const missing = missingAnswer(answers, incoming)
+    ?? (!chosen ? 'Settings > Rules is missing this call\'s outcome. Ask an admin.' : null)
+    ?? (reached && !rating ? 'Rate the call.' : null)
+    ?? (reached && !notes.trim() ? 'Write what was said.' : null)
+    ?? (!steps.includes(step) ? 'Pick the next step.' : null)
+    ?? (DATED.has(step) && !(date && isLocalDate(date)) ? step === 'meeting' ? 'Pick the day of the meeting.' : 'Pick the day of the next step.' : null)
+    ?? (DATED.has(step) && date && date < ctx.today ? 'The next step cannot be in the past.' : null)
+    ?? (step === 'meeting' && !time ? 'Give the meeting its time.' : null)
+    ?? (whyNeeded && !why.trim() ? 'Say why there is no next step.' : null)
+    ?? (closes === '' ? 'Say which step this call closes, or none.' : null);
 
-  const pick = async (o: FormOutcomeView) => {
-    if (o.group === 'stop' && o.key !== outcome) {
-      // N042: an outcome that stops the outreach asks first, naming every effect.
-      const yes = await ask({ title: `${o.label}?`, effects: stopEffects(o, ctx), confirmLabel: o.label, tone: 'danger' });
+  /** An answer changed: what depends on it is asked again, and the next step goes back to what the answers propose. */
+  const answer = (patch: Partial<CallAnswers>) => {
+    setAnswers((a) => {
+      const next = { ...a, ...patch };
+      if ('who' in patch && patch.who !== a.who) { next.gatekeeper = ''; next.reach = ''; }
+      if ('gatekeeper' in patch && patch.gatekeeper !== a.gatekeeper) next.reach = '';
+      if (!reachedAdvisor(next, incoming)) { next.ending = ''; next.reasons = []; }
+      if (next.ending !== 'not_interested') next.reasons = [];
+      return next;
+    });
+    setStepTouched(false); setDayKey('rule'); setError(null);
+  };
+  const toggle = <T,>(v: T, set: (fn: (list: T[]) => T[]) => void) => set((list) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]));
+
+  const submit = async () => {
+    if (missing || !chosen) return;
+    // N042: an outcome that stops the outreach asks first, naming every effect.
+    if (chosen.group === 'stop') {
+      const yes = await ask({ title: `${chosen.label}?`, effects: stopEffects(chosen, view), confirmLabel: `Save: ${chosen.label}`, tone: 'danger' });
       if (!yes) return;
     }
-    setOutcome(o.key);
-    if (!stepTouched) setStep(defaultStep(o, ctx));
-  };
-
-  const submit = () => {
-    if (!formRef.current || missing) return;
-    const fd = new FormData(formRef.current);
+    const fd = new FormData();
     fd.set('callId', callId);
-    // M33: a rating belongs to an answered call only; one clicked before changing the outcome is not sent.
-    if (rating && reached) fd.set('rating', String(rating));
+    fd.set('outcome', chosen.key);
+    fd.set('answers', JSON.stringify(cleanAnswers(answers, incoming)));
+    fd.set('notes', notes);
+    // M33: what belongs to a conversation is sent only when there was one.
+    if (reached) {
+      if (rating) fd.set('rating', String(rating));
+      if (interest) fd.set('interest', interest);
+      if (decisionMaker) fd.set('decisionMaker', decisionMaker);
+      for (const p of products) fd.append('productsDiscussed', p);
+    }
+    fd.set('nextStep', step);
+    if (DATED.has(step)) fd.set('nextStepDate', date);
+    if (step === 'meeting' && time) fd.set('meetingTime', time);
     fd.set('what', whatShown);
+    if (whyNeeded) fd.set('noNextStepReason', why);
     if (closes !== null) fd.set('closes', closes);
     if (ctx.claim) { fd.set('claimShown', '1'); fd.set('claim', claim ? '1' : '0'); }
     if (ctx.owner && newOwner && newOwner !== ctx.owner.currentId) fd.set('newOwnerId', newOwner);
@@ -195,72 +348,99 @@ export function PostCallForm({ callId, onClose, initial }: { callId: string; onC
     });
   };
 
-  return <form ref={formRef} aria-label={`Form for your ${ctx.incoming ? 'call from' : 'call with'} ${ctx.name ?? 'an unknown number'}`} className="space-y-4" onSubmit={(e) => { e.preventDefault(); submit(); }}>
+  const silentOff = ctx.talked ? `This call lasted ${ctx.talk ?? 'a while'}, so someone or something picked up.` : null;
+  const lineChosen = isLineProblem(answers.who);
+  const whoChoices: Choice[] = incoming
+    ? (['advisor', 'gatekeeper', 'nobody'] as Who[]).map((w) => ({ value: w, label: INCOMING_WHO_WORDS[w]!, off: w === 'nobody' ? silentOff : null }))
+    : (['advisor', 'gatekeeper', 'menu', 'voicemail', 'nobody'] as Who[]).map((w) => ({ value: w, label: WHO_WORDS[w], off: w === 'nobody' ? silentOff : null }));
+  const reach = reachChoices(answers, incoming);
+  const reachTitle = answers.who === 'menu' ? 'Where did the menu get you?' : answers.who === 'voicemail' || answers.gatekeeper === 'to_voicemail' ? 'Did you leave a voicemail?' : 'Did you get through?';
+  const subject = ctx.who ? <Link href={ctx.who.href} className="hover:underline">{ctx.name}</Link> : ctx.firm ? <>{ctx.firm} ({ctx.number ?? 'unknown number'})</> : ctx.number ?? 'Unknown number';
+
+  return <form ref={formRef} aria-label={`Form for your ${incoming ? 'call from' : 'call with'} ${ctx.name ?? 'an unknown number'}`} className="space-y-5" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
     {dialog}
-    <div className="space-y-1.5">
-      <p className="text-[13px] text-ink-600">Required before your next call · {ctx.who ? <Link href={ctx.who.href} className="text-ink-900 hover:underline">{ctx.name}</Link> : ctx.firm ? <><span className="text-ink-900">{ctx.firm}</span> ({ctx.number ?? 'unknown number'})</> : ctx.number ?? 'Unknown number'}{ctx.incoming ? ' (incoming)' : ''} · {ctx.at}{ctx.talk ? ` · ${ctx.talk}` : ''}</p>
+    <div>
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-3 border-y border-line py-3 sm:grid-cols-3">
+        <Fact label={incoming ? 'From' : 'With'}>{subject}{ctx.about?.firm || ctx.about?.title ? <span className="block text-[12.5px] font-medium text-ink-700">{[ctx.about.title, ctx.about.firm].filter(Boolean).join(', ')}</span> : null}</Fact>
+        <Fact label="When">{ctx.at}{incoming ? <span className="block text-[12.5px] font-medium text-ink-700">They called you</span> : null}</Fact>
+        <Fact label="Talk time">{ctx.talk ?? 'None'}</Fact>
+      </dl>
       <ClosesLine ctx={ctx} closes={closes} setCloses={setCloses} />
     </div>
     {ctx.who?.standing ? <Notice tone="warn">{ctx.who.standing}</Notice> : null}
     {!ctx.who ? <WhoWasIt ctx={ctx} onChosen={() => { setLoaded(null); void load(); }} notSales={<NotSalesButton ctx={ctx} className="btn-secondary btn-sm" onMarked={() => { dropDraft(callId); onClose(); router.refresh(); }} />} /> : null}
     {ctx.colleague && !(newOwner && newOwner !== ctx.owner?.currentId) ? <Notice tone="info">{ctx.colleague}</Notice> : null}
 
-    <div className="space-y-3">
-      <h3 className="text-[13px] font-semibold text-ink-900">What happened</h3>
-      {GROUPS.map((g) => {
-        const list = ctx.outcomes.filter((o) => o.group === g.key);
-        if (!list.length) return null;
-        return <fieldset key={g.key} className={clsx(g.key === 'stop' && 'rounded-xl border border-line bg-white p-2.5')}>
-          <legend className={clsx('mb-1.5 text-xs', g.key === 'stop' ? 'px-1 font-medium text-red-700' : 'text-ink-500')}>{g.label}</legend>
-          <div className="flex flex-wrap gap-1.5">{list.map((o) => <label key={o.key} title={o.disabled ?? undefined} className={clsx('rounded-lg border px-2.5 py-1.5 text-[13px] has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-500', o.disabled ? 'cursor-not-allowed border-line text-ink-400' : 'cursor-pointer', outcome === o.key ? (g.key === 'stop' ? 'border-red-600 bg-white text-red-800' : 'border-brand-600 bg-brand-50 text-brand-800') : !o.disabled && 'border-line text-ink-700 hover:bg-canvas')}>
-            <input type="radio" name="outcome" value={o.key} checked={outcome === o.key} disabled={Boolean(o.disabled)} className="sr-only" onChange={() => { void pick(o); }} />{o.label}
-          </label>)}</div>
-        </fieldset>;
-      })}
-      {ctx.outcomes.some((o) => o.disabled) ? <p className="text-[12px] text-ink-500">{ctx.outcomes.find((o) => o.disabled)!.disabled}, so No answer and Busy are off.</p> : null}
+    <div className="space-y-4">
+      <div>
+        <Choices name="who" title={incoming ? 'Who did you speak to?' : 'Who answered?'} help={incoming ? HELP.incomingWho : HELP.who} choices={whoChoices} value={lineChosen ? '' : answers.who} onPick={(v) => { setLineOpen(false); answer({ who: answers.who === v ? '' : v as Who }); }} />
+        {!incoming && !lineOpen && !lineChosen ? <p className="mt-1.5 text-right"><button type="button" className="text-[13px] font-medium text-ink-700 underline decoration-ink-300 underline-offset-4 hover:text-ink-900" onClick={() => setLineOpen(true)}>Busy, wrong number or not in service</button></p> : null}
+        {silentOff && !incoming ? <p className="mt-1.5 text-[12.5px] text-ink-700">Nobody and Busy are off: {silentOff.charAt(0).toLowerCase() + silentOff.slice(1)}</p> : null}
+      </div>
+      {!incoming && (lineOpen || lineChosen) ? <Choices name="line" title="What was wrong with the line?" help={HELP.line} choices={[{ value: 'busy', label: 'Busy', off: silentOff }, { value: 'wrong_number', label: 'Wrong number', stop: true }, { value: 'not_in_service', label: 'Not in service', stop: true }]} value={lineChosen ? answers.who : ''} onPick={(v) => answer({ who: answers.who === v ? '' : v as Who })} /> : null}
+      {!incoming && answers.who === 'gatekeeper' ? <Choices name="gatekeeper" title="What did the gatekeeper do?" help={HELP.gatekeeper} choices={GATEKEEPER.map((g) => ({ value: g, label: GATEKEEPER_WORDS[g] }))} value={answers.gatekeeper} onPick={(v) => answer({ gatekeeper: answers.gatekeeper === v ? '' : v as CallAnswers['gatekeeper'] })} /> : null}
+      {reach ? <Choices name="reach" title={reachTitle} help={HELP.reach} choices={reach.map((r) => ({ value: r, label: REACH_WORDS[r] }))} value={answers.reach} onPick={(v) => answer({ reach: answers.reach === v ? '' : v as CallAnswers['reach'] })} /> : null}
+      {answers.who === 'gatekeeper' ? <TextAnswer name="gatekeeperName" title={incoming ? 'Their name' : "Gatekeeper's name"} help={HELP.gatekeeperName} optional value={answers.gatekeeperName} maxLength={120} onChange={(v) => setAnswers((a) => ({ ...a, gatekeeperName: v }))} /> : null}
+
+      {reached ? <>
+        <Choices name="ending" title="How did it end?" help={HELP.ending} choices={ENDING.map((e) => ({ value: e, label: ENDING_WORDS[e], stop: e === 'not_interested' || e === 'do_not_contact' }))} value={answers.ending} onPick={(v) => answer({ ending: answers.ending === v ? '' : v as CallAnswers['ending'] })} />
+        {answers.ending === 'not_interested' ? <Choices name="reasons" many title="Why did they say no?" hint="Tap all that apply." help={HELP.reasons} choices={REASONS.map((r) => ({ value: r, label: REASON_WORDS[r] }))} value={answers.reasons} onPick={(v) => answer({ reasons: answers.reasons.includes(v as CallAnswers['reasons'][number]) ? answers.reasons.filter((x) => x !== v) : [...answers.reasons, v as CallAnswers['reasons'][number]] })} /> : null}
+        {answers.ending && answers.ending !== 'do_not_contact' ? <TextAnswer name="theirWords" title="Their objection, in their words" help={HELP.theirWords} optional value={answers.theirWords} maxLength={2000} placeholder="We've been with the same custodian for 12 years." onChange={(v) => setAnswers((a) => ({ ...a, theirWords: v }))} /> : null}
+        <Choices name="rating" title="How did the call go?" hint="1 poor, 5 great" help={HELP.rating} choices={[1, 2, 3, 4, 5].map((n) => ({ value: String(n), label: String(n) }))} value={rating ? String(rating) : ''} onPick={(v) => setRating(rating === Number(v) ? null : Number(v))} />
+        <TextAnswer name="notes" title="What was said" help={HELP.said} rows={3} value={notes} maxLength={10_000} onChange={setNotes} />
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <Choices name="interest" title="Interest" help={HELP.interest} optional choices={[{ value: 'hot', label: 'Hot' }, { value: 'warm', label: 'Warm' }, { value: 'cold', label: 'Cold' }]} value={interest} onPick={(v) => setInterest(interest === v ? '' : v)} />
+          <Choices name="decisionMaker" title="Decision maker" help={HELP.decisionMaker} optional choices={[{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }, { value: 'unknown', label: 'Unknown' }]} value={decisionMaker} onPick={(v) => setDecisionMaker(decisionMaker === v ? '' : v)} />
+        </div>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <Choices name="products" many title="Products discussed" help={HELP.products} optional choices={ctx.products.map((p) => ({ value: p.key, label: p.label }))} value={products} onPick={(v) => toggle(v, setProducts)} />
+          <Choices name="custodian" title="Custodian" help={HELP.custodian} optional choices={CUSTODIANS.map((c) => ({ value: c, label: CUSTODIAN_WORDS[c] }))} value={answers.custodian} onPick={(v) => setAnswers((a) => ({ ...a, custodian: a.custodian === v ? '' : v as CallAnswers['custodian'] }))} />
+        </div>
+        {incoming ? <Choices name="calledBecause" title="What made them call?" help={HELP.calledBecause} optional choices={CALLED_BECAUSE.map((c) => ({ value: c, label: CALLED_WORDS[c] }))} value={answers.calledBecause} onPick={(v) => setAnswers((a) => ({ ...a, calledBecause: a.calledBecause === v ? '' : v as CallAnswers['calledBecause'] }))} /> : null}
+      </> : chosen ? <TextAnswer name="notes" title="Notes" optional rows={2} value={notes} maxLength={10_000} onChange={setNotes} /> : null}
     </div>
 
-    {reached ? <div className="space-y-3">
-      <fieldset>
-        <legend className="mb-1.5 text-xs text-ink-500">Rating <span className="text-red-700">*</span></legend>
-        <div className="flex gap-1.5">{[1, 2, 3, 4, 5].map((n) => <button key={n} type="button" aria-pressed={rating === n} onClick={() => setRating(n)} className={clsx('h-9 w-9 rounded-lg border text-sm tabular-nums', rating === n ? 'border-brand-600 bg-brand-50 text-brand-800' : 'border-line text-ink-700 hover:bg-canvas')}>{n}</button>)}</div>
-      </fieldset>
-      <label className="block text-xs text-ink-500">What was said <span className="text-red-700">*</span><textarea name="notes" rows={4} value={notes} onChange={(e) => setNotes(e.target.value)} className="mt-1 w-full" /></label>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <label className="block text-xs text-ink-500">Interest<select name="interest" className="mt-1 w-full" value={interest} onChange={(e) => setInterest(e.target.value)}><option value="">Not said</option><option value="hot">Hot</option><option value="warm">Warm</option><option value="cold">Cold</option></select></label>
-        <label className="block text-xs text-ink-500">Decision maker<select name="decisionMaker" className="mt-1 w-full" value={decisionMaker} onChange={(e) => setDecisionMaker(e.target.value)}><option value="">Not said</option><option value="yes">Yes</option><option value="no">No</option><option value="unknown">Unknown</option></select></label>
-        <fieldset className="text-xs text-ink-500"><legend>Products discussed</legend><div className="mt-1 flex flex-wrap gap-x-3 gap-y-1">{ctx.products.map((p) => <label key={p.key} className="inline-flex items-center gap-1 text-[13px] text-ink-700"><input type="checkbox" name="productsDiscussed" value={p.key} checked={products.includes(p.key)} onChange={(e) => setProducts(e.target.checked ? [...products, p.key] : products.filter((x) => x !== p.key))} />{p.label}</label>)}</div></fieldset>
-      </div>
-    </div> : <label className="block text-xs text-ink-500">{needsReason ? <>Why there was no conversation <span className="text-red-700">*</span></> : 'Notes (optional)'}<textarea name="notes" rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} className="mt-1 w-full" /></label>}
-
-    <fieldset className="space-y-2">
-      <legend className="mb-1 text-[13px] font-semibold text-ink-900">What happens next</legend>
-      {chosen?.key === 'do_not_contact' ? <Notice tone="error"><span className="block font-medium">This ends:</span><ul className="mt-1 list-disc pl-5">{stopEffects(chosen, ctx).map((e) => <li key={e}>{e}</li>)}</ul></Notice> : null}
-      {reached && chosen?.group === 'reached' && ctx.campaign ? <p className="text-[12.5px] text-ink-600">{first} answered, so {ctx.campaign.name} ends. Set a dated next step, or pick No further action and say why.</p> : null}
+    {chosen ? <fieldset className="space-y-3 border-t border-line pt-4">
+      <legend className="sr-only">What happens next</legend>
+      <Title text="What happens next" help={HELP.nextStep} />
+      {chosen.group === 'stop' ? <Notice tone="error"><span className="block font-semibold">Saving this ends:</span><ul className="mt-1 list-disc pl-5">{stopEffects(chosen, view).map((e) => <li key={e}>{e}</li>)}</ul></Notice> : null}
+      {reached && chosen.group === 'reached' && ctx.campaign ? <p className="text-[13px] text-ink-800">{first} answered, so {ctx.campaign.name} ends. Set a dated next step, or pick No further action and say why.</p> : null}
       <div className="flex flex-wrap items-end gap-2">
-        <label className="block text-xs text-ink-500">Next step<select name="nextStep" value={steps.includes(step) ? step : ''} onChange={(e) => { setStep(e.target.value); setStepTouched(true); }} className="mt-1 max-w-full">{!steps.includes(step) ? <option value="" disabled>Pick one</option> : null}{steps.map((s) => <option key={s} value={s}>{stepWords(s)}</option>)}</select></label>
-        {DATED.has(step) ? <label className="block text-xs text-ink-500">Day<input type="date" name="nextStepDate" value={date} min={ctx.today} onChange={(e) => setDate(e.target.value)} className="mt-1" /></label> : null}
-        {DATED.has(step) ? <WorkingDayHint date={date} workingDays={ctx.workingDays ?? []} onMove={setDate} /> : null}
-        {step === 'meeting' ? <label className="block text-xs text-ink-500">Time (optional)<input type="time" name="meetingTime" value={time} onChange={(e) => setTime(e.target.value)} className="mt-1" /></label> : null}
+        <label className="block text-[12.5px] font-semibold text-ink-800">Next step<select name="nextStep" value={steps.includes(step) ? step : ''} onChange={(e) => { setChosenStep(e.target.value); setStepTouched(true); setDayKey(e.target.value === 'meeting' ? 'pick' : 'rule'); }} className="mt-1 block max-w-full">{!steps.includes(step) ? <option value="" disabled>Pick one</option> : null}{steps.map((s) => <option key={s} value={s}>{stepWords(s)}</option>)}</select></label>
+        {step === 'meeting' ? <>
+          <label className="block text-[12.5px] font-semibold text-ink-800">Day<input type="date" name="nextStepDate" value={picked} min={ctx.today} onChange={(e) => setPicked(e.target.value)} className="mt-1 block" /></label>
+          <label className="block text-[12.5px] font-semibold text-ink-800">Time<input type="time" name="meetingTime" value={time} onChange={(e) => setTime(e.target.value)} className="mt-1 block" /></label>
+        </> : null}
       </div>
-      {DATED.has(step) ? <label className="block text-xs text-ink-500">What<input value={whatShown} maxLength={200} placeholder={STEP_LABELS[step]} onChange={(e) => { setWhat(e.target.value); setWhatTouched(true); }} className="mt-1 w-full" /></label> : null}
-      {whyNeeded ? <label className="block text-xs text-ink-500">Why no next step <span className="text-red-700">*</span><textarea name="noNextStepReason" rows={2} maxLength={500} value={why} placeholder="A one-off call: she only needed the event tickets" onChange={(e) => setWhy(e.target.value)} className="mt-1 w-full" /></label> : null}
-      {step === 'none' && ctx.open ? <p className="text-[12.5px] text-ink-600">No further action cancels the open next step ({ctx.open.words}).</p> : null}
-      {step === 'keep' && ctx.open?.repeats ? <p className="text-[12.5px] text-ink-600">This call counts as done for the repeating step; it rolls on to its next date.</p> : null}
-      {DATED.has(step) && ctx.open?.repeats ? <p className="text-[12.5px] text-ink-900">{ctx.open.words} repeats. This one-off step replaces it, and it stops repeating. Pick Keep to keep it.</p> : null}
-      {ctx.owner ? <label className="block text-xs text-ink-500">Owner after this call<select name="newOwnerChoice" value={newOwner || ctx.owner.currentId} onChange={(e) => setNewOwner(e.target.value === ctx.owner!.currentId ? '' : e.target.value)} className="mt-1 max-w-full">{ctx.owner.choices.map((c) => <option key={c.id} value={c.id}>{c.id === ctx.owner!.currentId ? `${c.name} (keeps it)` : c.name}</option>)}</select></label> : null}
-      {ctx.owner && newOwner && newOwner !== ctx.owner.currentId ? <p className="text-[12.5px] text-ink-600">{first} goes to {ctx.owner.choices.find((c) => c.id === newOwner)?.name ?? 'them'} with their open work, and the next step is theirs.</p> : null}
+      {DATED.has(step) && step !== 'meeting' ? <div className="space-y-2">
+        <div className={clsx('grid gap-1 rounded-xl bg-[#eef0ec] p-1', days.length + 1 <= 4 ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3 sm:grid-cols-6')} role="radiogroup" aria-label="Day of the next step">
+          {[...days, { key: 'pick' as DayKey, date: '' as LocalDate, label: 'Pick a day' }].map((d) => {
+            const on = dayKey === d.key || (d.key === 'rule' && !days.some((x) => x.key === dayKey) && dayKey !== 'pick');
+            return <button key={d.key} type="button" role="radio" aria-checked={on} onClick={() => { setDayKey(d.key); if (d.key === 'pick' && !picked) setPicked(date); }} className={clsx('rounded-lg px-2 py-2 text-center text-[13px] font-medium leading-tight transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500', on ? 'bg-brand-900 text-white shadow-surface' : 'text-ink-800 hover:bg-white')}>{d.label}</button>;
+          })}
+        </div>
+        {dayKey === 'pick' ? <input type="date" aria-label="Day of the next step" value={picked} min={ctx.today} onChange={(e) => setPicked(e.target.value)} /> : null}
+        <p className="text-[13px] text-ink-800">{rule ? `${CALL_BACK_RULE_INFO[rule].after}: ${STEP_LABELS[CALL_BACK_RULE_INFO[rule].step].toLowerCase()} in ${waitWords(rules[rule])}.` : 'Two working days on, unless you pick another day.'} {date ? <span className="font-semibold text-ink-900">{STEP_LABELS[step]} on {shortDay(date as LocalDate)}.</span> : null}</p>
+      </div> : null}
+      {DATED.has(step) ? <WorkingDayHint date={date} workingDays={ctx.workingDays ?? []} onMove={(d) => { setDayKey('pick'); setPicked(d); }} /> : null}
+      {DATED.has(step) ? <label className="block text-[12.5px] font-semibold text-ink-800">What, in a few words<input value={whatShown} maxLength={200} placeholder={STEP_LABELS[step]} onChange={(e) => { setWhat(e.target.value); setWhatTouched(true); }} className="mt-1 w-full font-normal" /></label> : null}
+      {whyNeeded ? <label className="block text-[12.5px] font-semibold text-ink-800">Why no next step<textarea name="noNextStepReason" rows={2} maxLength={500} value={why} placeholder="A one-off call: they only needed the event tickets" onChange={(e) => setWhy(e.target.value)} className="mt-1 w-full font-normal" /></label> : null}
+      {step === 'none' && view.open ? <p className="text-[13px] text-ink-800">No further action cancels the open next step ({view.open.words}).</p> : null}
+      {step === 'keep' && view.open?.repeats ? <p className="text-[13px] text-ink-800">This call counts as done for the repeating step; it rolls on to its next date.</p> : null}
+      {DATED.has(step) && view.open?.repeats ? <p className="text-[13px] text-ink-900">{view.open.words} repeats. This one-off step replaces it, and it stops repeating. Pick Keep to keep it.</p> : null}
+      {ctx.owner ? <label className="block text-[12.5px] font-semibold text-ink-800">Owner after this call<select name="newOwnerChoice" value={newOwner || ctx.owner.currentId} onChange={(e) => setNewOwner(e.target.value === ctx.owner!.currentId ? '' : e.target.value)} className="mt-1 block max-w-full">{ctx.owner.choices.map((c) => <option key={c.id} value={c.id}>{c.id === ctx.owner!.currentId ? `${c.name} (keeps it)` : c.name}</option>)}</select></label> : null}
+      {ctx.owner && newOwner && newOwner !== ctx.owner.currentId ? <p className="text-[13px] text-ink-800">{first} goes to {ctx.owner.choices.find((c) => c.id === newOwner)?.name ?? 'them'} with their open work, and the next step is theirs.</p> : null}
       {ctx.claim && DATED.has(step) ? <label className="flex items-center gap-2 text-[13px] text-ink-800"><input type="checkbox" checked={claim} onChange={(e) => setClaim(e.target.checked)} />{ctx.claim}</label> : null}
-    </fieldset>
+    </fieldset> : null}
 
-    {error ? <p role="alert" className="text-sm text-red-700">{error}</p> : null}
+    {error ? <p role="alert" className="text-sm font-medium text-red-700">{error}</p> : null}
     <div className="sticky bottom-0 -mx-5 -mb-5 flex flex-wrap items-center justify-between gap-2 border-t border-line bg-white px-5 py-3">
       <span className="flex flex-wrap items-center gap-1">
         <DiscardLink ctx={ctx} onDiscarded={() => { dropDraft(callId); onClose(); router.refresh(); }} />
         {ctx.who ? <NotSalesButton ctx={ctx} className="btn-ghost btn-sm" onMarked={() => { dropDraft(callId); onClose(); router.refresh(); }} /> : null}
       </span>
-      <span className="flex items-center gap-2">
-        {missing ? <span className="text-[12px] text-ink-500">{missing}</span> : null}
+      <span className="flex items-center gap-3">
+        {missing ? <span className="text-[13px] font-medium text-ink-800" aria-live="polite">{missing}</span> : null}
         <button type="submit" className="btn-primary" disabled={pending || Boolean(missing)}>{pending ? 'Saving' : 'Save'}</button>
       </span>
     </div>
@@ -269,11 +449,13 @@ export function PostCallForm({ callId, onClose, initial }: { callId: string; onC
 
 /** "Closes Call 2 of Q4 Harbor" with "Not for this step", a choice when the rule could not decide, or "Extra call: closes nothing" (N013). */
 function ClosesLine({ ctx, closes, setCloses }: { ctx: CallFormContext; closes: string | null; setCloses: (v: string) => void }) {
-  if (ctx.incoming) return <p className="text-[12.5px] text-ink-600">An incoming call closes no step.</p>;
+  const label = <span className="flex items-center text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-600">This call closes<InfoTip title="This call closes" hover>{HELP.closes}</InfoTip></span>;
+  const wrap = (body: ReactNode) => <div className="border-b border-line py-3">{label}<div className="mt-0.5 text-[14px] font-semibold leading-snug text-ink-900">{body}</div></div>;
+  if (ctx.incoming) return wrap('Nothing: an incoming call closes no step.');
   const { linked, choices } = ctx.closes;
-  if (linked && closes === linked.key) return <p className="text-[12.5px] text-ink-700">Closes {linked.words} <button type="button" className="ml-1 text-brand-700 underline" onClick={() => setCloses('none')}>Not for this step</button></p>;
-  if (!choices.length) return <p className="text-[12.5px] text-ink-600">Extra call: closes nothing.</p>;
-  return <label className="block text-xs text-ink-500">Which step does this call close?<select value={closes ?? ''} onChange={(e) => setCloses(e.target.value)} className="mt-1"><option value="" disabled>Pick one</option>{choices.map((c) => <option key={c.key} value={c.key}>{c.words}</option>)}<option value="none">None: an extra call</option></select></label>;
+  if (linked && closes === linked.key) return wrap(<>{linked.words} <button type="button" className="ml-2 text-[13px] font-medium text-ink-700 underline decoration-ink-300 underline-offset-4 hover:text-ink-900" onClick={() => setCloses('none')}>Not for this step</button></>);
+  if (!choices.length) return wrap('Nothing: an extra call.');
+  return wrap(<select aria-label="Which step does this call close?" value={closes ?? ''} onChange={(e) => setCloses(e.target.value)} className="mt-1 max-w-full font-normal"><option value="" disabled>Pick which step it closes</option>{choices.map((c) => <option key={c.key} value={c.key}>{c.words}</option>)}<option value="none">None: an extra call</option></select>);
 }
 
 /** B026: "Who did you speak to?": the people the line rings, a search of CRM people and cold contacts, or someone new. */

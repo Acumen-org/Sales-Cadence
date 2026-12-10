@@ -182,6 +182,37 @@ export async function setLibrary(siteUrl: string, fetchImpl: typeof fetch = fetc
   return config;
 }
 
+/**
+ * What Microsoft says of a pasted SharePoint or OneDrive link before a meeting is made from it (the
+ * Baserow import, 9 Dec 2026: a link cut short in Baserow became a meeting whose recording never
+ * played). The same candidates the library copy asks, so the two never disagree. `notFound` only on
+ * Microsoft's plain "no such file" for every candidate, including the 403 it gives for a sharing link
+ * to a missing file ("The system cannot find the file specified", 0x80070002); a refusal is not a
+ * missing file, and no answer means ask again later.
+ */
+export type LinkCheck = { name: string; createdAt: Date | null } | { notFound: string } | { refused: string } | null;
+const MISSING_FILE = /0x80070002|cannot find the file|itemNotFound|could not be found/i;
+
+export async function checkSourceLink(raw: string, token: string, fetchImpl: typeof fetch = fetch, base = graphUrl()): Promise<LinkCheck> {
+  let refused: string | null = null;
+  let missing: string | null = null;
+  for (const candidate of sourceCandidates(raw)) {
+    const a = await graph(`/v1.0/shares/${encodeSharingUrl(candidate)}/driveItem?$select=id,name,file,createdDateTime`, token, {}, fetchImpl, base);
+    if (!a) return null;
+    if (a.status >= 200 && a.status < 300) {
+      if (!a.body.file) { missing ??= 'the link names a folder, not a file'; continue; }
+      const made = typeof a.body.createdDateTime === 'string' ? new Date(a.body.createdDateTime) : null;
+      return { name: typeof a.body.name === 'string' ? a.body.name : '', createdAt: made && !Number.isNaN(made.getTime()) ? made : null };
+    }
+    const why = graphError(a);
+    if (a.status === 404 || a.status === 400 || a.status === 410 || (a.status === 403 && MISSING_FILE.test(why))) { missing ??= `${a.status} ${why}`; continue; }
+    if (a.status === 401 || a.status === 403) { refused ??= why; continue; }
+    return null;
+  }
+  if (refused) return { refused };
+  return missing ? { notFound: missing } : null;
+}
+
 /** The library ready to copy into, resolving it once when its ids are not known yet. */
 async function readyLibrary(token: string): Promise<Required<Pick<LibraryConfig, 'siteUrl' | 'driveId' | 'rootId'>> | null> {
   const c = await libraryConfig();

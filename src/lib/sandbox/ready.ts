@@ -96,7 +96,7 @@ export async function moveSignals(contactIds: string[]): Promise<Map<string, Mov
   const out = new Map<string, MoveSignal>();
   if (!contactIds.length) return out;
   const [forms, replies, enrollments, meetings, contacts, nexts] = await Promise.all([
-    prisma.callForm.findMany({ where: { call: { sandboxContactId: { in: contactIds } } }, select: { outcome: true, interest: true, submittedAt: true, nextStep: true, noNextStepReason: true, call: { select: { sandboxContactId: true } } }, orderBy: { submittedAt: 'asc' } }),
+    prisma.callForm.findMany({ where: { call: { sandboxContactId: { in: contactIds } } }, select: { outcome: true, interest: true, ending: true, submittedAt: true, nextStep: true, noNextStepReason: true, call: { select: { sandboxContactId: true } } }, orderBy: { submittedAt: 'asc' } }),
     prisma.sandboxEmail.findMany({ where: { sandboxContactId: { in: contactIds }, kind: 'REPLY' }, select: { sandboxContactId: true }, distinct: ['sandboxContactId'] }),
     prisma.enrollment.findMany({ where: { sandboxContactId: { in: contactIds }, status: { in: ['REPLIED', 'MEETING'] } }, select: { sandboxContactId: true, status: true } }),
     prisma.nextAction.findMany({ where: { sandboxContactId: { in: contactIds }, kind: 'MEETING', state: { in: ['OPEN', 'DONE'] } }, select: { sandboxContactId: true } }),
@@ -120,7 +120,8 @@ export async function moveSignals(contactIds: string[]): Promise<Map<string, Mov
       if (mine.some((f) => f.outcome === 'meeting_booked') || meetings.some((m) => m.sandboxContactId === c.id) || enrollments.some((e) => e.sandboxContactId === c.id && e.status === 'MEETING')) positive = 'Meeting booked';
       else if (replies.some((r) => r.sandboxContactId === c.id) || enrollments.some((e) => e.sandboxContactId === c.id && e.status === 'REPLIED' && !mine.length)) positive = 'They replied';
       else {
-        const warm = [...mine].reverse().find((f) => f.outcome === 'connected' && f.interest && POSITIVE_INTEREST.has(f.interest));
+        // A "Not now" saves as Connected (a call back in 3 months, owner 9 Dec 2026), but it is no yes.
+        const warm = [...mine].reverse().find((f) => f.outcome === 'connected' && f.ending !== 'not_interested' && f.interest && POSITIVE_INTEREST.has(f.interest));
         if (warm) positive = `Connected, ${warm.interest} interest`;
       }
     }

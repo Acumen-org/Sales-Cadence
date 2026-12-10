@@ -3,6 +3,10 @@ import { z } from 'zod';
 import { prisma } from './db';
 import { env } from './env';
 import { defaultNoteTitlePatterns, mergeTwentySchema, type TwentySchema, type TwentySchemaOverride } from './twenty/twenty-schema';
+import { DEFAULT_CALL_BACK_RULES, type CallBackRuleKey } from './calls/answers';
+
+/** One call-back rule: wait so many working days, weeks or months (src/lib/calls/answers.ts). */
+const callBackRule = (key: CallBackRuleKey) => z.object({ wait: z.number().int().min(1).max(36), unit: z.enum(['workdays', 'weeks', 'months']) }).default(DEFAULT_CALL_BACK_RULES[key]);
 
 // ---------------------------------------------------------------------------
 // Schema (each top-level key is one row in the `Setting` table)
@@ -121,6 +125,17 @@ export const RulesSettingsSchema = z.object({
       { key: 'busy', label: 'Busy / call back', answered: false, badPhone: false },
       { key: 'wrong_number', label: 'Wrong number', answered: false, badPhone: true },
     ]),
+  /**
+   * How long the post-call form waits before the next step, by kind of call (owner, 9 Dec 2026): the
+   * day it starts on. The rep can always pick another. src/lib/calls/answers.ts names each kind.
+   */
+  callBackRules: z
+    .object({
+      voicemail: callBackRule('voicemail'), nothing_left: callBackRule('nothing_left'), busy: callBackRule('busy'),
+      gatekeeper_message: callBackRule('gatekeeper_message'), gatekeeper_call_back: callBackRule('gatekeeper_call_back'), gatekeeper_refused: callBackRule('gatekeeper_refused'),
+      not_listed: callBackRule('not_listed'), wrong_number: callBackRule('wrong_number'), wants_info: callBackRule('wants_info'), call_back: callBackRule('call_back'), not_now: callBackRule('not_now'),
+    })
+    .default(DEFAULT_CALL_BACK_RULES),
   /** Skip reasons offered to FOs; `exit` ends the enrollment with that reason. */
   skipReasons: z
     .array(

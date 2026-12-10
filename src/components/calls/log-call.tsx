@@ -37,9 +37,11 @@ export function LogCallButton({ personId = null, sandboxContactId = null, name, 
   const router = useRouter();
   const formDialog = callId ? <CallFormDialog callId={callId} title={`Your call with ${name}`} onClose={() => setCallId(null)} /> : null;
   // B024: the call just logged is now the form waiting, so the page re-reads as blocked; its form stays open.
+  // The form keeps one place in every branch, so the re-read after its save never opens it afresh
+  // (which said "This call already has its form" instead of what the save did).
   if (blocked) {
     const button = <button type="button" className={className} disabled>{label}</button>;
-    if (note === 'below') return <><span className="inline-flex flex-col items-start gap-1">{button}<BlockedNote text={blocked} /></span>{formDialog}</>;
+    if (note === 'below') return <><span className="inline-flex flex-col items-start gap-1">{button}<BlockedNote text={blocked} /></span>{null}{formDialog}</>;
     return <>{button}{note === 'own-line' ? <BlockedNote text={blocked} ownLine /> : null}{formDialog}</>;
   }
   return <>

@@ -16,6 +16,7 @@ import { Badge, Notice, PersonName, RecordFields, Surface, ViewHeader } from '@/
 import { CloseFormButton, HandFormForm, NotSalesCallButton } from '@/components/calls/form-tools';
 import { notSalesRefusal } from '@/lib/calls/not-sales';
 import { lineFirms } from '@/lib/calls/party';
+import { answerRows } from '@/lib/calls/answers';
 
 const FLAG_WORDS: Record<string, string> = { long_voicemail: 'Long voicemail', no_conversation: 'Line connected, no conversation', called_opted_out: 'Called someone opted out' };
 
@@ -86,6 +87,8 @@ export default async function CallPage({ params }: { params: Promise<{ id: strin
           {call.form.flags.length ? <span className="flex flex-wrap gap-1.5">{call.form.flags.map((f) => <Badge key={f} tone="amber">{FLAG_WORDS[f] ?? f}</Badge>)}</span> : null}
           <RecordFields items={[
             { label: 'Outcome', value: outcome },
+            // Their objection is what they said, so it is held back like the notes from someone who may not hear the call.
+            ...answerRows(call.form, call.direction === 'INBOUND').map((r) => (r.label === 'Their objection' && !hears ? { ...r, value: hidden } : r)),
             { label: 'Rating', value: call.form.rating ? `${call.form.rating}/5` : null },
             { label: 'Next step', value: nextStepWords(call.form) },
             { label: 'Interest', value: call.form.interest },

@@ -6,6 +6,8 @@
  */
 
 const list = (names: string[]) => names.join(', ');
+/** The link as Cadence read it, with its length, so a link cut short shows (9 Dec 2026: links arrived cut at 150 characters). */
+const linkWords = (link: string) => `Recording Link as Cadence read it (${link.length} characters): ${link}`;
 /** A person as the reason names them: "Kurtis Freeman (kurtis.freeman@schwab.com)". */
 export const personWords = (p: { name: string; email: string | null }) => (p.email ? (p.name ? `${p.name} (${p.email})` : p.email) : `"${p.name}"`);
 
@@ -14,6 +16,10 @@ export const REASONS = {
   formNotIn: 'Post-meeting form not in yet',
   didNotHappen: 'Did not happen',
   beforeStart: 'Set aside when "Start from now" was pressed',
+  merged: (added: string[]) => `Cadence already had this meeting; added to it from this row: ${added.join('; ')}`,
+  deletedWithMeeting: 'Deleted in Baserow, so the meeting made from it was deleted in Cadence and the CRM',
+  deleted: 'Deleted in Baserow',
+  deletedMeetingKept: (heir: number) => `Deleted in Baserow. Its meeting stays: Baserow row ${heir}, sent for the same meeting, is still there`,
   expired: (last: string | null) => `Waited 30 days without becoming ready${last ? `. Last reason: ${last}` : ''}`,
   leftOut: (who: string, note: string) => `Left out by ${who} when closing its ticket: ${note}`,
 
@@ -43,7 +49,8 @@ export const REASONS = {
   microsoftNoToken: (why: string) => `Recording Link is a Teams recap link, and Microsoft gave Cadence no token to ask for the recording: ${why}`,
   microsoftNoPermission: 'Recording Link is a Teams recap link, and the Microsoft app may not read files (it needs Files.Read.All, and nothing wider), so Microsoft cannot be asked for the recording',
   microsoftRefused: (why: string) => `Microsoft refused Cadence the recording behind the Teams recap link: ${why}`,
-  microsoftGone: 'Microsoft has no file for the Teams recap link: the recording was deleted or has expired',
+  microsoftGone: (why: string, link: string) => `Microsoft found no recording under the Teams recap link (Microsoft's answer: ${why}). ${linkWords(link)}`,
+  linkNotFound: (why: string, link: string) => `Microsoft found no recording at Recording Link (Microsoft's answer: ${why}). ${linkWords(link)}`,
   recordingOtherDay: (name: string, made: string, day: string) => `The recording behind Recording Link ("${name}") was made on ${made}, but Meeting Date is ${day}: it looks like another meeting's recording`,
   recordingTaken: (title: string, day: string) => `Recording Link is the recording of another meeting in Cadence, "${title}" on ${day}, which has other prospects`,
   notSaved: (why: string) => `Cadence would not save it: ${why}`,
@@ -87,7 +94,8 @@ export const FIXES = {
   microsoftNoToken: 'An admin checks the Microsoft app\'s client secret in Settings > Sign-in: it may have expired.',
   microsoftNoPermission: 'An admin grants the Microsoft app Files.Read.All (an application permission) in Microsoft Entra, with admin consent.',
   microsoftRefused: 'Check the recording is still in the organiser\'s OneDrive. Or, in Baserow, paste a SharePoint or OneDrive link to the recording in Recording Link.',
-  microsoftGone: 'In Baserow, paste a link to a copy of the recording in Recording Link, or set Meeting Outcome to no_recording.',
+  linkNotFound: "Open the link. If it plays, the link lost part of itself when it was put in Baserow: copy the recording's address again (open the recording in the browser and copy the address) and paste it whole in Recording Link. If it does not play, the recording was deleted or has expired: set Meeting Outcome to no_recording.",
+  microsoftGone: "Open the link. If it plays, the recording is kept where Cadence cannot read it (a meeting another company organised) or the link lost part of itself when copied: in Baserow, put the recording's SharePoint or OneDrive address in Recording Link (open the recording in the browser and copy the address). If it does not play, the recording was deleted or has expired: set Meeting Outcome to no_recording.",
   recordingOtherDay: "In Baserow, put this meeting's own recording in Recording Link, or correct Meeting Date. If it was not recorded, set Meeting Outcome to no_recording.",
   recordingTaken: "In Baserow, put this meeting's own recording in Recording Link, or set Meeting Outcome to no_recording if it was not recorded. If it is the other meeting that has the wrong recording, change it on that meeting in Cadence. If both are the same meeting, add these prospects to that meeting in Cadence and close this ticket to leave the row out.",
   notSaved: 'Add the meeting by hand in Meetings: Cadence then links this row to it and closes this ticket.',

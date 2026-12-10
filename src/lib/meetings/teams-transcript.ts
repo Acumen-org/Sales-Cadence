@@ -30,8 +30,18 @@ import { pushMeetingToCrm } from './crm';
 const TRANSCRIPT_ROLE = 'OnlineMeetingTranscript.Read.All';
 const REFUSED = 'teamsTranscriptRefused';
 const TIMEOUT_MS = 10_000;
-/** How far a transcript's start and end may sit from the recording's, together. */
-const MATCH_WINDOW_MS = 90 * 60_000;
+/**
+ * S05: a recording's transcript runs as long as its video. On production (9 Dec 2026) every right one
+ * was within 10 seconds of its video, every wrong one 2 minutes or more off: a time window alone let
+ * a call held just before or after by the same organizer stand in for a recording with no transcript.
+ */
+const LENGTH_WINDOW_MS = 60_000;
+/**
+ * S05: how far the transcript's start may sit from the recording file's date. Microsoft dates a Teams
+ * recording's file when the recording starts: on production (9 Dec 2026) each right transcript began
+ * within seconds of it and ran exactly the video's length.
+ */
+const START_WINDOW_MS = 5 * 60_000;
 const HOUR = 3_600_000;
 
 const graphUrl = () => env().MICROSOFT_GRAPH_URL.replace(/\/+$/, '');
@@ -93,24 +103,33 @@ export function closestTranscript(list: Listed[], file: RecordingFile): string |
 /** The online meeting a transcript belongs to: Graph says so, or its content address does. */
 const meetingIdOf = (t: { url: string; meetingId: unknown }) => (typeof t.meetingId === 'string' && t.meetingId ? t.meetingId : /\/onlineMeetings\/([^/]+)\/transcripts\//.exec(t.url)?.[1] ?? null);
 
-/** S05: a transcript that began this long after the recording was saved belongs to a later meeting. */
-const STARTED_AFTER_MS = 5 * 60_000;
+/**
+ * What the match saw, for the audit (and so Activity): how many transcripts Microsoft listed, how many
+ * fitted, and for the nearest in length how long after the file's date it started and how far its
+ * length was from the video's.
+ */
+export type MatchNote = { listed: number; fitted: number; nearestStartedAfterSavedS?: number; nearestLengthOffS?: number };
 
-function closestEntry(list: Listed[], file: RecordingFile): { url: string; meetingId: unknown } | null {
-  const end = new Date(file.createdAt).getTime();
-  const start = end - (file.durationMs ?? 0);
-  let best: { url: string; gap: number; meetingId: unknown } | null = null;
+function closestEntry(list: Listed[], file: RecordingFile, notes: MatchNote[] = []): { url: string; meetingId: unknown } | null {
+  const saved = new Date(file.createdAt).getTime();
+  const fits: { url: string; meetingId: unknown }[] = [];
+  let nearest: { startedAfter: number; lengthOff: number } | null = null;
   for (const t of list) {
     const from = new Date(String(t.createdDateTime ?? '')).getTime();
     const to = new Date(String(t.endDateTime ?? t.createdDateTime ?? '')).getTime();
     if (typeof t.transcriptContentUrl !== 'string' || !Number.isFinite(from) || !Number.isFinite(to)) continue;
-    if (from > end + STARTED_AFTER_MS) continue;
-    // S05: without the video's length its start is unknown, so only the ends are compared: a short
-    // call the organizer held straight after would otherwise sit closer than the recorded meeting.
-    const gap = file.durationMs ? Math.abs(from - start) + Math.abs(to - end) : Math.abs(to - end);
-    if (gap <= MATCH_WINDOW_MS && (!best || gap < best.gap)) best = { url: t.transcriptContentUrl, gap, meetingId: t.meetingId };
+    const startedAfter = from - saved;
+    const lengthOff = file.durationMs ? (to - from) - file.durationMs : Number.NaN;
+    if (!nearest || (Number.isFinite(lengthOff) && Math.abs(lengthOff) < Math.abs(nearest.lengthOff))) nearest = { startedAfter, lengthOff };
+    // S05: without the video's length nothing tells this call from a neighbouring one.
+    if (!file.durationMs || Math.abs(lengthOff) > LENGTH_WINDOW_MS) continue;
+    if (Math.abs(startedAfter) > START_WINDOW_MS) continue;
+    fits.push({ url: t.transcriptContentUrl, meetingId: t.meetingId });
   }
-  return best ? { url: best.url, meetingId: best.meetingId } : null;
+  const sec = (ms: number) => (Number.isFinite(ms) ? Math.round(ms / 1000) : undefined);
+  notes.push({ listed: list.length, fitted: fits.length, ...(nearest ? { nearestStartedAfterSavedS: sec(nearest.startedAfter), nearestLengthOffS: sec(nearest.lengthOff) } : {}) });
+  // S05: two calls of the same length around the recording: which one is it cannot be told, so neither.
+  return fits.length === 1 ? fits[0] : null;
 }
 
 /** The Microsoft ids Graph lists on an online meeting: its organizer and invitees. Empty when Graph will not say. */
@@ -148,13 +167,14 @@ async function transcriptContent(url: string, token: string, fetchImpl: typeof f
  * The meeting's transcript, for a recording file: asked of its OneDrive's owner first, then of
  * anyone else who may have organized it (the team on the call).
  */
-export async function transcriptForFile(file: RecordingFile, organizers: string[], token: string, viewers: TranscriptViewer[], fetchImpl: typeof fetch = fetch, base = graphUrl()): Promise<Answer> {
+export async function transcriptForFile(file: RecordingFile, organizers: string[], token: string, viewers: TranscriptViewer[], fetchImpl: typeof fetch = fetch, base = graphUrl(), notes: MatchNote[] = []): Promise<Answer> {
   const owner = await driveOwner(file.driveId, token, fetchImpl, base);
   const ids = [...new Set([owner, ...organizers].filter((id): id is string => Boolean(id)))];
-  const end = new Date(file.createdAt).getTime();
-  if (!Number.isFinite(end)) return null;
-  const from = iso(end - (file.durationMs ?? 0) - 2 * HOUR);
-  const to = iso(end + 2 * HOUR);
+  // The file is dated when the recording starts (S05): look two hours either side of the call.
+  const begun = new Date(file.createdAt).getTime();
+  if (!Number.isFinite(begun)) return null;
+  const from = iso(begun - 2 * HOUR);
+  const to = iso(begun + (file.durationMs ?? 0) + 2 * HOUR);
   let lastRefusal: Answer = null;
   for (const id of ids) {
     const user = encodeURIComponent(id);
@@ -168,7 +188,7 @@ export async function transcriptForFile(file: RecordingFile, organizers: string[
       continue;
     }
     if (listed.status !== 200) continue;
-    const found = closestEntry((listed.body.value as Listed[] | undefined) ?? [], file);
+    const found = closestEntry((listed.body.value as Listed[] | undefined) ?? [], file, notes);
     if (!found) continue;
     // S01: only for someone on the meeting. Its organizer, or an invitee Graph lists, is asked first.
     const ms = new Set(viewers.map((v) => v.microsoftId).filter((x): x is string => Boolean(x)));
@@ -236,10 +256,11 @@ async function askForRecording(file: RecordingFile | null, teamUserIds: string[]
   const token = await transcriptToken();
   if (!token) return { text: null, refused: false };
   const viewers = await viewersOf(ask.viewerIds);
-  const answer: Answer = viewers.length ? await transcriptForFile(file, await organizerIds(teamUserIds), token.value, viewers) : { denied: 'Nobody is named to see this transcript.' };
+  const notes: MatchNote[] = [];
+  const answer: Answer = viewers.length ? await transcriptForFile(file, await organizerIds(teamUserIds), token.value, viewers, fetch, graphUrl(), notes) : { denied: 'Nobody is named to see this transcript.' };
   if (!(answer && 'denied' in answer)) await noteFor(REFUSED, answer, token.roles);
   const outcome = !answer ? 'none' : 'text' in answer ? 'given' : 'denied' in answer ? 'denied' : 'refused';
-  await logAudit({ entityType: 'meeting', entityId: ask.meetingId ?? 'pasted-link', action: 'teams_transcript_fetch', actor: ask.actor, details: { outcome, viewers: ask.viewerIds, driveId: file.driveId, recordedAt: file.createdAt } });
+  await logAudit({ entityType: 'meeting', entityId: ask.meetingId ?? 'pasted-link', action: 'teams_transcript_fetch', actor: ask.actor, details: { outcome, viewers: ask.viewerIds, driveId: file.driveId, recordedAt: file.createdAt, videoS: file.durationMs ? Math.round(file.durationMs / 1000) : null, match: notes } });
   return { text: answer && 'text' in answer ? answer.text : null, refused: outcome === 'refused' };
 }
 

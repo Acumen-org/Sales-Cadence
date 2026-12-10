@@ -1603,6 +1603,24 @@ model CallForm {
   noNextStepReason  String?
   /// What leaders look at (B025, B029): long_voicemail | no_conversation | called_opted_out.
   flags             String[] @default([])
+  /// The form's questions (owner, 9 December 2026; src/lib/calls/answers.ts). Null on forms filed before them.
+  /// advisor | gatekeeper | menu | voicemail | nobody | busy | wrong_number | not_in_service
+  whoAnswered       String?
+  /// through | message | to_voicemail | call_back | refused
+  gatekeeperDid     String?
+  /// picked_up | voicemail | no_voicemail | mailbox_full | not_listed
+  reach             String?
+  /// meeting | info | call_back | not_interested | do_not_contact
+  ending            String?
+  /// Why they said no: no_options | has_someone | not_on_schwab | not_now | other
+  noReasons         String[] @default([])
+  /// Their objection in their own words.
+  theirWords        String?
+  /// An incoming call: what made them call (voicemail | gatekeeper_message | email | missed_call | not_said).
+  calledBecause     String?
+  /// schwab | fidelity | other
+  custodian         String?
+  gatekeeperName    String?
   /// CRM contact: at once. Sandbox contact: when moved.
   twentyNoteId      String?
   /// The call's audience when the form was filed, never changed (PLAN 8.4, B037).
