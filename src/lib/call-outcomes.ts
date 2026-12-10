@@ -11,6 +11,10 @@ export const EXTRA_CALL_OUTCOMES: RulesSettings['callDispositions'] = [
   { key: 'do_not_contact', label: 'Asked not to be contacted', answered: true, badPhone: false },
   // B025: the line was picked up but nobody spoke (a machine, a hang-up): allowed with a reason.
   { key: 'no_conversation', label: 'Line connected, no conversation', answered: false, badPhone: false },
+  // Owner, 9 Dec 2026 (the new form's questions): a voicemail reached but no message left, and a phone
+  // menu that does not list them. Neither is "No answer", which talk time rules out (B025).
+  { key: 'voicemail_none', label: 'Voicemail, none left', answered: false, badPhone: false },
+  { key: 'not_listed', label: 'Not in the phone menu', answered: false, badPhone: false },
 ];
 
 /** "Asked not to be contacted": the person picked up, but it is never a reply (B091). */

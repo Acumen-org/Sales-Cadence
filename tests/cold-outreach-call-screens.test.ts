@@ -3,6 +3,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CallFormContext } from '@/lib/calls/form-context';
+import { NO_ANSWERS, type CallAnswers } from '@/lib/calls/answers';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: () => {}, push: () => {} }) }));
 
@@ -14,13 +15,16 @@ const { CallerNumberRow } = await import('@/components/settings/sandbox-settings
 /**
  * W4's screens (PLAN 4.6): the post-call form, the waiting-forms notice, the Call button's reason and
  * Log a call, drawn on the server the way the page first paints them. Each test is named after its bug.
+ * The form asks questions since 9 Dec 2026 (owner); a test that needs answers gives them as a kept draft.
  */
 
 const outcomes: CallFormContext['outcomes'] = [
   { key: 'connected', label: 'Connected', answered: true, group: 'reached', disabled: null },
+  { key: 'gatekeeper', label: 'Spoke to gatekeeper', answered: false, group: 'not_reached', disabled: null },
   { key: 'meeting_booked', label: 'Meeting booked', answered: true, group: 'reached', disabled: null },
   { key: 'no_answer', label: 'No answer', answered: false, group: 'not_reached', disabled: null },
   { key: 'voicemail', label: 'Left voicemail', answered: false, group: 'not_reached', disabled: null },
+  { key: 'voicemail_none', label: 'Voicemail, none left', answered: false, group: 'not_reached', disabled: null },
   { key: 'busy', label: 'Busy / call back', answered: false, group: 'not_reached', disabled: null },
   { key: 'not_interested', label: 'Not interested', answered: true, group: 'stop', disabled: null },
   { key: 'wrong_number', label: 'Wrong number', answered: false, group: 'stop', disabled: null },
@@ -34,49 +38,114 @@ function context(over: Partial<CallFormContext> = {}): CallFormContext {
     candidates: [], closes: { linked: { key: 'task:t1', words: 'Call 2 of Q4 Harbor' }, choices: [{ key: 'task:t1', words: 'Call 2 of Q4 Harbor', repeats: false }] },
     open: null, campaign: { name: 'Q4 Harbor', next: 'Email 2 on 5 Nov' }, colleague: null, claim: null, outcomes,
     products: [{ key: 'PHH', label: 'PHH' }, { key: 'ACUBOOTH', label: 'AcuBooth' }, { key: 'GLYNAC', label: 'Glynac' }],
-    prefill: null, defaultDate: '2026-11-06', today: '2026-11-04', discard: null, ...over,
+    prefill: null, defaultDate: '2026-11-06', today: '2026-11-04', discard: null, workingDays: [1, 2, 3, 4, 5], about: { firm: 'Harbor Light Advisors', title: 'Principal' }, ...over,
   };
 }
-const draw = (ctx: CallFormContext) => renderToStaticMarkup(createElement(PostCallForm, { callId: ctx.callId, onClose: () => {}, initial: ctx }));
-/** The outcome radio for a key, as drawn. */
-const radio = (html: string, key: string) => html.match(new RegExp(`<input type="radio"[^>]*value="${key}"[^>]*>`))?.[0] ?? '';
+
+/** Drafts live in localStorage; the tests give the form one by keeping it there first. */
+const store = new Map<string, string>();
+beforeEach(() => { (globalThis as { window?: unknown }).window = { localStorage: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, v); }, removeItem: (k: string) => { store.delete(k); } } }; });
+afterEach(() => { delete (globalThis as { window?: unknown }).window; store.clear(); });
+
+const answered = (p: Partial<CallAnswers>) => ({ ...NO_ANSWERS, reasons: [], ...p });
+/** The form as it opens on a call, with these answers already given. */
+const draw = (ctx: CallFormContext, answers?: Partial<CallAnswers>, more: Record<string, unknown> = {}) => {
+  store.delete(`cadence.callForm.${ctx.callId}`);
+  if (answers) store.set(`cadence.callForm.${ctx.callId}`, JSON.stringify({ answers: answered(answers), notes: '', rating: null, step: '', date: '', time: '', what: '', interest: '', decisionMaker: '', products: [], ...more }));
+  return renderToStaticMarkup(createElement(PostCallForm, { callId: ctx.callId, onClose: () => {}, initial: ctx }));
+};
+/** The answer button for a question and a value, as drawn. */
+const choice = (html: string, q: string, v: string) => html.match(new RegExp(`<button[^>]*data-answer="${q}:${v}"[^>]*>`))?.[0] ?? '';
+const INFO = /aria-label="What is /g;
 
 describe('W4 screens', () => {
-  it('B182: outcomes sit in three labelled groups, products read in words, and Save names what is missing', () => {
-    const html = draw(context({ prefill: 'connected' }));
-    expect(html).toContain('Reached them');
-    expect(html).toContain('Didn&#x27;t reach them');
-    expect(html).toContain('>Stop</legend>');
+  it('owner, 9 Dec 2026: the form opens on one question, who answered, with the call\'s facts labelled above it', () => {
+    const html = draw(context());
+    expect(html).toContain('Who answered?');
+    for (const w of ['The advisor', 'Gatekeeper', 'Phone menu', 'Voicemail', 'Nobody']) expect(html).toContain(`>${w}</button>`);
+    expect(html).toContain('Busy, wrong number or not in service');
+    expect(html).toContain('Say who answered.');
+    // No question that depends on an answer is asked yet.
+    expect(html).not.toContain('What did the gatekeeper do?');
+    expect(html).not.toContain('How did it end?');
+    expect(html).not.toContain('What happens next');
+    // Facts are labelled values, never one grey row joined by dots (owner, 8 Dec 2026).
+    for (const label of ['With', 'When', 'Talk time', 'This call closes']) expect(html).toContain(`>${label}`);
+    expect(html).toContain('Principal, Harbor Light Advisors');
+    expect(html).not.toMatch(/Required before your next call ·/);
+  });
+
+  it('owner, 9 Dec 2026: every question has its i, and the i opens on a resting mouse', () => {
+    const html = draw(context(), { who: 'advisor', ending: 'info' });
+    expect(html.match(INFO)?.length ?? 0).toBeGreaterThanOrEqual(10);
+    for (const q of ['Who answered', 'How did it end', 'How did the call go', 'Interest', 'What was said', 'Decision maker', 'Products discussed', 'Custodian', 'This call closes', 'What happens next']) expect(html).toContain(`aria-label="What is ${q}`);
+    const src = fs.readFileSync('src/components/info-tip.tsx', 'utf8');
+    expect(src).toContain("onPointerEnter={(e) => { if (!hover || e.pointerType !== 'mouse') return;");
+  });
+
+  it('Bryan, 9 Dec 2026: a gatekeeper or voicemail call is two or three taps, then the next step from the call-back rule', () => {
+    const gk = draw(context({ campaign: null }), { who: 'gatekeeper', gatekeeper: 'message' });
+    expect(choice(gk, 'gatekeeper', 'message')).toContain('aria-checked="true"');
+    expect(gk).toContain("Gatekeeper&#x27;s name");
+    expect(gk).not.toContain('How did the call go?');
+    expect(gk).toContain('The gatekeeper took a message: call again in 3 working days.');
+    expect(gk).toContain('Call again on Mon 9 Nov.');
+    expect(gk).not.toMatch(/<button[^>]*disabled=""[^>]*>Save/);
+    const vm = draw(context({ campaign: null }), { who: 'voicemail', reach: 'voicemail' });
+    expect(vm).toContain('Did you leave a voicemail?');
+    expect(vm).toContain('You left a voicemail: call again in 2 working days.');
+    expect(vm).toContain('Call again on Fri 6 Nov.');
+  });
+
+  it('B182: the conversation\'s questions show only when they reached the advisor, products read in words, and Save names what is missing', () => {
+    const html = draw(context(), { who: 'advisor', ending: 'info' });
+    for (const q of ['How did it end?', 'How did the call go?', 'What was said', 'Interest', 'Decision maker', 'Products discussed', 'Custodian']) expect(html).toContain(q);
     expect(html).toContain('AcuBooth');
     expect(html).not.toContain('TOLLBOOTH');
-    expect(html).toMatch(/Rating <span class="text-red-700">\*<\/span>/);
     expect(html).toContain('Rate the call.');
-  });
-
-  it('B182: Interest, decision maker and products show only when they were reached', () => {
     expect(draw(context({ prefill: 'no_answer' }))).not.toContain('Decision maker');
-    expect(draw(context({ prefill: 'connected' }))).toContain('Decision maker');
   });
 
-  it('N045: each outcome shows a focus ring, and focus starts on the one already chosen', () => {
+  it('Bryan, 9 Dec 2026: Not interested asks why, with the reasons he named, and keeps their words', () => {
+    const html = draw(context(), { who: 'advisor', ending: 'not_interested' });
+    expect(html).toContain('Why did they say no?');
+    for (const r of ['No options', 'Already have someone', 'Not on Schwab', 'Not now', 'Other']) expect(html).toContain(`>${r}</button>`);
+    expect(html).toContain('Their objection, in their words');
+    expect(html).toContain('Tap why they said no.');
+    // Not now alone is a call back in 3 months, not a closed contact.
+    const later = draw(context({ campaign: null }), { who: 'advisor', ending: 'not_interested', reasons: ['not_now'] }, { rating: 3, notes: 'Busy until spring' });
+    expect(later).toContain('Their only reason for no was Not now: call again in 3 months.');
+    expect(later).toContain('Call again on Thu 4 Feb.');
+    expect(later).not.toContain('Saving this ends');
+    const closed = draw(context(), { who: 'advisor', ending: 'not_interested', reasons: ['has_someone'] }, { rating: 2, notes: 'Has an advisor already' });
+    expect(closed).toContain('Saving this ends:');
+    expect(closed).toContain('Jane is closed: no next step.');
+  });
+
+  it('N045: each answer shows a focus ring, and a call Twilio says rang out opens on Nobody', () => {
     const html = draw(context({ prefill: 'no_answer' }));
-    expect(html).toContain('has-[:focus-visible]:ring-2');
-    expect(radio(html, 'no_answer')).toContain('checked=""');
-    expect(radio(html, 'connected')).not.toContain('checked=""');
+    expect(html).toContain('focus-visible:ring-2');
+    expect(choice(html, 'who', 'nobody')).toContain('aria-checked="true"');
+    expect(choice(html, 'who', 'advisor')).toContain('aria-checked="false"');
+    // Nobody is a first-row answer: the line's own question stays closed (the form read from the server uses the same rule).
+    expect(html).not.toContain('What was wrong with the line?');
+    expect(fs.readFileSync('src/components/calls/post-call-form.tsx', 'utf8')).toContain('setLineOpen(isLineProblem(v.answers.who));');
   });
 
   it('owner, 20 Nov 2026: a reached call offers No further action (with why); a booked meeting does not', () => {
-    const reached = draw(context({ prefill: 'connected' }));
+    const reached = draw(context(), { who: 'advisor', ending: 'info' });
     expect(reached).toContain('<option value="none">No further action</option>');
     expect(reached).toContain('Set a dated next step, or pick No further action and say why.');
-    expect(draw(context({ prefill: 'meeting_booked' }))).not.toContain('<option value="none">');
+    const meeting = draw(context(), { who: 'advisor', ending: 'meeting' }, { rating: 4, notes: 'Booked a demo' });
+    expect(meeting).not.toContain('<option value="none">');
+    expect(meeting).toContain('Pick the day of the meeting.');
     expect(draw(context({ prefill: 'no_answer' }))).toContain('<option value="none">No further action</option>');
   });
 
   it('N013: the form says what the call closes, with "Not for this step"; with nothing due it is an extra call', () => {
-    expect(draw(context())).toContain('Closes Call 2 of Q4 Harbor');
+    expect(draw(context())).toContain('Call 2 of Q4 Harbor');
     expect(draw(context())).toContain('Not for this step');
-    expect(draw(context({ closes: { linked: null, choices: [] } }))).toContain('Extra call: closes nothing.');
+    expect(draw(context({ closes: { linked: null, choices: [] } }))).toContain('Nothing: an extra call.');
     expect(draw(context({ closes: { linked: null, choices: [{ key: 'task:a', words: 'Call 1 of A', repeats: false }, { key: 'next:b', words: 'Call on 3 Nov', repeats: false }] } }))).toContain('Which step does this call close?');
   });
 
@@ -88,18 +157,33 @@ describe('W4 screens', () => {
     expect(defaultStep(o('connected'), ctx)).toBe('call_again');
     expect(defaultStep(o('do_not_contact'), ctx)).toBe('none');
     expect(draw(context({ prefill: 'no_answer' }))).toContain('The campaign continues: next is Email 2 on 5 Nov');
+    // A voicemail in a campaign leaves the campaign to its own next step: no call-back rule takes it out.
+    expect(draw(context(), { who: 'voicemail', reach: 'voicemail' })).toContain('<option value="campaign" selected="">The campaign continues: next is Email 2 on 5 Nov</option>');
   });
 
-  it('B093: an incoming call keeps the current next step by default and closes nothing', () => {
+  it('B093: an incoming call asks who you spoke to, keeps the current next step by default and closes nothing', () => {
     const ctx = context({ incoming: true, campaign: null, open: { words: 'Email on 9 Nov', repeats: false, mine: true, foName: 'Alisa' }, closes: { linked: null, choices: [] } });
     expect(defaultStep(undefined, ctx)).toBe('keep');
-    const html = draw(ctx);
-    expect(html).toContain('(incoming)');
-    expect(html).toContain('An incoming call closes no step.');
-    expect(html).toContain('Keep: Email on 9 Nov');
+    const html = draw(ctx, { who: 'advisor', ending: 'call_back' });
+    expect(html).toContain('Who did you speak to?');
+    expect(html).toContain('Someone else at the firm');
+    expect(html).toContain('They called you');
+    expect(html).toContain('Nothing: an incoming call closes no step.');
+    expect(html).toContain('What made them call?');
+    expect(html).toContain('<option value="keep" selected="">Keep: Email on 9 Nov</option>');
   });
 
-  it('N042: the Stop outcomes ask first, naming every effect', () => {
+  it('N013: once the open next step is the one this call closes, the form no longer offers to keep it', () => {
+    const open = { words: 'Call again on 10 Dec', repeats: false, mine: true, foName: 'Alisa', key: 'next:n1' };
+    const choices = [{ key: 'next:n1', words: 'Call on 10 Dec', repeats: false }];
+    const kept = draw(context({ campaign: null, open, closes: { linked: null, choices } }), { who: 'gatekeeper', gatekeeper: 'message' });
+    expect(kept).toContain('Which step does this call close?');
+    const closing = draw(context({ campaign: null, open, closes: { linked: { key: 'next:n1', words: 'Call on 10 Dec' }, choices } }), { who: 'gatekeeper', gatekeeper: 'message' });
+    expect(closing).not.toContain('<option value="keep"');
+    expect(closing).toContain('<option value="call_again" selected="">Call again</option>');
+  });
+
+  it('N042: the Stop outcomes name every effect before they are saved', () => {
     const ctx = context({ open: { words: 'Call on 9 Nov', repeats: false, mine: true, foName: 'Alisa' } });
     expect(stopEffects(outcomes.find((o) => o.key === 'do_not_contact')!, ctx)).toEqual([
       'Jane is opted out for good: do not email, call or message them again. Cadence blocks calls and campaigns.',
@@ -108,19 +192,23 @@ describe('W4 screens', () => {
       'Bellwether shows them as Do not contact.',
       'An admin can lift it if it was a mistake.',
     ]);
+    expect(draw(ctx, { who: 'advisor', ending: 'do_not_contact' })).toContain('Saving this ends:');
   });
 
-  it('B025: from 30 seconds of talk No answer and Busy are greyed out, with the reason', () => {
-    const html = draw(context({ outcomes: outcomes.map((o) => (o.key === 'no_answer' || o.key === 'busy' ? { ...o, disabled: 'This call lasted 3m 12s' } : o)) }));
-    expect(radio(html, 'no_answer')).toContain('disabled=""');
-    expect(radio(html, 'voicemail')).not.toContain('disabled=""');
-    expect(html).toContain('This call lasted 3m 12s, so No answer and Busy are off.');
+  it('B025: from 30 seconds of talk Nobody and Busy are off, with the reason', () => {
+    const html = draw(context({ talked: true }), { who: 'busy' });
+    expect(choice(html, 'who', 'nobody')).toContain('disabled=""');
+    expect(choice(html, 'who', 'voicemail')).not.toContain('disabled=""');
+    expect(choice(html, 'line', 'busy')).toContain('disabled=""');
+    expect(html).toContain('Nobody and Busy are off: this call lasted 3m 12s, so someone or something picked up.');
+    // A Twilio status of busy is not taken as the answer once someone picked up.
+    expect(startingValues(context({ talked: true, prefill: 'busy' }), null).answers.who).toBe('');
   });
 
   it('B004, B027, B092, B026: the form says when the contact is gone, whose step stays, the claim, and asks who an unmatched call was with', () => {
     expect(draw(context({ who: { kind: 'cold', id: 'c1', href: '/cold-outreach/c1', active: false, standing: 'You called a contact who asked not to be contacted. The call and form are kept; no next step will be set.', firstName: 'Jane' } }))).toContain('no next step will be set');
     expect(draw(context({ colleague: 'Jane is Alisa&apos;s contact.' }))).toContain('Jane is Alisa');
-    expect(draw(context({ claim: 'Saving claims Jane for you.', campaign: null, prefill: 'connected' }))).toContain('Saving claims Jane for you.');
+    expect(draw(context({ claim: 'Saving claims Jane for you.', campaign: null }), { who: 'advisor', ending: 'info' })).toContain('Saving claims Jane for you.');
     const who = draw(context({ who: null, name: null, candidates: [{ key: 'sandbox:x', name: 'Sam Rivera', cold: true }] }));
     expect(who).toContain('Who did you speak to?');
     expect(who).toContain('Sam Rivera (cold contact)');
@@ -133,15 +221,19 @@ describe('W4 screens', () => {
   });
 
   describe('B087: the draft', () => {
-    const store = new Map<string, string>();
-    beforeEach(() => { (globalThis as { window?: unknown }).window = { localStorage: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, v); }, removeItem: (k: string) => { store.delete(k); } } }; });
-    afterEach(() => { delete (globalThis as { window?: unknown }).window; store.clear(); });
     it('B087: what was typed survives closing the form, and the form opens on it again', () => {
-      writeDraft('call-9', { outcome: 'connected', notes: 'Wants a deck', rating: 4, step: '', date: '2026-11-06', time: '', what: '', interest: 'warm', decisionMaker: '', products: ['PHH'] });
+      writeDraft('call-9', { answers: answered({ who: 'advisor', ending: 'info' }), notes: 'Wants a deck', rating: 4, step: '', date: '', dayKey: 'rule', time: '', what: '', interest: 'warm', decisionMaker: '', products: ['PHH'] });
       const v = startingValues(context({ callId: 'call-9' }), readDraft('call-9'));
-      expect(v).toEqual(expect.objectContaining({ outcome: 'connected', notes: 'Wants a deck', rating: 4, step: 'call_again', interest: 'warm', products: ['PHH'] }));
+      expect(v).toEqual(expect.objectContaining({ notes: 'Wants a deck', rating: 4, interest: 'warm', products: ['PHH'] }));
+      expect(v.answers).toEqual(expect.objectContaining({ who: 'advisor', ending: 'info' }));
       dropDraft('call-9');
       expect(readDraft('call-9')).toBeNull();
+    });
+    it('B087: a draft kept by the form before the questions keeps its words and asks the questions afresh', () => {
+      store.set('cadence.callForm.call-8', JSON.stringify({ outcome: 'connected', notes: 'Wants a deck', rating: 4, step: '', date: '2026-11-06', time: '', what: '', interest: 'warm', decisionMaker: '', products: ['PHH'] }));
+      const v = startingValues(context({ callId: 'call-8' }), readDraft('call-8'));
+      expect(v.answers.who).toBe('');
+      expect(v).toEqual(expect.objectContaining({ notes: 'Wants a deck', rating: 4, interest: 'warm' }));
     });
   });
 
@@ -181,7 +273,7 @@ describe('W4 screens', () => {
     expect(defaultStep(o('connected'), ctx)).toBe('keep');
     expect(defaultStep(o('no_answer'), ctx)).toBe('keep');
     expect(defaultStep(o('meeting_booked'), ctx)).toBe('meeting');
-    expect(draw(context({ campaign: null, prefill: 'connected', open: { words: 'Call every week, next Mon 9 Nov', repeats: true, mine: true, foName: 'Alisa' } }))).toContain('Keep: Call every week, next Mon 9 Nov (repeats)');
+    expect(draw(context({ campaign: null, open: { words: 'Call every week, next Mon 9 Nov', repeats: true, mine: true, foName: 'Alisa' } }), { who: 'advisor', ending: 'info' })).toContain('Keep: Call every week, next Mon 9 Nov (repeats)');
   });
 
   it('B089: a blocked Call says why in visible text; a waiting form reads "Form first" with a way to fill it in', () => {

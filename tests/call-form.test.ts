@@ -7,6 +7,9 @@ import { DEFAULT_SEQUENCE_STEPS } from '@/lib/sequences/default-sequence';
 import { resetDb, seedBasics, type Basics } from './helpers/db';
 import { readyContact } from './helpers/sandbox';
 import { findSuppressed } from '@/lib/sandbox/suppression';
+import { addMonths, NO_ANSWERS } from '@/lib/calls/answers';
+import { moveSignals } from '@/lib/sandbox/ready';
+import type { LocalDate } from '@/lib/dates';
 
 const rules = DEFAULT_SETTINGS.rules;
 
@@ -68,6 +71,25 @@ describe('the post-call form (plan section 10)', () => {
       expect(getMockTwentyClient().writes.filter((w) => w.op === 'createNote' || w.op === 'setPersonNextAction')).toHaveLength(0);
     });
 
+    it('owner, 9 Dec 2026: the answers decide the outcome, whatever outcome is sent, and are kept on the form', async () => {
+      const contact = await readyContact(b.users.alisa.id, b.pods.Alisa.id);
+      const call = await logManualCall({ userId: b.users.alisa.id, sandboxContactId: contact.id });
+      const date = addMonths(new Date().toISOString().slice(0, 10) as LocalDate, 3);
+      const answers = { ...NO_ANSWERS, who: 'gatekeeper' as const, gatekeeper: 'through' as const, reach: 'picked_up' as const, ending: 'not_interested' as const, reasons: ['not_now' as const], theirWords: 'Ask me after tax season.', custodian: 'schwab' as const, gatekeeperName: 'Dana' };
+      const r = await submitCallForm(call.id, { outcome: 'no_answer', answers, rating: 3, notes: 'Busy until April', interest: 'warm', nextStep: 'call_again', nextStepDate: date }, alisa());
+      expect(r.ok).toBe(true);
+      // "Not now" saves as Connected, but warm interest on it is no reason to move them to the CRM.
+      expect((await moveSignals([contact.id])).get(contact.id)?.positive ?? null).toBeNull();
+      expect(await prisma.callForm.findUniqueOrThrow({ where: { callId: call.id } })).toEqual(expect.objectContaining({
+        outcome: 'connected', whoAnswered: 'gatekeeper', gatekeeperDid: 'through', reach: 'picked_up', ending: 'not_interested', noReasons: ['not_now'], theirWords: 'Ask me after tax season.', custodian: 'schwab', gatekeeperName: 'Dana', calledBecause: null,
+      }));
+      expect(await prisma.nextAction.findFirstOrThrow({ where: { sandboxContactId: contact.id, state: 'OPEN' } })).toEqual(expect.objectContaining({ action: 'CALL', dueDate: date }));
+      // A question left unanswered is named, and nothing is saved.
+      const other = await logManualCall({ userId: b.users.alisa.id, sandboxContactId: contact.id });
+      expect(await submitCallForm(other.id, { outcome: 'connected', answers: { ...NO_ANSWERS, who: 'gatekeeper' }, nextStep: 'none' }, alisa())).toEqual({ ok: false, error: 'Say what the gatekeeper did.', field: 'answers' });
+      expect(await prisma.callForm.count({ where: { callId: other.id } })).toBe(0);
+    });
+
     it('lets only the rep who made the call fill in its form', async () => {
       const contact = await readyContact(b.users.alisa.id, b.pods.Alisa.id);
       const call = await logManualCall({ userId: b.users.alisa.id, sandboxContactId: contact.id });
@@ -89,6 +111,25 @@ describe('the post-call form (plan section 10)', () => {
       expect(await prisma.task.findUniqueOrThrow({ where: { id: task.id } })).toEqual(expect.objectContaining({ state: 'DONE', disposition: 'voicemail' }));
       const next = await prisma.nextAction.findFirstOrThrow({ where: { personId, state: 'OPEN' } });
       expect(next.label).toBe('Call again');
+    });
+
+    it('owner, 9 Dec 2026: a voicemail with no message, and a name not in the phone menu, close the call step and the campaign runs on', async () => {
+      const today = new Date().toISOString().slice(0, 10);
+      for (const [personId, answers, outcome] of [
+        ['person-03', { ...NO_ANSWERS, who: 'voicemail' as const, reach: 'no_voicemail' as const }, 'voicemail_none'],
+        ['person-04', { ...NO_ANSWERS, who: 'menu' as const, reach: 'not_listed' as const }, 'not_listed'],
+      ] as const) {
+        const enrollment = await prisma.enrollment.create({ data: { personId, foUserId: b.users.alisa.id, podId: b.pods.Alisa.id, sequenceId: b.sequence.id, startDate: today, status: 'ACTIVE', currentStep: 0, currentStepId: DEFAULT_SEQUENCE_STEPS[0].id } });
+        const task = await prisma.task.create({ data: { enrollmentId: enrollment.id, foUserId: b.users.alisa.id, stepIndex: 0, stepId: DEFAULT_SEQUENCE_STEPS[0].id, stepDay: DEFAULT_SEQUENCE_STEPS[0].day, actionIndex: 0, actionId: DEFAULT_SEQUENCE_STEPS[0].actions[0].id, action: 'CALL', label: 'Call 1', dueDate: today, dueAt: new Date(), plannedDate: today } });
+        const call = await logManualCall({ userId: b.users.alisa.id, personId, taskId: task.id });
+        // Talk time from a greeting: "Nobody" would be refused, these are not.
+        await prisma.callLog.update({ where: { id: call.id }, data: { talkSec: 45 } });
+        const r = await submitCallForm(call.id, { outcome: 'connected', answers, nextStep: 'campaign' }, alisa());
+        expect(r, outcome).toEqual(expect.objectContaining({ ok: true }));
+        expect(await prisma.task.findUniqueOrThrow({ where: { id: task.id } })).toEqual(expect.objectContaining({ state: 'DONE', disposition: outcome }));
+        expect((await prisma.enrollment.findUniqueOrThrow({ where: { id: enrollment.id } })).status).toBe('ACTIVE');
+        expect(await prisma.callForm.findUniqueOrThrow({ where: { callId: call.id } })).toEqual(expect.objectContaining({ outcome, rating: null, flags: [] }));
+      }
     });
 
     it('M01: "Asked not to be contacted" on a call matched to nobody, or one whose opt-out is refused, suppresses the number and says so', async () => {

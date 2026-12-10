@@ -5,6 +5,7 @@ import { clientIp } from '../public-api/keys';
 import { apiError, authorize, checkContacts, contractOf, CONTRACTS, databaseDown, errorBody, MAX_BATCH, ownersList, pushAnswerFor, pushWithIdempotency, rateLimit, readJson, validateEnvelope, type ApiError } from './bellwether-api';
 import { decodeCursor, iso, statusByIds, statusChangedSince } from './status';
 import { suppressContacts, validateSuppress } from './bellwether-suppress';
+import { closeBellwetherTicket, raiseBellwetherTicket, validateClose, validateRaise } from './bellwether-tickets';
 
 /**
  * HTTP for the Bellwether endpoints: one place that turns every refusal into the contract's error
@@ -90,6 +91,34 @@ export async function handleSuppress(req: Request): Promise<NextResponse> {
     const request = validateSuppress(read.body);
     if (isError(request)) return errorResponse(request);
     return ok(await suppressContacts(request));
+  });
+}
+
+/** A problem Bellwether cannot clear by itself becomes a ticket for Biz Ops (9 Dec 2026). Counts against the status limit. */
+export async function handleTicket(req: Request): Promise<NextResponse> {
+  return guarded(async () => {
+    const key = req.headers.get('x-cadence-api-key');
+    const denied = (await authorize(key, callerOf(req))) ?? (await rateLimit('status', key ?? ''));
+    if (denied) return errorResponse(denied);
+    const read = await readJson(req);
+    if (isError(read)) return errorResponse(read);
+    const raise = validateRaise(read.body);
+    if (isError(raise)) return errorResponse(raise);
+    return ok(await raiseBellwetherTicket(raise));
+  });
+}
+
+/** Bellwether reports the problem cleared: its open ticket closes. Counts against the status limit. */
+export async function handleTicketClose(req: Request): Promise<NextResponse> {
+  return guarded(async () => {
+    const key = req.headers.get('x-cadence-api-key');
+    const denied = (await authorize(key, callerOf(req))) ?? (await rateLimit('status', key ?? ''));
+    if (denied) return errorResponse(denied);
+    const read = await readJson(req);
+    if (isError(read)) return errorResponse(read);
+    const close = validateClose(read.body);
+    if (isError(close)) return errorResponse(close);
+    return ok(await closeBellwetherTicket(close.key, close.note));
   });
 }
 
