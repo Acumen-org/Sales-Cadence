@@ -41,8 +41,8 @@ export type CallFormContext = {
   /** An ambiguous call's possible people: a shared or firm line (B018). */
   candidates: { key: string; name: string; cold: boolean }[];
   closes: { linked: { key: string; words: string } | null; choices: { key: string; words: string; repeats: boolean }[] };
-  /** The next step the call leaves open, as it reads. */
-  open: { words: string; repeats: boolean; mine: boolean; foName: string } | null;
+  /** The next step the call leaves open, as it reads. `key` is its choice under "This call closes": once picked there, it is closed, not left open. */
+  open: { words: string; repeats: boolean; mine: boolean; foName: string; key?: string } | null;
   campaign: { name: string; next: string | null } | null;
   /** B027: "Jane is Alisa's contact. Her next step stays; yours goes to her as a suggestion." */
   colleague: string | null;
@@ -148,7 +148,7 @@ export async function callFormContext(callId: string, user: Viewer, now = new Da
       who,
       candidates,
       closes: { linked: linked ? { key: `${linked.kind}:${linked.id}`, words: linked.words } : null, choices: choices.map((c) => ({ key: `${c.kind}:${c.id}`, words: c.words, repeats: c.repeats })) },
-      open: openRow && !closesOpen ? { words: `${openRow.label} on ${formatLocalDate(openRow.dueDate)}`, repeats: openRow.repeat !== 'NONE', mine: openRow.foUserId === user.id, foName: openRow.fo.name } : null,
+      open: openRow && !closesOpen ? { words: `${openRow.label} on ${formatLocalDate(openRow.dueDate)}`, repeats: openRow.repeat !== 'NONE', mine: openRow.foUserId === user.id, foName: openRow.fo.name, key: `next:${openRow.id}` } : null,
       campaign: running ? { name: running.campaign?.name ?? running.sequence.name, next: task ? `${task.label} on ${formatLocalDate(task.snoozedTo ?? task.dueDate)}` : null } : null,
       colleague,
       claim,

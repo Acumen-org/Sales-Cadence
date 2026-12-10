@@ -87,7 +87,8 @@ export default async function CallPage({ params }: { params: Promise<{ id: strin
           {call.form.flags.length ? <span className="flex flex-wrap gap-1.5">{call.form.flags.map((f) => <Badge key={f} tone="amber">{FLAG_WORDS[f] ?? f}</Badge>)}</span> : null}
           <RecordFields items={[
             { label: 'Outcome', value: outcome },
-            ...answerRows(call.form, call.direction === 'INBOUND'),
+            // Their objection is what they said, so it is held back like the notes from someone who may not hear the call.
+            ...answerRows(call.form, call.direction === 'INBOUND').map((r) => (r.label === 'Their objection' && !hears ? { ...r, value: hidden } : r)),
             { label: 'Rating', value: call.form.rating ? `${call.form.rating}/5` : null },
             { label: 'Next step', value: nextStepWords(call.form) },
             { label: 'Interest', value: call.form.interest },

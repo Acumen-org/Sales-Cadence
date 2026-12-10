@@ -127,6 +127,9 @@ describe('W4 screens', () => {
     expect(html).toContain('focus-visible:ring-2');
     expect(choice(html, 'who', 'nobody')).toContain('aria-checked="true"');
     expect(choice(html, 'who', 'advisor')).toContain('aria-checked="false"');
+    // Nobody is a first-row answer: the line's own question stays closed (the form read from the server uses the same rule).
+    expect(html).not.toContain('What was wrong with the line?');
+    expect(fs.readFileSync('src/components/calls/post-call-form.tsx', 'utf8')).toContain('setLineOpen(isLineProblem(v.answers.who));');
   });
 
   it('owner, 20 Nov 2026: a reached call offers No further action (with why); a booked meeting does not', () => {
@@ -168,6 +171,16 @@ describe('W4 screens', () => {
     expect(html).toContain('Nothing: an incoming call closes no step.');
     expect(html).toContain('What made them call?');
     expect(html).toContain('<option value="keep" selected="">Keep: Email on 9 Nov</option>');
+  });
+
+  it('N013: once the open next step is the one this call closes, the form no longer offers to keep it', () => {
+    const open = { words: 'Call again on 10 Dec', repeats: false, mine: true, foName: 'Alisa', key: 'next:n1' };
+    const choices = [{ key: 'next:n1', words: 'Call on 10 Dec', repeats: false }];
+    const kept = draw(context({ campaign: null, open, closes: { linked: null, choices } }), { who: 'gatekeeper', gatekeeper: 'message' });
+    expect(kept).toContain('Which step does this call close?');
+    const closing = draw(context({ campaign: null, open, closes: { linked: { key: 'next:n1', words: 'Call on 10 Dec' }, choices } }), { who: 'gatekeeper', gatekeeper: 'message' });
+    expect(closing).not.toContain('<option value="keep"');
+    expect(closing).toContain('<option value="call_again" selected="">Call again</option>');
   });
 
   it('N042: the Stop outcomes name every effect before they are saved', () => {

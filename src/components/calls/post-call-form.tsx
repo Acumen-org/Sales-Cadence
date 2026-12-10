@@ -17,7 +17,7 @@ import { nextWorkingDay } from '@/lib/engine/clock';
 import { shortDay } from '@/lib/task-cues';
 import {
   addMonths, CALL_BACK_RULE_INFO, CALLED_BECAUSE, CALLED_WORDS, cleanAnswers, CUSTODIAN_WORDS, CUSTODIANS, DEFAULT_CALL_BACK_RULES, ENDING, ENDING_WORDS, GATEKEEPER, GATEKEEPER_WORDS, HELP, INCOMING_WHO_WORDS, missingAnswer, NO_ANSWERS,
-  outcomeOf, parseAnswers, REACH_WORDS, reachChoices, reachedAdvisor, REASON_WORDS, REASONS, ruleDate, ruleKeyFor, SILENT_WHO, waitWords, WHO_WORDS,
+  outcomeOf, parseAnswers, REACH_WORDS, reachChoices, reachedAdvisor, REASON_WORDS, REASONS, ruleDate, ruleKeyFor, waitWords, WHO_WORDS,
   type CallAnswers, type CallBackRuleKey, type Who,
 } from '@/lib/calls/answers';
 
@@ -43,6 +43,9 @@ export function writeDraft(callId: string, d: Draft) {
 export function dropDraft(callId: string) {
   try { window.localStorage.removeItem(draftKey(callId)); } catch { /* ignore */ }
 }
+
+/** Busy, Wrong number and Not in service: answers of the second row, under "Busy, wrong number or not in service". */
+const isLineProblem = (who: string) => who === 'busy' || who === 'wrong_number' || who === 'not_in_service';
 
 /** The answers a call starts on: a draft's, else what Twilio's status says (busy, or rang out), unless talk time rules it out (B025). */
 function startingAnswers(c: CallFormContext, draft: Partial<Draft> | null): CallAnswers {
@@ -206,7 +209,7 @@ export function PostCallForm({ callId, onClose, initial }: { callId: string; onC
   const [interest, setInterest] = useState(start0?.interest ?? '');
   const [decisionMaker, setDecisionMaker] = useState(start0?.decisionMaker ?? '');
   const [products, setProducts] = useState<string[]>(start0?.products ?? []);
-  const [lineOpen, setLineOpen] = useState(Boolean(start0 && ['busy', 'wrong_number', 'not_in_service'].includes(start0.answers.who)));
+  const [lineOpen, setLineOpen] = useState(Boolean(start0 && isLineProblem(start0.answers.who)));
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<{ message: string; followUp: { addMeeting: string | null; moveToCrm: string | null } | null } | null>(null);
   const [pending, start] = useTransition();
@@ -222,7 +225,7 @@ export function PostCallForm({ callId, onClose, initial }: { callId: string; onC
     const v = startingValues(r.context, readDraft(callId));
     setAnswers(v.answers); setRating(v.rating); setNotes(v.notes); setChosenStep(v.step); setStepTouched(v.stepTouched); setDayKey(v.dayKey); setPicked(v.date); setTime(v.time);
     setWhat(v.what); setWhatTouched(v.whatTouched); setWhy(v.why); setInterest(v.interest); setDecisionMaker(v.decisionMaker); setProducts(v.products); setCloses(v.closes);
-    setLineOpen(SILENT_WHO.has(v.answers.who as Who) || v.answers.who === 'wrong_number' || v.answers.who === 'not_in_service');
+    setLineOpen(isLineProblem(v.answers.who));
   }, [callId]);
   useEffect(() => { void load(); }, [load]);
 
@@ -264,19 +267,21 @@ export function PostCallForm({ callId, onClose, initial }: { callId: string; onC
   }
 
   const incoming = ctx.incoming;
+  // The open next step, once picked under "This call closes", is closed by this call: there is nothing left to keep.
+  const view: CallFormContext = ctx.open?.key && closes === ctx.open.key && !ctx.open.repeats ? { ...ctx, open: null } : ctx;
   const outcomeKey = outcomeOf(answers, incoming);
   const chosen = outcomeKey ? ctx.outcomes.find((o) => o.key === outcomeKey) : undefined;
   const reached = reachedAdvisor(answers, incoming);
   const first = ctx.who?.firstName ?? 'them';
-  const plan = proposedStep(chosen, answers, ctx);
-  const steps = stepChoices(chosen, reached, ctx);
+  const plan = proposedStep(chosen, answers, view);
+  const steps = stepChoices(chosen, reached, view);
   const step = stepTouched && steps.includes(chosenStep) ? chosenStep : plan.step;
   const rules = ctx.callBackRules ?? DEFAULT_CALL_BACK_RULES;
   // The rule's day holds while the step is the one the rule proposed; another step starts two working days on.
   const rule = plan.rule && step === plan.step ? plan.rule : null;
   const days = dayChoices(ctx, rule);
   const date = step === 'meeting' ? picked : dayKey === 'pick' ? picked : (days.find((d) => d.key === dayKey) ?? days[0]).date;
-  const stepWords = (key: string) => key === 'keep' && ctx.open ? `Keep: ${ctx.open.words}${ctx.open.repeats ? ' (repeats)' : ''}` : key === 'campaign' && ctx.campaign ? `The campaign continues${ctx.campaign.next ? `: next is ${ctx.campaign.next}` : ''}` : ctx.campaign && !reached && DATED.has(key) && key !== 'meeting' ? `Take ${first} out: ${STEP_LABELS[key].toLowerCase()}` : STEP_LABELS[key];
+  const stepWords = (key: string) => key === 'keep' && view.open ? `Keep: ${view.open.words}${view.open.repeats ? ' (repeats)' : ''}` : key === 'campaign' && ctx.campaign ? `The campaign continues${ctx.campaign.next ? `: next is ${ctx.campaign.next}` : ''}` : ctx.campaign && !reached && DATED.has(key) && key !== 'meeting' ? `Take ${first} out: ${STEP_LABELS[key].toLowerCase()}` : STEP_LABELS[key];
   // N043 (PLAN 4.6): "What" starts as "Follow up: <first line of the notes>", for the rep to edit.
   const firstLine = notes.split('\n').map((l) => l.trim()).find(Boolean) ?? '';
   const whatShown = whatTouched ? what : DATED.has(step) && firstLine ? `Follow up: ${firstLine}`.slice(0, 200) : '';
@@ -311,7 +316,7 @@ export function PostCallForm({ callId, onClose, initial }: { callId: string; onC
     if (missing || !chosen) return;
     // N042: an outcome that stops the outreach asks first, naming every effect.
     if (chosen.group === 'stop') {
-      const yes = await ask({ title: `${chosen.label}?`, effects: stopEffects(chosen, ctx), confirmLabel: `Save: ${chosen.label}`, tone: 'danger' });
+      const yes = await ask({ title: `${chosen.label}?`, effects: stopEffects(chosen, view), confirmLabel: `Save: ${chosen.label}`, tone: 'danger' });
       if (!yes) return;
     }
     const fd = new FormData();
@@ -344,7 +349,7 @@ export function PostCallForm({ callId, onClose, initial }: { callId: string; onC
   };
 
   const silentOff = ctx.talked ? `This call lasted ${ctx.talk ?? 'a while'}, so someone or something picked up.` : null;
-  const lineChosen = answers.who === 'busy' || answers.who === 'wrong_number' || answers.who === 'not_in_service';
+  const lineChosen = isLineProblem(answers.who);
   const whoChoices: Choice[] = incoming
     ? (['advisor', 'gatekeeper', 'nobody'] as Who[]).map((w) => ({ value: w, label: INCOMING_WHO_WORDS[w]!, off: w === 'nobody' ? silentOff : null }))
     : (['advisor', 'gatekeeper', 'menu', 'voicemail', 'nobody'] as Who[]).map((w) => ({ value: w, label: WHO_WORDS[w], off: w === 'nobody' ? silentOff : null }));
@@ -398,7 +403,7 @@ export function PostCallForm({ callId, onClose, initial }: { callId: string; onC
     {chosen ? <fieldset className="space-y-3 border-t border-line pt-4">
       <legend className="sr-only">What happens next</legend>
       <Title text="What happens next" help={HELP.nextStep} />
-      {chosen.group === 'stop' ? <Notice tone="error"><span className="block font-semibold">Saving this ends:</span><ul className="mt-1 list-disc pl-5">{stopEffects(chosen, ctx).map((e) => <li key={e}>{e}</li>)}</ul></Notice> : null}
+      {chosen.group === 'stop' ? <Notice tone="error"><span className="block font-semibold">Saving this ends:</span><ul className="mt-1 list-disc pl-5">{stopEffects(chosen, view).map((e) => <li key={e}>{e}</li>)}</ul></Notice> : null}
       {reached && chosen.group === 'reached' && ctx.campaign ? <p className="text-[13px] text-ink-800">{first} answered, so {ctx.campaign.name} ends. Set a dated next step, or pick No further action and say why.</p> : null}
       <div className="flex flex-wrap items-end gap-2">
         <label className="block text-[12.5px] font-semibold text-ink-800">Next step<select name="nextStep" value={steps.includes(step) ? step : ''} onChange={(e) => { setChosenStep(e.target.value); setStepTouched(true); setDayKey(e.target.value === 'meeting' ? 'pick' : 'rule'); }} className="mt-1 block max-w-full">{!steps.includes(step) ? <option value="" disabled>Pick one</option> : null}{steps.map((s) => <option key={s} value={s}>{stepWords(s)}</option>)}</select></label>
@@ -420,9 +425,9 @@ export function PostCallForm({ callId, onClose, initial }: { callId: string; onC
       {DATED.has(step) ? <WorkingDayHint date={date} workingDays={ctx.workingDays ?? []} onMove={(d) => { setDayKey('pick'); setPicked(d); }} /> : null}
       {DATED.has(step) ? <label className="block text-[12.5px] font-semibold text-ink-800">What, in a few words<input value={whatShown} maxLength={200} placeholder={STEP_LABELS[step]} onChange={(e) => { setWhat(e.target.value); setWhatTouched(true); }} className="mt-1 w-full font-normal" /></label> : null}
       {whyNeeded ? <label className="block text-[12.5px] font-semibold text-ink-800">Why no next step<textarea name="noNextStepReason" rows={2} maxLength={500} value={why} placeholder="A one-off call: they only needed the event tickets" onChange={(e) => setWhy(e.target.value)} className="mt-1 w-full font-normal" /></label> : null}
-      {step === 'none' && ctx.open ? <p className="text-[13px] text-ink-800">No further action cancels the open next step ({ctx.open.words}).</p> : null}
-      {step === 'keep' && ctx.open?.repeats ? <p className="text-[13px] text-ink-800">This call counts as done for the repeating step; it rolls on to its next date.</p> : null}
-      {DATED.has(step) && ctx.open?.repeats ? <p className="text-[13px] text-ink-900">{ctx.open.words} repeats. This one-off step replaces it, and it stops repeating. Pick Keep to keep it.</p> : null}
+      {step === 'none' && view.open ? <p className="text-[13px] text-ink-800">No further action cancels the open next step ({view.open.words}).</p> : null}
+      {step === 'keep' && view.open?.repeats ? <p className="text-[13px] text-ink-800">This call counts as done for the repeating step; it rolls on to its next date.</p> : null}
+      {DATED.has(step) && view.open?.repeats ? <p className="text-[13px] text-ink-900">{view.open.words} repeats. This one-off step replaces it, and it stops repeating. Pick Keep to keep it.</p> : null}
       {ctx.owner ? <label className="block text-[12.5px] font-semibold text-ink-800">Owner after this call<select name="newOwnerChoice" value={newOwner || ctx.owner.currentId} onChange={(e) => setNewOwner(e.target.value === ctx.owner!.currentId ? '' : e.target.value)} className="mt-1 block max-w-full">{ctx.owner.choices.map((c) => <option key={c.id} value={c.id}>{c.id === ctx.owner!.currentId ? `${c.name} (keeps it)` : c.name}</option>)}</select></label> : null}
       {ctx.owner && newOwner && newOwner !== ctx.owner.currentId ? <p className="text-[13px] text-ink-800">{first} goes to {ctx.owner.choices.find((c) => c.id === newOwner)?.name ?? 'them'} with their open work, and the next step is theirs.</p> : null}
       {ctx.claim && DATED.has(step) ? <label className="flex items-center gap-2 text-[13px] text-ink-800"><input type="checkbox" checked={claim} onChange={(e) => setClaim(e.target.checked)} />{ctx.claim}</label> : null}
