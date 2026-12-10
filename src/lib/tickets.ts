@@ -28,7 +28,7 @@ export const canWorkTickets = (a: Actor) => canCheckMeetingNumbers(a);
 
 export type TicketRow = {
   key: string;
-  kind: 'opt_out' | 'meeting_number' | 'baserow_row' | 'baserow_connection' | 'ai_import';
+  kind: 'opt_out' | 'meeting_number' | 'baserow_row' | 'baserow_connection' | 'ai_import' | 'bellwether';
   kindLabel: string;
   /** Who it is about, and where their page is. */
   name: string;
@@ -52,19 +52,24 @@ const OUTCOME_WORDS: Record<string, string> = {
   added: 'Added as a meeting', already_in_cadence: 'Already in Cadence', put_right: 'Put right', left_out: 'Row left out', working: 'Working again', switched_off: 'Switched off',
 };
 /** Raised and closed by Cadence itself, not by a person. */
-export const CADENCE_RAISED: readonly string[] = ['BASEROW_ROW', 'BASEROW_CONNECTION', 'AI_IMPORT'];
+export const CADENCE_RAISED: readonly string[] = ['BASEROW_ROW', 'BASEROW_CONNECTION', 'AI_IMPORT', 'BELLWETHER'];
 const KIND_WORDS: Record<string, { kind: TicketRow['kind']; label: string }> = {
   OPT_OUT: { kind: 'opt_out', label: 'Opt-out' },
   MEETING_NUMBER: { kind: 'meeting_number', label: 'Meeting number' },
   BASEROW_ROW: { kind: 'baserow_row', label: 'Meeting from Baserow' },
   BASEROW_CONNECTION: { kind: 'baserow_connection', label: 'Baserow connection' },
   AI_IMPORT: { kind: 'ai_import', label: 'Cadence AI' },
+  BELLWETHER: { kind: 'bellwether', label: 'Bellwether' },
 };
 
 /** What a ticket Cadence raised is about, for the list and its page: a Baserow meeting, the Baserow connection, or Cadence AI. */
 export function baserowTicketSubject(kind: string, details: unknown): { name: string; firm: string } {
   const d = (details ?? {}) as Partial<BaserowTicketDetails>;
   if (kind === 'AI_IMPORT') return { name: 'Cadence AI', firm: 'Cannot read imported contact files' };
+  if (kind === 'BELLWETHER') {
+    const b = (details ?? {}) as { title?: string; who?: string };
+    return { name: b.title || 'A problem in Bellwether', firm: b.who && b.who !== 'nobody' ? `Bellwether, for ${b.who}` : 'Bellwether' };
+  }
   if (kind === 'BASEROW_CONNECTION') return { name: 'Meetings from Baserow', firm: 'Cadence cannot read the Baserow table' };
   const row = d.scope === 'row' ? d : null;
   return { name: row?.title || 'A meeting with no subject', firm: row ? `Baserow row ${row.rowId}` : 'Baserow' };
@@ -84,7 +89,8 @@ export async function listTickets(open: boolean): Promise<TicketRow[]> {
       if (CADENCE_RAISED.includes(t.kind)) {
         // Cadence raised it, and closes it itself unless Biz Ops leave the row out.
         const { name, firm } = baserowTicketSubject(t.kind, t.details);
-        return { ...base, name, firm, subjectHref: t.meetingId ? `/meetings/${t.meetingId}` : null, raisedBy: 'Cadence', resolvedBy: t.resolvedBy?.name ?? (t.resolvedAt ? 'Cadence' : null) };
+        const by = t.kind === 'BELLWETHER' ? 'Bellwether' : 'Cadence';
+        return { ...base, name, firm, subjectHref: t.meetingId ? `/meetings/${t.meetingId}` : null, raisedBy: by, resolvedBy: t.resolvedBy?.name ?? (t.resolvedAt ? by : null) };
       }
       const who = t.person ?? t.sandboxContact;
       const ref = t.personId ? personRef(t.personId) : t.sandboxContactId ? coldRef(t.sandboxContactId) : null;

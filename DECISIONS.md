@@ -1809,3 +1809,10 @@ The owner, after the first import shipped: "people who are in the CRM should not
 - **While Cadence AI reads or adds, the window shows Cadence's own mark** with "Cadence AI is reading attendees.csv", what it is on, and how far it has got.
 - **Every waiting form can be seen**: the notice on every page keeps its count ("31 calls need their form before you can call again.") and gains "See all 31", a list of every waiting call, oldest first, each with Fill in.
 - **The dialpad must ask before it dials.** Cadence's own Call button and Log a call already refuse while one form waits: one is one too many, the rule since PLAN 4.6, stricter than "more than one". Alyssa's calls were dialled from the h00ks dialpad, which never asked Cadence. GET /api/v1/call-gate?email=… or ?identity=tw_… (new scope "Call gate") answers mayCall, formsWaiting, the oldest call and the message to show. The h00ks developer adds the check to the dialpad; until then the dialpad can still dial around Cadence.
+## Tickets from Bellwether (9 December 2026)
+
+The owner's rule for Cadence (8 December 2026: "errors ... should be converted into tickets automatically for biz ops/admin to deal with") now covers Bellwether too. Bellwether's background jobs name every failure and say who has to act; one that needs a person and stays open half an hour arrives in the Tickets list as kind Bellwether.
+
+- **POST /api/integrations/bellwether/v1/tickets** and **/tickets/close**, behind the same key and status limit as the other Bellwether endpoints. One open ticket per Bellwether key (`bellwether:<job>`): a second raise updates it and counts the raises. Bellwether closes it when the problem clears, with outcome "Working again". Biz Ops may close one by hand; Bellwether raises it again only if the problem comes back after clearing.
+- **Nothing is taken as markup.** A link is kept only when it is a path or an https address, "who" is one of nobody, an admin, dev ops, a developer, and every text is cut to its length.
+- An older Bellwether never calls these; an older Cadence answers 404, which Bellwether reads as "no tickets yet" and asks again a day later.
