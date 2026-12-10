@@ -553,7 +553,7 @@ export async function runBaserowImport(opts: { now?: Date; fetchImpl?: typeof fe
       if (heir === null && unsure) continue;
       if (heir !== null) {
         // The row still there takes the meeting over: deleting that one deletes the meeting.
-        await prisma.baserowMeetingRow.updateMany({ where: { tableId, rowId: heir, meetingId: u.meetingId }, data: { status: 'IMPORTED', lastCheckedAt: now } });
+        await prisma.baserowMeetingRow.updateMany({ where: { tableId, rowId: heir, meetingId: u.meetingId }, data: { status: 'IMPORTED', reason: null, problem: false, lastCheckedAt: now } });
         reason = REASONS.deletedMeetingKept(heir);
       } else if (await deleteMeetingBy(u.meetingId, { system: BASEROW_ACTOR, details: { baserowRowId: u.rowId, baserowTableId: tableId, deletedInBaserow: true } })) {
         reason = REASONS.deletedWithMeeting;
