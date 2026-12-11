@@ -3,13 +3,15 @@ import { NextResponse } from 'next/server';
 import { databaseNow, prisma } from '../db';
 import { env } from '../env';
 import { bucketId, resetWindows, takeFromWindow, windowWait, WRONG_KEY_LIMIT } from '../rate-window';
-import { todayIn } from '../dates';
+import { addDays, isLocalDate, startOfLocalDay, todayIn } from '../dates';
 import { databaseDown } from '../sandbox/bellwether-api';
 import { buildReports, parseReportAudience, reportingRange, reportingTimezone } from '../reports-query';
+import { getSettings } from '../settings';
 import type { SessionUser } from '../auth/current-user';
 import { clientIp, findKey, ipAllowed, SCOPES, type KeyRow } from './keys';
 import { RESOURCES, toJson, type Resource } from './resources';
 import { outreachByPerson } from './outreach';
+import { podCampaigns, podMeetings, podTasks, sprintList } from './pod-reports';
 import { callGate } from './call-gate';
 
 /**
@@ -167,6 +169,89 @@ async function reportsOutreach(q: URLSearchParams): Promise<Answer> {
   return { status: 200, body: { data: toJson({ timezone: tz, from: range.from, to: range.to, pod, people }) }, rows: people.length };
 }
 
+/*
+ * The Sales Portal's new MSR and SSR (owner, 11 Dec 2026): one pod's sprint list, tasks, meetings and
+ * running campaigns (pod-reports.ts), each counted as Cadence's own screens count it. Every one needs
+ * podId: the answer is a pod's, and without it a key would read every pod in one call.
+ */
+
+/** The sprint list's default reach, and the furthest back it may be asked to look. */
+export const SPRINT_DEFAULT_DAYS = 100;
+export const SPRINT_MAX_DAYS = 120;
+
+/** Unknown parameters, then a missing podId: the checks every pod report makes first. */
+function podParams(name: string, q: URLSearchParams, known: string[]): Failure | null {
+  for (const k of q.keys()) if (!known.includes(k)) return fail(422, 'unsupported_filter', `${name} has no parameter “${k}”.`);
+  if (!q.get('podId')) return invalid('podId', 'Say which pod: podId is required.');
+  return null;
+}
+
+async function podById(id: string): Promise<{ id: string; name: string; podOwnerValue: string } | Failure> {
+  const pod = await prisma.pod.findUnique({ where: { id }, select: { id: true, name: true, podOwnerValue: true } });
+  return pod ?? invalid('podId', 'No pod has this id. GET /api/v1/pods lists them.');
+}
+
+/** The workspace's time zone as an admin set it (the settings cache is read first, so it is not the default). */
+async function workspaceZone(): Promise<string> {
+  await getSettings();
+  return reportingTimezone();
+}
+
+/** GET /api/v1/reports/sprint-list: the pod's Tier 1 to 3 people, with every touch since `since`. */
+async function reportsSprintList(q: URLSearchParams): Promise<Answer> {
+  const bad = podParams('reports/sprint-list', q, ['podId', 'since']);
+  if (bad) return failure(bad);
+  const tz = await workspaceZone();
+  const today = todayIn(tz);
+  const raw = q.get('since');
+  if (raw !== null && !isLocalDate(raw)) return failure(invalid('since', 'Give a date as YYYY-MM-DD.'));
+  const since = raw ?? addDays(today, -SPRINT_DEFAULT_DAYS);
+  if (since < addDays(today, -SPRINT_MAX_DAYS)) return failure(invalid('since', `Look back at most ${SPRINT_MAX_DAYS} days: ${addDays(today, -SPRINT_MAX_DAYS)} or later.`));
+  if (since > today) return failure(invalid('since', 'Give a day on or before today.'));
+  const pod = await podById(q.get('podId')!);
+  if (isFailure(pod)) return failure(pod);
+  const list = await sprintList(pod, startOfLocalDay(since, tz), startOfLocalDay(addDays(today, 1), tz));
+  return { status: 200, body: { data: toJson(list) }, rows: list.prospects.length };
+}
+
+/** GET /api/v1/reports/tasks: each active user of the pod, their overdue and open work as Tasks counts it. */
+async function reportsTasks(q: URLSearchParams): Promise<Answer> {
+  const bad = podParams('reports/tasks', q, ['podId']);
+  if (bad) return failure(bad);
+  const pod = await podById(q.get('podId')!);
+  if (isFailure(pod)) return failure(pod);
+  const tasks = await podTasks(pod.id, todayIn(await workspaceZone()));
+  return { status: 200, body: { data: toJson(tasks) }, rows: tasks.people.length };
+}
+
+/** GET /api/v1/reports/meetings: the pod's approved meetings held from one day to another, inclusive. */
+async function reportsMeetings(q: URLSearchParams): Promise<Answer> {
+  const bad = podParams('reports/meetings', q, ['podId', 'from', 'to']);
+  if (bad) return failure(bad);
+  for (const name of ['from', 'to']) {
+    const v = q.get(name);
+    if (v === null) return failure(invalid(name, `Give ${name} as YYYY-MM-DD: it is required.`));
+    if (!isLocalDate(v)) return failure(invalid(name, 'Give a date as YYYY-MM-DD.'));
+  }
+  const tz = await workspaceZone();
+  const range = reportingRange(q.get('from')!, q.get('to')!, todayIn(tz));
+  if (range.error) return failure(invalid('from', range.error));
+  const pod = await podById(q.get('podId')!);
+  if (isFailure(pod)) return failure(pod);
+  const meetings = await podMeetings(pod, { from: range.fromInstant, to: range.toInstant });
+  return { status: 200, body: { data: toJson(meetings) }, rows: meetings.meetings.length };
+}
+
+/** GET /api/v1/reports/campaigns: the pod's running campaigns (ACTIVE or PAUSED), with Cadence's own figures. */
+async function reportsCampaigns(q: URLSearchParams): Promise<Answer> {
+  const bad = podParams('reports/campaigns', q, ['podId']);
+  if (bad) return failure(bad);
+  const pod = await podById(q.get('podId')!);
+  if (isFailure(pod)) return failure(pod);
+  const campaigns = await podCampaigns(pod.id, await workspaceZone());
+  return { status: 200, body: { data: toJson(campaigns) }, rows: campaigns.campaigns.length };
+}
+
 /** GET /api/v1/call-gate (call-gate.ts): may this rep call now? The dialpad asks before each call. */
 async function callGateAnswer(q: URLSearchParams): Promise<Answer> {
   const known = new Set(['email', 'identity']);
@@ -187,6 +272,10 @@ function discovery(key: KeyRow): Answer {
   if (key.scopes.includes('reports')) {
     allowed.push({ name: 'reports', path: '/api/v1/reports', scope: 'reports', updatedSince: false, changedField: '', filters: { from: 'YYYY-MM-DD (default 28 days ago)', to: 'YYYY-MM-DD (default today)', audience: 'all, crm or cold', podId: 'Pod id', userId: 'User id of the rep' } });
     allowed.push({ name: 'reports/outreach', path: '/api/v1/reports/outreach', scope: 'reports', updatedSince: false, changedField: '', filters: { podId: 'Pod id (required)', from: 'YYYY-MM-DD (default 28 days ago)', to: 'YYYY-MM-DD (default today)' } });
+    allowed.push({ name: 'reports/sprint-list', path: '/api/v1/reports/sprint-list', scope: 'reports', updatedSince: false, changedField: '', filters: { podId: 'Pod id (required)', since: `YYYY-MM-DD (default ${SPRINT_DEFAULT_DAYS} days ago, at most ${SPRINT_MAX_DAYS})` } });
+    allowed.push({ name: 'reports/tasks', path: '/api/v1/reports/tasks', scope: 'reports', updatedSince: false, changedField: '', filters: { podId: 'Pod id (required)' } });
+    allowed.push({ name: 'reports/meetings', path: '/api/v1/reports/meetings', scope: 'reports', updatedSince: false, changedField: '', filters: { podId: 'Pod id (required)', from: 'YYYY-MM-DD (required)', to: 'YYYY-MM-DD (required)' } });
+    allowed.push({ name: 'reports/campaigns', path: '/api/v1/reports/campaigns', scope: 'reports', updatedSince: false, changedField: '', filters: { podId: 'Pod id (required)' } });
   }
   return {
     status: 200,
@@ -199,10 +288,22 @@ function failure(f: Failure): Answer {
   return { status: f.status, body: { error: { code: f.code, message: f.message, ...(f.fields ? { fields: f.fields } : {}) } } };
 }
 
+/** The reports scope's answers, by path. */
+const REPORTS = {
+  reports,
+  'reports/outreach': reportsOutreach,
+  'reports/sprint-list': reportsSprintList,
+  'reports/tasks': reportsTasks,
+  'reports/meetings': reportsMeetings,
+  'reports/campaigns': reportsCampaigns,
+} satisfies Record<string, (q: URLSearchParams) => Promise<Answer>>;
+type ReportPath = keyof typeof REPORTS;
+const isReportPath = (path: string): path is ReportPath => Object.hasOwn(REPORTS, path);
+
 /** Which resource a path names, and the record id when it names one. */
-function route(path: string): { resource: Resource; id: string | null } | 'reports' | 'reports/outreach' | 'call-gate' | 'root' | null {
+function route(path: string): { resource: Resource; id: string | null } | ReportPath | 'call-gate' | 'root' | null {
   if (!path) return 'root';
-  if (path === 'reports' || path === 'reports/outreach' || path === 'call-gate') return path;
+  if (isReportPath(path) || path === 'call-gate') return path;
   for (const r of RESOURCES) {
     if (path === r.path) return { resource: r, id: null };
     if (path.startsWith(`${r.path}/`)) {
@@ -228,8 +329,7 @@ async function answer(req: Request, key: KeyRow, ip: string | null): Promise<Ans
   const scope = target === 'call-gate' ? 'call-gate' : typeof target === 'string' ? 'reports' : target.resource.scope;
   if (!key.scopes.includes(scope)) return failure(fail(403, 'forbidden', `This key does not have the “${scope}” scope.`));
   if (target === 'call-gate') return callGateAnswer(url.searchParams);
-  if (target === 'reports') return reports(url.searchParams);
-  if (target === 'reports/outreach') return reportsOutreach(url.searchParams);
+  if (typeof target === 'string') return REPORTS[target](url.searchParams);
   return target.id === null ? list(target.resource, url.searchParams) : one(target.resource, target.id, url.searchParams);
 }
 
