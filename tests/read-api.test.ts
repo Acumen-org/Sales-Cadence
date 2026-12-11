@@ -242,7 +242,7 @@ describe('read API', () => {
       expect((await call(`/reports/outreach?podId=${pod}&audience=all`, { key })).status).toBe(422);
       expect((await call(`/reports/outreach?podId=${pod}`, { key: (await makeKey(['crm'])).key })).status).toBe(403);
       const listed = (await call('', { key })).body.resources.map((x: { name: string }) => x.name);
-      expect(listed).toEqual(['reports', 'reports/outreach']);
+      expect(listed).toEqual(['reports', 'reports/outreach', 'reports/sprint-list', 'reports/tasks', 'reports/meetings', 'reports/campaigns']);
     });
   });
 

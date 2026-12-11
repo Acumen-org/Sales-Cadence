@@ -306,3 +306,43 @@ export async function dueCounts(foUserId: string, audience: AudienceScope, today
   }
   return { today: dueToday, overdue };
 }
+
+export type OpenWork = { today: number; overdue: number; upcoming: number };
+
+/**
+ * Each FO's open work, all of it, counted as dueCounts counts a day's: a person's step once per
+ * enrollment and step, on the day of its earliest open action, never one a pause holds; a next action
+ * once; a LinkedIn follow-up once (one with no due day is on no tab, so it is not counted). For each FO,
+ * `today` and `overdue` are what dueCounts(fo, 'all', today) gives, and `upcoming` is what the Upcoming
+ * tab adds. Every FO asked for is read at once (three reads, however many). For the read API's
+ * GET /api/v1/reports/tasks (the Sales Portal's MSR and SSR, owner 11 Dec 2026).
+ */
+export async function openWorkByFo(foUserIds: string[], today: LocalDate): Promise<Map<string, OpenWork>> {
+  const out = new Map<string, OpenWork>(foUserIds.map((id) => [id, { today: 0, overdue: 0, upcoming: 0 }]));
+  if (!foUserIds.length) return out;
+  const fos = { foUserId: { in: foUserIds } };
+  const [tasks, next, linkedin] = await Promise.all([
+    prisma.task.findMany({ where: { AND: [workTaskWhere('all'), WORKABLE, { ...fos, state: 'PENDING' }] }, select: { foUserId: true, enrollmentId: true, stepId: true, dueDate: true, snoozedTo: true } }),
+    prisma.nextAction.findMany({ where: { AND: [workWhere('all'), { ...fos, state: 'OPEN' }] }, select: { foUserId: true, dueDate: true } }),
+    prisma.linkedInFollowUp.findMany({ where: { ...fos, state: 'OPEN', dueDate: { not: null }, OR: [{ personId: { not: null } }, { personId: null, sandboxContact: { status: 'ACTIVE' } }] }, select: { foUserId: true, dueDate: true } }),
+  ]);
+  // A step is one per FO, on its earliest open action, as dueCounts reads one FO's.
+  const earliest = new Map<string, { fo: string; day: LocalDate }>();
+  for (const t of tasks) {
+    const key = `${t.foUserId}:${t.enrollmentId}:${t.stepId}`;
+    const day = effectiveDate(t);
+    const seen = earliest.get(key);
+    if (!seen || day < seen.day) earliest.set(key, { fo: t.foUserId, day });
+  }
+  const add = (fo: string | null, day: LocalDate | null) => {
+    const w = fo && day ? out.get(fo) : undefined;
+    if (!w || !day) return;
+    if (day < today) w.overdue++;
+    else if (day === today) w.today++;
+    else w.upcoming++;
+  };
+  for (const s of earliest.values()) add(s.fo, s.day);
+  for (const n of next) add(n.foUserId, n.dueDate);
+  for (const f of linkedin) add(f.foUserId, f.dueDate);
+  return out;
+}
