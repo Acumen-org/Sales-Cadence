@@ -200,8 +200,8 @@ const TIER_BUCKET: Record<string, TierBucket> = { LEVEL_1: '1', LEVEL_2: '2', LE
  * list's rate column divides by people not exited instead.
  *
  * byTier: the CRM tier each enrolled person has now, over the same run, so it adds up to enrolled.
- * A cold enrollment counts under '4'; one whose contact has since moved to the CRM (the enrollment
- * carries the person too) takes that person's tier.
+ * A cold enrollment (a cold contact's, stamped SANDBOX) counts under '4', even when its contact has
+ * since moved to the CRM: it was cold outreach.
  */
 export async function podCampaigns(podId: string, timezone: string) {
   const lists = await Promise.all((['CRM', 'SANDBOX'] as const).map((audience) => listCampaigns(reader(timezone), { podId, statuses: ['ACTIVE', 'PAUSED'], audience }).then((list) => list.map((c) => ({ ...c, kind: audience })))));
@@ -210,7 +210,7 @@ export async function podCampaigns(podId: string, timezone: string) {
   const [runs, enrollments] = ids.length
     ? await Promise.all([
       prisma.campaign.findMany({ where: { id: { in: ids } }, select: { id: true, runNumber: true } }),
-      prisma.enrollment.findMany({ where: { campaignId: { in: ids } }, select: { campaignId: true, campaignRun: true, personId: true, person: { select: { tier: true } } } }),
+      prisma.enrollment.findMany({ where: { campaignId: { in: ids } }, select: { campaignId: true, campaignRun: true, sandboxContactId: true, audience: true, person: { select: { tier: true } } } }),
     ])
     : [[], []];
   const runOf = new Map(runs.map((r) => [r.id, r.runNumber]));
@@ -218,7 +218,8 @@ export async function podCampaigns(podId: string, timezone: string) {
   for (const e of enrollments) {
     if (!e.campaignId || e.campaignRun !== runOf.get(e.campaignId)) continue;
     const t = tiers.get(e.campaignId) ?? { '1': 0, '2': 0, '3': 0, '4': 0, none: 0 };
-    t[e.personId ? TIER_BUCKET[e.person?.tier ?? ''] ?? 'none' : '4'] += 1;
+    const cold = e.sandboxContactId !== null || e.audience === 'SANDBOX';
+    t[cold ? '4' : TIER_BUCKET[e.person?.tier ?? ''] ?? 'none'] += 1;
     tiers.set(e.campaignId, t);
   }
   const rank = (s: string) => (s === 'ACTIVE' ? 0 : 1);

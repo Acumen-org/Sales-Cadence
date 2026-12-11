@@ -262,7 +262,8 @@ describe('read API: the Sales Portal’s report lists', () => {
       await inCrm('person-04', {});
       await inCrm('person-08', { status: 'EXITED' });
       await inCrm('person-12', { campaignRun: 1, status: 'REPLIED', repliedAt: noon(-15) });
-      // A paused cold campaign: two cold contacts (one replied) and one that has since moved to the CRM as person-03.
+      // A paused cold campaign: two cold contacts (one replied) and one that has since moved to the CRM as
+      // person-03 (Tier 3). All three are cold outreach, so all three count under Tier 4.
       const cold = await campaign('Cold Chicago RIAs', { startDate: day(-10), status: 'PAUSED', audience: 'SANDBOX' });
       const inCold = async (data: Partial<Prisma.EnrollmentUncheckedCreateInput>) => enrol({ sandboxContactId: (await readyContact(users.zeke.id, zed.id)).id, foUserId: users.zeke.id, podId: zed.id, campaignId: cold.id, audience: 'SANDBOX', status: 'ACTIVE', ...data });
       await inCold({});
@@ -277,7 +278,7 @@ describe('read API: the Sales Portal’s report lists', () => {
       expect(r.status).toBe(200);
       expect(r.body.data).toEqual({ campaigns: [
         { id: crm.id, name: 'Q4 Tier push', status: 'ACTIVE', audience: 'CRM', startDate: day(-20), endDate: day(20), enrolled: 5, byTier: { '1': 1, '2': 1, '3': 1, '4': 1, none: 1 }, replies: 2, meetings: 1, replyRate: 0.4 },
-        { id: cold.id, name: 'Cold Chicago RIAs', status: 'PAUSED', audience: 'SANDBOX', startDate: day(-10), endDate: null, enrolled: 3, byTier: { '1': 0, '2': 0, '3': 1, '4': 2, none: 0 }, replies: 1, meetings: 0, replyRate: 1 / 3 },
+        { id: cold.id, name: 'Cold Chicago RIAs', status: 'PAUSED', audience: 'SANDBOX', startDate: day(-10), endDate: null, enrolled: 3, byTier: { '1': 0, '2': 0, '3': 0, '4': 3, none: 0 }, replies: 1, meetings: 0, replyRate: 1 / 3 },
       ] });
       // The campaign's own page agrees for a campaign on its first run (it counts every run of a restarted one).
       const page = await campaignPeoplePage({ id: cold.id, personIds: [], plannerDraft: null, publishedPlan: null, audience: 'SANDBOX' }, undefined, undefined);
