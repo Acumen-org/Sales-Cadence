@@ -7,10 +7,11 @@ import { logAudit, userActor, type AuditActor } from '../audit';
 import { afterResponse } from '../engine/sync-out';
 import { externalPeopleWhere } from '../internal-organizations';
 import { inspectLink } from './resolve-media';
-import { resolveAttendees, type AttendeeSelection } from './attendees';
+import { AttendeesChanged, holdAttendees, resolveAttendees, type AttendeeSelection } from './attendees';
 import { renumberProspects } from './numbering';
 import { meetingCompany } from './account';
 import { fetchMeetingTranscript } from './teams-transcript';
+import { addTeamsAttendees } from './teams-attendance';
 import { pushMeetingToCrm, removeMeetingFromCrm } from './crm';
 import { extractRecordingUrl, parseMeetingLink } from './providers';
 import { sharePointPlayer, needsPlayer } from './sharepoint-player';
@@ -88,12 +89,15 @@ export async function meetingPeople(chosen: { teamIds: string[]; prospectIds: st
  * write to Twenty this meeting and every other one whose numbers moved. A SharePoint recording
  * without a transcript gets its Teams transcript first, so Twenty hears about that too. `by` is the
  * user saving it; the transcript is asked for them, the booker and the team on the call (S01).
+ * Then whoever Teams' attendance list names and the meeting lacks is added, once per recording link
+ * (teams-attendance.ts, owner 15 Dec 2026).
  */
 export async function afterMeetingChange(meetingId: string | null, personIds: Iterable<string>, fetchTranscript = false, by: { id: string; name?: string | null } | null = null) {
   const changed = await renumberProspects(personIds);
   await afterResponse(async () => {
     if (meetingId && fetchTranscript) await fetchMeetingTranscript(meetingId, by).catch(() => false);
     for (const id of new Set([...(meetingId ? [meetingId] : []), ...changed])) await pushMeetingToCrm(id);
+    if (meetingId) await addTeamsAttendees(meetingId, by, { onlyIfNotDone: true }).catch(() => null);
   });
 }
 
@@ -248,6 +252,8 @@ export async function addToMeeting(meetingId: string, wanted: MeetingAdditions, 
     // Only as it was read: a decision or an edit made a moment ago stands, and the next pass tries again.
     const held = await tx.meeting.updateMany({ where: { id: meetingId, approval: existing.approval, review: existing.review, sourceUrl: existing.sourceUrl }, data: { editedAt: now } });
     if (!held.count) return false;
+    // Over Who was there as it was read only: people Teams added meanwhile are not deleted.
+    if (people) await holdAttendees(tx, meetingId, existing.attendees);
     if (people) await tx.meetingAttendee.deleteMany({ where: { meetingId } });
     await tx.meeting.update({
       where: { id: meetingId },
@@ -268,6 +274,9 @@ export async function addToMeeting(meetingId: string, wanted: MeetingAdditions, 
     if (added.prospectIds.length) changes.prospects = { from: [...prospects].sort().join(','), to: [...allProspects].sort().join(',') };
     await logAudit({ entityType: 'meeting', entityId: meetingId, action: 'updated', actor: by.system, details: { changes, teamAdded: added.teamIds.length, transcriptChanged: transcript !== existing.transcript, ...(by.details ?? {}) } }, tx);
     return true;
+  }).catch((error: unknown) => {
+    if (error instanceof AttendeesChanged) return false;
+    throw error;
   });
   if (!saved) return { ok: false, error: 'The meeting changed in Cadence while the row was read; it is read again at the next pass.' };
   if (leavesApproval) await settleApprovalAsks(meetingId, 'link_added', now);

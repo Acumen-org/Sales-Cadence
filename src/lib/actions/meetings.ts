@@ -10,12 +10,13 @@ import { requireUser, toActor, type SessionUser } from '../auth/current-user';
 import { isAdmin, isPodLeader, canApproveMeeting, canCreateMeeting, canDeleteAnyMeeting, ROLES_NEEDING_POD, whyNotDeleteMeeting, whyNotManageMeeting } from '../auth/rbac';
 import { logAudit, userActor } from '../audit';
 import { inspectLink } from '../meetings/resolve-media';
-import type { AttendeeSelection } from '../meetings/attendees';
+import { ATTENDEES_CHANGED, AttendeesChanged, attendeesKey, holdAttendees, type AttendeeSelection } from '../meetings/attendees';
 import { afterMeetingChange, createMeeting, meetingPeople as peopleOnMeeting, MeetingSchema } from '../meetings/create';
 import { findProspects, findTeam, type ProspectOption, type TeamOption } from '../meetings/people-search';
 import { upcomingNumbers, type ProspectNumber } from '../meetings/numbering';
 import { meetingCompany } from '../meetings/account';
 import { transcriptForRecording, mayReadTranscripts } from '../meetings/teams-transcript';
+import { addTeamsAttendees } from '../meetings/teams-attendance';
 import { linkKey, linkNeedle } from '../meetings/link-key';
 import { pushMeetingToCrm, removeMeetingFromCrm } from '../meetings/crm';
 import { afterResponse } from '../engine/sync-out';
@@ -160,6 +161,11 @@ function readForm(formData: FormData) {
 function guestsOf(attendees: { personId: string | null; userId: string | null; name: string | null; email: string | null; prospect: boolean }[]): AttendeeSelection[] {
   return attendees.filter((a) => !a.userId && !a.prospect).map((a) => ({ name: a.name, email: a.email }));
 }
+/** The form opened on another Who was there than the meeting has now (Teams added people, or someone saved). */
+function attendeesMoved(formData: FormData, attendees: Parameters<typeof attendeesKey>[0]): boolean {
+  const opened = formData.get('attendeesKey');
+  return typeof opened === 'string' && opened !== '' && opened !== attendeesKey(attendees);
+}
 const prospectsOf = (attendees: { personId: string | null; prospect: boolean }[]) => attendees.flatMap((a) => (a.prospect && a.personId ? [a.personId] : []));
 
 export async function createMeetingAction(formData: FormData): Promise<ActionResult> {
@@ -185,6 +191,7 @@ export async function updateMeetingAction(formData: FormData): Promise<ActionRes
   if (!existing) return { ok: false, error: 'Meeting not found.' };
   if (existing.approval === 'DECLINED') return { ok: false, error: 'This meeting was declined. Add it back from Meetings > Approval before changing it.' };
   if (!(await mayManageMeeting(user, existing))) return { ok: false, error: whyNotManageMeeting(toActor(user), 'edit this meeting') };
+  if (attendeesMoved(formData, existing.attendees)) return { ok: false, error: ATTENDEES_CHANGED };
   const parsed = readForm(formData);
   if (!parsed.success) return { ok: false, error: issueText(parsed.error.issues) };
   const d = parsed.data;
@@ -241,6 +248,8 @@ export async function updateMeetingAction(formData: FormData): Promise<ActionRes
   const stillAsWas = await prisma.$transaction(async (tx) => {
     const held = await tx.meeting.updateMany({ where: { id, approval: existing.approval, review: existing.review }, data: { editedAt: new Date() } });
     if (!held.count) return false;
+    // Who was there as it was read: people Teams added since are not deleted (the row is held now).
+    await holdAttendees(tx, id, existing.attendees);
     await tx.meetingAttendee.deleteMany({ where: { meetingId: id } });
     await tx.meeting.update({
       where: { id },
@@ -266,7 +275,11 @@ export async function updateMeetingAction(formData: FormData): Promise<ActionRes
       },
     });
     return true;
+  }).catch((error: unknown) => {
+    if (error instanceof AttendeesChanged) return 'moved' as const;
+    throw error;
   });
+  if (stillAsWas === 'moved') return { ok: false, error: ATTENDEES_CHANGED };
   if (!stillAsWas) return { ok: false, error: 'This meeting was approved or declined while you were editing it. Reload the page to see it, then make your change again.' };
   // S20: what changed, old and new, for the fields that decide credit and numbering.
   const was = { title: existing.title, bookedById: existing.bookedById, day: meetingDay(existing.occurredAt), sourceUrl: existing.sourceUrl, products: existing.products.join(','), prospects: [...new Set(prospectsOf(existing.attendees))].sort().join(',') };
@@ -351,14 +364,24 @@ export async function updateMeetingAttendeesAction(formData: FormData): Promise<
   if (!meeting) return { ok: false, error: 'Meeting not found.' };
   if (meeting.approval === 'DECLINED') return { ok: false, error: 'This meeting was declined. Add it back from Meetings > Approval before changing it.' };
   if (!(await mayManageMeeting(user, meeting))) return { ok: false, error: whyNotManageMeeting(toActor(user), 'change who attended this meeting') };
+  if (attendeesMoved(formData, meeting.attendees)) return { ok: false, error: ATTENDEES_CHANGED };
   const people = await meetingPeople(formData, meeting.createdById, guestsOf(meeting.attendees));
   if ('error' in people) return { ok: false, error: people.error };
   const { attendees, prospectIds } = people;
   const company = await meetingCompany(prospectIds);
-  await prisma.$transaction(async (tx) => {
+  const saved = await prisma.$transaction(async (tx) => {
+    // The meeting's row is held first, so Teams adding people waits for this save, or this for it;
+    // and only over Who was there as it was read.
+    await tx.$queryRaw`SELECT 1 FROM "Meeting" WHERE "id" = ${id} FOR UPDATE`;
+    await holdAttendees(tx, id, meeting.attendees);
     await tx.meetingAttendee.deleteMany({ where: { meetingId: id } });
     await tx.meeting.update({ where: { id }, data: { companyId: company.id, companyName: company.name, attendees: { create: attendees }, analysis: Prisma.DbNull, analysisStatus: 'NONE', analysedAt: null, analysisModel: null, analysisError: null } });
+    return true;
+  }).catch((error: unknown) => {
+    if (error instanceof AttendeesChanged) return false;
+    throw error;
   });
+  if (!saved) return { ok: false, error: ATTENDEES_CHANGED };
   await logAudit({ entityType: 'meeting', entityId: id, action: 'attendees_updated', actor: userActor(user), details: { attendees: attendees.length, prospects: prospectIds.length } });
   await afterMeetingChange(id, [...prospectIds, ...prospectsOf(meeting.attendees)]);
   revalidatePath(`/meetings/${id}`);
@@ -366,6 +389,27 @@ export async function updateMeetingAttendeesAction(formData: FormData): Promise<
   revalidatePath('/reports');
   if (meeting.companyId) revalidatePath(`/accounts/${meeting.companyId}`);
   return { ok: true, message: 'Attendees updated.' };
+}
+
+/**
+ * "Check Teams attendance" on a meeting: whoever Teams' attendance list names and the meeting lacks
+ * is added now, nobody taken off (owner, 15 Dec 2026). A saved meeting is checked on its own; this
+ * is for a meeting older than the worker looks at, or to look again.
+ */
+export async function addTeamsAttendeesAction(formData: FormData): Promise<ActionResult> {
+  const user = await requireUser();
+  const id = String(formData.get('meetingId') ?? '');
+  const meeting = await prisma.meeting.findUnique({ where: { id }, select: { id: true, createdById: true, companyId: true, approval: true } });
+  if (!meeting) return { ok: false, error: 'Meeting not found.' };
+  if (meeting.approval === 'DECLINED') return { ok: false, error: 'This meeting was declined. Add it back from Meetings > Approval before changing it.' };
+  if (!(await mayManageMeeting(user, meeting))) return { ok: false, error: whyNotManageMeeting(toActor(user), 'change who attended this meeting') };
+  const r = await addTeamsAttendees(id, { id: user.id, name: user.name });
+  revalidatePath(`/meetings/${id}`);
+  if (!r.ok) return { ok: false, error: r.why };
+  revalidatePath('/meetings');
+  if (meeting.companyId) revalidatePath(`/accounts/${meeting.companyId}`);
+  const names = r.added.length > 6 ? `${r.added.slice(0, 6).join(', ')} and ${r.added.length - 6} more` : r.added.join(', ');
+  return { ok: true, message: r.added.length ? `Added from Teams: ${names}.` : `Everyone on the Teams attendance list is already here.` };
 }
 
 /** Star or unstar a meeting for the signed-in user. Everyone can read every meeting, so everyone can star one. */

@@ -18,7 +18,9 @@ import { meetingDay } from '@/lib/meetings/day';
 import { parseAnalysis } from '@/lib/meetings/analysis';
 import { isTimedTranscript, parseTranscript, talkShare } from '@/lib/meetings/transcript';
 import { parseMeetingLink, platformLabel } from '@/lib/meetings/providers';
-import { addRecordingLinkAction, canDeleteMeetingAction, canManageMeetingAction, deleteMeetingAction, saveTranscriptAction } from '@/lib/actions/meetings';
+import { addRecordingLinkAction, addTeamsAttendeesAction, canDeleteMeetingAction, canManageMeetingAction, deleteMeetingAction, saveTranscriptAction } from '@/lib/actions/meetings';
+import { needsPlayer } from '@/lib/meetings/sharepoint-player';
+import { attendeesKey } from '@/lib/meetings/attendees';
 import { ActionButton, ActionForm } from '@/components/action-form';
 import { attendeeIsExternal } from '@/lib/meetings-query';
 import { MeetingAnalysisPanel } from '@/components/meetings/meeting-analysis';
@@ -83,6 +85,10 @@ export default async function MeetingPage({ params, searchParams }: { params: Pr
   const team = meeting.attendees.filter((a) => a.userId);
   const prospects = meeting.attendees.filter((a) => a.prospect).sort((a, b) => (a.name ?? '').localeCompare(b.name ?? ''));
   const guests = meeting.attendees.filter((a) => !a.userId && !a.prospect);
+  // Who was there is filled in from Teams for a Teams recording (teams-attendance.ts); the button looks again.
+  const teamsRecording = needsPlayer(meeting.sourceUrl);
+  const teamsChecked = meeting.teamsAttendanceAt && meeting.teamsAttendanceUrl === meeting.sourceUrl ? meeting.teamsAttendanceAt : null;
+  const version = attendeesKey(meeting.attendees);
   const [teamPicked, prospectsPicked] = mayEdit ? await Promise.all([teamOptions(team.map((a) => a.userId!)), prospectOptions(prospects.map((a) => a.personId!))]) : [[], []];
   const n = meeting.meetingNumber;
 
@@ -233,8 +239,10 @@ export default async function MeetingPage({ params, searchParams }: { params: Pr
                       {group.rows.map((a) => {
                         const label = a.name ?? a.email ?? 'Unknown';
                         const sub = a.prospect ? [a.person?.companyName, a.email].filter(Boolean).join(' · ') : a.email;
+                        // A guest from outside with no record in Twenty stands out (owner, 15 Dec 2026).
+                        const notInCrm = !a.userId && !a.prospect && !a.personId && a.external;
                         return (
-                          <li key={a.id} className="flex items-center gap-2.5 px-4 py-2">
+                          <li key={a.id} className={notInCrm ? 'flex items-center gap-2.5 bg-amber-50 px-4 py-2' : 'flex items-center gap-2.5 px-4 py-2'}>
                             <Avatar name={label} shape="circle" size={26} />
                             <span className="min-w-0 flex-1">
                               {a.personId ? (
@@ -246,6 +254,7 @@ export default async function MeetingPage({ params, searchParams }: { params: Pr
                             </span>
                             {a.prospect && a.meetingNumber ? <MeetingNumberWord n={a.meetingNumber} short /> : null}
                             {a.userId && meeting.bookedById === a.userId ? <Badge tone="blue">Booked it</Badge> : null}
+                            {notInCrm ? <Badge tone="amber">Not in the CRM</Badge> : null}
                           </li>
                         );
                       })}
@@ -254,7 +263,13 @@ export default async function MeetingPage({ params, searchParams }: { params: Pr
                 ))}
               </div>
             )}
-            {mayEdit ? <div className="border-t border-line p-3"><AttendeeEditor meetingId={meeting.id} day={meetingDay(meeting.occurredAt)} team={teamPicked} prospects={prospectsPicked} /></div> : null}
+            {mayEdit || teamsChecked ? (
+              <div className="space-y-2 border-t border-line p-3">
+                {teamsChecked ? <p className="text-[12px] text-ink-500">Checked against the Teams attendance list, {formatInstant(teamsChecked, tz)}.</p> : null}
+                {mayEdit ? <AttendeeEditor key={version} version={version} meetingId={meeting.id} day={meetingDay(meeting.occurredAt)} team={teamPicked} prospects={prospectsPicked} /> : null}
+                {mayEdit && teamsRecording ? <div><ActionButton action={addTeamsAttendeesAction} payload={{ meetingId: meeting.id }} className="btn-ghost btn-sm" refresh>Check Teams attendance</ActionButton></div> : null}
+              </div>
+            ) : null}
           </Card>
 
           <Card title="Recording">
