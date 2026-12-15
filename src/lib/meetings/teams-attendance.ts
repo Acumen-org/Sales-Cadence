@@ -2,11 +2,11 @@ import { prisma } from '../db';
 import { logAudit, type AuditActor } from '../audit';
 import { microsoftConfig } from '../auth/microsoft';
 import { externalPeopleWhere } from '../internal-organizations';
-import { currentToken, graphThrottled, needsPlayer, noteFor, sharePointRecording, standingRefusal, type AppToken, type RecordingFile } from './sharepoint-player';
+import { currentToken, graphThrottled, mayReadFiles, needsPlayer, noteFor, sharePointRecording, standingRefusal, type AppToken, type RecordingFile } from './sharepoint-player';
 import { ASK_AGAIN_MS, findTeamsMeeting, getJson, graphUrl, mayReadTranscripts, organizerIds, refusalIsWide, refusalText, type MatchNote, type TeamsMeeting } from './teams-transcript';
 import { resolveAttendees, type AttendeeSelection } from './attendees';
 import { renumberProspects } from './numbering';
-import { meetingCompany } from './account';
+import { accountOf, meetingCompany } from './account';
 import { declinedTwin } from './approval';
 import { pushMeetingToCrm } from './crm';
 
@@ -69,7 +69,13 @@ export function recordsFrom(value: unknown): AttendanceRecord[] {
  * without an address under a name like "Fireflies.ai Notetaker", and is nobody to meet.
  */
 const NOTETAKER = /(note[\s-]?taker|read\.ai|fireflies|otter\.ai|fathom|tl;?dv|meetgeek|bluedot|meeting notes|recorder\b|\bbot\b)/i;
-export const isNotetaker = (r: AttendanceRecord) => !r.email && Boolean(r.name && NOTETAKER.test(r.name));
+/** The same apps when they join with an address of their own. */
+const NOTETAKER_DOMAINS = ['fireflies.ai', 'read.ai', 'otter.ai', 'fathom.video', 'tldv.io', 'meetgeek.ai', 'bluedothq.com', 'avoma.com', 'notta.ai', 'sembly.ai', 'supernormal.com', 'krisp.ai'];
+export const isNotetaker = (r: AttendanceRecord) => {
+  const domain = r.email?.split('@')[1] ?? '';
+  if (domain && NOTETAKER_DOMAINS.some((d) => domain === d || domain.endsWith(`.${d}`))) return true;
+  return !r.email && Boolean(r.name && NOTETAKER.test(r.name));
+};
 
 type Report = { id?: unknown; meetingStartDateTime?: unknown; meetingEndDateTime?: unknown };
 
@@ -146,7 +152,8 @@ async function attendanceToken(now = Date.now()): Promise<AppToken | null> {
   const c = await microsoftConfig();
   if (!c) return null;
   const token = await currentToken(c);
-  if ('error' in token || !mayReadTranscripts(token.roles) || !mayReadAttendance(token.roles)) return null;
+  // The recording's file is read first (Files.Read.All), its meeting found through its transcript.
+  if ('error' in token || !mayReadFiles(token.roles) || !mayReadTranscripts(token.roles) || !mayReadAttendance(token.roles)) return null;
   if ((await standingRefusal(token.roles, REFUSED, true, ASK_AGAIN_MS, now)) !== null) return null;
   return token;
 }
@@ -161,6 +168,7 @@ export async function teamsAttendanceStatus(): Promise<AttendanceStatus | null> 
   if ('error' in token) return { fills: false, why: `Microsoft gave Cadence no token: ${token.error}` };
   if (!mayReadAttendance(token.roles)) return { fills: false, why: `The app needs the ${ATTENDANCE_ROLE} application permission` };
   if (!mayReadTranscripts(token.roles)) return { fills: false, why: 'The app needs the OnlineMeetingTranscript.Read.All application permission too: the meeting is found through its transcript' };
+  if (!mayReadFiles(token.roles)) return { fills: false, why: 'The app needs the Files.Read.All application permission too, to read the recording (and not a wider one: see SharePoint recordings)' };
   const refused = await standingRefusal(token.roles, REFUSED);
   if (refused === null) return { fills: true };
   const wide = (await standingRefusal(token.roles, REFUSED, true)) !== null;
@@ -196,7 +204,9 @@ async function lookUp(meeting: { id: string; sourceUrl: string; bookedById: stri
   if (answer && !('denied' in answer)) await noteFor(REFUSED, answer, token.roles);
   const outcome = !answer ? 'none' : 'records' in answer ? 'given' : 'denied' in answer ? 'denied' : 'missing' in answer ? 'missing' : 'refused';
   await logAudit({ entityType: 'meeting', entityId: meeting.id, action: 'teams_attendance_fetch', actor: actorOf(by), details: { outcome, viewers: viewerIds, driveId: file.driveId, recordedAt: file.createdAt, people: answer && 'records' in answer ? answer.records.length : null, match: notes } });
-  if (!answer) return { why: 'Microsoft did not answer. Try again in a few minutes.', asked: false };
+  // No answer (an error on Microsoft's side, or no reply in time) counts as an ask, so one recording
+  // that always fails waits its turn like the others; a throttled pass does not.
+  if (!answer) return { why: 'Microsoft did not answer. Try again in a few minutes.', asked: !graphThrottled() };
   if ('records' in answer) return { records: answer.records };
   if ('refused' in answer) return { why: `Microsoft refused: ${answer.refused}.`, asked: true };
   if ('denied' in answer) return { why: answer.denied, asked: true };
@@ -232,15 +242,22 @@ export async function addTeamsAttendees(meetingId: string, by: Who = null, opts:
   const listed = got.records.filter((r) => !isNotetaker(r));
   // A colleague is found by their Microsoft id too, whatever address Teams shows for them.
   const msIds = [...new Set(listed.map((r) => r.microsoftId).filter((id): id is string => Boolean(id)))];
-  const byMicrosoft = new Map(msIds.length ? (await prisma.user.findMany({ where: { microsoftId: { in: msIds } }, select: { id: true, microsoftId: true } })).map((u) => [u.microsoftId!, u.id]) : []);
+  const byMicrosoft = new Map(msIds.length ? (await prisma.user.findMany({ where: { microsoftId: { in: msIds }, active: true }, select: { id: true, microsoftId: true } })).map((u) => [u.microsoftId!, u.id]) : []);
   const selections: AttendeeSelection[] = listed.map((r) => ({ userId: (r.microsoftId && byMicrosoft.get(r.microsoftId)) || null, name: r.name, email: r.email }));
-  const resolved = await resolveAttendees(selections, meeting.createdById);
-  // The team is people with access to Cadence; a colleague without it stays on our side by address.
-  const userIds = resolved.flatMap((a) => (a.userId ? [a.userId] : []));
-  const active = new Set(userIds.length ? (await prisma.user.findMany({ where: { id: { in: userIds }, active: true }, select: { id: true } })).map((u) => u.id) : []);
-  const entries = resolved.map((a) => (a.userId && !active.has(a.userId) ? { ...a, userId: null, host: false } : a))
+  // Only people with access to Cadence are found by address (attendees.ts); a colleague without it
+  // stays on our side by name and address.
+  const resolved = (await resolveAttendees(selections, meeting.createdById))
     // Someone who joined without an address or a record in Cadence is from outside.
     .map((a) => (!a.userId && !a.personId && !a.email ? { ...a, external: true } : a));
+  // A colleague whose Teams address is neither their login nor an alias is the one active user of
+  // exactly that name, as a transcript's speakers are matched; never guessed beyond that.
+  const unmatched = [...new Set(resolved.flatMap((a) => (!a.userId && !a.external && a.name ? [a.name] : [])))];
+  const named = unmatched.length ? await prisma.user.findMany({ where: { active: true, OR: unmatched.map((n) => ({ name: { equals: n, mode: 'insensitive' as const } })) }, select: { id: true, name: true, email: true } }) : [];
+  const entries = resolved.map((a) => {
+    if (a.userId || a.external || !a.name) return a;
+    const same = named.filter((u) => lower(u.name) === lower(a.name));
+    return same.length === 1 ? { ...a, userId: same[0].id, name: same[0].name, email: same[0].email, personId: null, host: same[0].id === meeting.createdById } : a;
+  });
 
   // S13: a prospect is someone outside the team, as the picker offers them, not any CRM record.
   const candidates = entries.flatMap((a) => (a.personId && !a.userId && a.external ? [a.personId] : []));
@@ -253,12 +270,46 @@ export async function addTeamsAttendees(meetingId: string, by: Who = null, opts:
     const people = new Set(have.flatMap((a) => (a.personId ? [a.personId] : [])));
     const emails = new Set(have.map((a) => lower(a.email)).filter(Boolean));
     const names = new Set(have.map((a) => lower(a.name)).filter(Boolean));
+    // Someone on the meeting by name only (typed in, or an import's guest) is the same person whatever address Teams gives.
+    const nameOnly = new Set(have.flatMap((a) => (!a.email && !a.userId && !a.personId && a.name ? [lower(a.name)] : [])));
     return (a: { userId: string | null; personId: string | null; email: string | null; name: string | null }) =>
-      !(a.userId && users.has(a.userId)) && !(a.personId && people.has(a.personId)) && !(a.email && emails.has(lower(a.email))) && !(!a.email && !a.personId && !a.userId && a.name && names.has(lower(a.name)));
+      !(a.userId && users.has(a.userId)) && !(a.personId && people.has(a.personId)) && !(a.email && emails.has(lower(a.email)))
+      && !(a.name && nameOnly.has(lower(a.name))) && !(!a.email && !a.personId && !a.userId && a.name && names.has(lower(a.name)));
   };
   rows = rows.filter(missing(meeting.attendees));
+  // Each person once, also when Teams lists a colleague twice under two addresses.
+  const seen = new Set<string>();
+  rows = rows.filter((a) => {
+    const keys = [a.userId && `u:${a.userId}`, a.personId && `p:${a.personId}`, a.email && `e:${lower(a.email)}`].filter((k): k is string => Boolean(k));
+    if (!keys.length) keys.push(`n:${lower(a.name)}`);
+    if (keys.some((k) => seen.has(k))) return false;
+    keys.forEach((k) => seen.add(k));
+    return true;
+  });
 
   const had = meeting.attendees.flatMap((a) => (a.prospect && a.personId ? [a.personId] : []));
+  // The meeting's account is the one its prospects share (account.ts), worked out again every ten
+  // minutes. Someone in the CRM at another firm joins as a person in the CRM, not a prospect, so the
+  // account the meeting has is never cleared or changed; one it lacks may be filled in.
+  if (rows.some((a) => a.prospect)) {
+    const ids = [...had, ...rows.flatMap((a) => (a.prospect ? [a.personId!] : []))];
+    const firms = new Map((await prisma.personCache.findMany({ where: { id: { in: ids } }, select: { id: true, companyId: true, companyName: true } })).map((p) => [p.id, p]));
+    const firmOf = (id: string) => firms.get(id) ?? { companyId: null, companyName: null };
+    const kept = had.map(firmOf);
+    let current = accountOf(kept);
+    const taken = new Set<string>();
+    for (const a of rows) {
+      if (!a.prospect) continue;
+      const next = accountOf([...kept, firmOf(a.personId!)]);
+      const empty = !current.companyId && !current.name;
+      if (!kept.length || empty || (next.companyId === current.companyId && next.name === current.name)) {
+        kept.push(firmOf(a.personId!));
+        current = accountOf(kept);
+        taken.add(a.personId!);
+      }
+    }
+    rows = rows.map((a) => (a.prospect && !taken.has(a.personId!) ? { ...a, prospect: false } : a));
+  }
   const newProspects = rows.flatMap((a) => (a.prospect ? [a.personId!] : []));
   // Prospects that would make this meeting the twin of a declined one come in as people, not prospects.
   if (newProspects.length && (await declinedTwin([...had, ...newProspects], meeting.occurredAt, meeting.id))) rows = rows.map((a) => ({ ...a, prospect: false }));
@@ -271,9 +322,11 @@ export async function addTeamsAttendees(meetingId: string, by: Who = null, opts:
     // Only for the recording it was read for, and never into a meeting declined or removed meanwhile.
     const held = await tx.meeting.updateMany({
       where: { id: meetingId, sourceUrl: meeting.sourceUrl, review: { not: 'DISMISSED' }, OR: [{ approval: null }, { approval: { not: 'DECLINED' } }] },
-      data: { teamsAttendanceAt: now, teamsAttendanceUrl: meeting.sourceUrl, teamsAttendanceTriedAt: now, ...(company?.id || company?.name ? { companyId: company.id, companyName: company.name } : {}) },
+      data: { teamsAttendanceAt: now, teamsAttendanceUrl: meeting.sourceUrl, teamsAttendanceTriedAt: now },
     });
     if (!held.count) return null;
+    // Only into a meeting still without an account: one an edit set meanwhile stays.
+    if (company?.id || company?.name) await tx.meeting.updateMany({ where: { id: meetingId, companyId: null, companyName: null }, data: { companyId: company.id, companyName: company.name } });
     // Who is on it now: an edit saved since the read is kept, and nobody is added twice.
     const fresh = rows.filter(missing(await tx.meetingAttendee.findMany({ where: { meetingId }, select: { userId: true, personId: true, email: true, name: true } })));
     if (fresh.length) {
@@ -320,8 +373,14 @@ export async function backfillTeamsAttendance(now = new Date()): Promise<number 
     if (graphThrottled()) break;
     // Refused for every list a moment ago: the rest keep their turn for the next pass.
     if (!(await attendanceToken())) break;
-    const r = await addTeamsAttendees(m.id, null, { onlyIfNotDone: true });
-    if (r.ok && r.added.length) filled++;
+    try {
+      const r = await addTeamsAttendees(m.id, null, { onlyIfNotDone: true });
+      if (r.ok && r.added.length) filled++;
+    } catch (error) {
+      // One meeting's failure is not every meeting's: it is marked, so the others keep their turn.
+      console.warn('[teams-attendance] meeting failed', m.id, error);
+      await prisma.meeting.updateMany({ where: { id: m.id }, data: { teamsAttendanceTriedAt: new Date() } }).catch(() => null);
+    }
   }
   return filled;
 }

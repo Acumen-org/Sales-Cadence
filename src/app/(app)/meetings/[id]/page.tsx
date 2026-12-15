@@ -20,6 +20,7 @@ import { isTimedTranscript, parseTranscript, talkShare } from '@/lib/meetings/tr
 import { parseMeetingLink, platformLabel } from '@/lib/meetings/providers';
 import { addRecordingLinkAction, addTeamsAttendeesAction, canDeleteMeetingAction, canManageMeetingAction, deleteMeetingAction, saveTranscriptAction } from '@/lib/actions/meetings';
 import { needsPlayer } from '@/lib/meetings/sharepoint-player';
+import { attendeesKey } from '@/lib/meetings/attendees';
 import { ActionButton, ActionForm } from '@/components/action-form';
 import { attendeeIsExternal } from '@/lib/meetings-query';
 import { MeetingAnalysisPanel } from '@/components/meetings/meeting-analysis';
@@ -87,6 +88,7 @@ export default async function MeetingPage({ params, searchParams }: { params: Pr
   // Who was there is filled in from Teams for a Teams recording (teams-attendance.ts); the button looks again.
   const teamsRecording = needsPlayer(meeting.sourceUrl);
   const teamsChecked = meeting.teamsAttendanceAt && meeting.teamsAttendanceUrl === meeting.sourceUrl ? meeting.teamsAttendanceAt : null;
+  const version = attendeesKey(meeting.attendees);
   const [teamPicked, prospectsPicked] = mayEdit ? await Promise.all([teamOptions(team.map((a) => a.userId!)), prospectOptions(prospects.map((a) => a.personId!))]) : [[], []];
   const n = meeting.meetingNumber;
 
@@ -264,7 +266,7 @@ export default async function MeetingPage({ params, searchParams }: { params: Pr
             {mayEdit || teamsChecked ? (
               <div className="space-y-2 border-t border-line p-3">
                 {teamsChecked ? <p className="text-[12px] text-ink-500">Checked against the Teams attendance list, {formatInstant(teamsChecked, tz)}.</p> : null}
-                {mayEdit ? <AttendeeEditor meetingId={meeting.id} day={meetingDay(meeting.occurredAt)} team={teamPicked} prospects={prospectsPicked} /> : null}
+                {mayEdit ? <AttendeeEditor key={version} version={version} meetingId={meeting.id} day={meetingDay(meeting.occurredAt)} team={teamPicked} prospects={prospectsPicked} /> : null}
                 {mayEdit && teamsRecording ? <div><ActionButton action={addTeamsAttendeesAction} payload={{ meetingId: meeting.id }} className="btn-ghost btn-sm" refresh>Check Teams attendance</ActionButton></div> : null}
               </div>
             ) : null}

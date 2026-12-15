@@ -177,6 +177,8 @@ const TITLES: Record<string, string> = {
   call_to_do_not_contact: 'Called someone who must not be contacted',
   mail_message_skipped: 'A mailbox message could not be read and was set aside',
   teams_transcript_fetch: 'Teams transcript asked of Microsoft',
+  teams_attendance_fetch: 'Teams attendance list asked of Microsoft',
+  teams_attendees_added: 'Who was there filled in from Teams',
   recording_looked_up: 'Recording looked up in Microsoft 365',
   recording_copied: 'Recording copied to the company library',
   start_from_now: 'Meetings from Baserow: starting point moved to now',
@@ -419,6 +421,22 @@ function describe(action: string, details: Details, actorLabel: string | null, e
         fields.push({ label, value: `${plural(num(m.listed) || 0, 'transcript', 'transcripts')}, ${num(m.fitted) || 0} fitted${near}` });
       });
       return { title: `${titled ?? 'Teams transcript asked of Microsoft'}${by}`, fields };
+    }
+    case 'teams_attendance_fetch': {
+      const OUTCOMES: Record<string, string> = { given: 'Attendance list found', none: 'Microsoft did not answer', missing: 'No attendance list', denied: 'Not used: nobody from our side on it', refused: 'Microsoft refused' };
+      const fields: AuditField[] = [];
+      if (str(d.outcome)) fields.push({ label: 'Result', value: OUTCOMES[str(d.outcome)!] ?? words(str(d.outcome)!) });
+      const people = num(d.people);
+      if (Number.isFinite(people)) fields.push({ label: 'On the list', value: plural(people, 'person', 'people') });
+      return { title: `${titled ?? 'Teams attendance list asked of Microsoft'}${by}`, fields };
+    }
+    case 'teams_attendees_added': {
+      const fields: AuditField[] = [];
+      const names = Array.isArray(d.names) ? (d.names as unknown[]).map(String).filter(Boolean) : [];
+      if (names.length) fields.push({ label: 'Added', value: names.join(', ') });
+      const parts = [['team', 'of our team'], ['prospects', 'prospects'], ['guests', 'guests']].flatMap(([k, w]) => (num(d[k]) ? [`${num(d[k])} ${w}`] : []));
+      if (parts.length) fields.push({ label: 'Of whom', value: parts.join(', ') });
+      return { title: `${titled ?? 'Who was there filled in from Teams'}${by}`, fields };
     }
     default:
       if (titled) return { title: `${titled}${by}`, fields: [] };

@@ -10,7 +10,7 @@ import { requireUser, toActor, type SessionUser } from '../auth/current-user';
 import { isAdmin, isPodLeader, canApproveMeeting, canCreateMeeting, canDeleteAnyMeeting, ROLES_NEEDING_POD, whyNotDeleteMeeting, whyNotManageMeeting } from '../auth/rbac';
 import { logAudit, userActor } from '../audit';
 import { inspectLink } from '../meetings/resolve-media';
-import type { AttendeeSelection } from '../meetings/attendees';
+import { ATTENDEES_CHANGED, attendeesKey, type AttendeeSelection } from '../meetings/attendees';
 import { afterMeetingChange, createMeeting, meetingPeople as peopleOnMeeting, MeetingSchema } from '../meetings/create';
 import { findProspects, findTeam, type ProspectOption, type TeamOption } from '../meetings/people-search';
 import { upcomingNumbers, type ProspectNumber } from '../meetings/numbering';
@@ -161,6 +161,11 @@ function readForm(formData: FormData) {
 function guestsOf(attendees: { personId: string | null; userId: string | null; name: string | null; email: string | null; prospect: boolean }[]): AttendeeSelection[] {
   return attendees.filter((a) => !a.userId && !a.prospect).map((a) => ({ name: a.name, email: a.email }));
 }
+/** The form opened on another Who was there than the meeting has now (Teams added people, or someone saved). */
+function attendeesMoved(formData: FormData, attendees: { id: string }[]): boolean {
+  const opened = formData.get('attendeesKey');
+  return typeof opened === 'string' && opened !== '' && opened !== attendeesKey(attendees);
+}
 const prospectsOf = (attendees: { personId: string | null; prospect: boolean }[]) => attendees.flatMap((a) => (a.prospect && a.personId ? [a.personId] : []));
 
 export async function createMeetingAction(formData: FormData): Promise<ActionResult> {
@@ -186,6 +191,7 @@ export async function updateMeetingAction(formData: FormData): Promise<ActionRes
   if (!existing) return { ok: false, error: 'Meeting not found.' };
   if (existing.approval === 'DECLINED') return { ok: false, error: 'This meeting was declined. Add it back from Meetings > Approval before changing it.' };
   if (!(await mayManageMeeting(user, existing))) return { ok: false, error: whyNotManageMeeting(toActor(user), 'edit this meeting') };
+  if (attendeesMoved(formData, existing.attendees)) return { ok: false, error: ATTENDEES_CHANGED };
   const parsed = readForm(formData);
   if (!parsed.success) return { ok: false, error: issueText(parsed.error.issues) };
   const d = parsed.data;
@@ -352,6 +358,7 @@ export async function updateMeetingAttendeesAction(formData: FormData): Promise<
   if (!meeting) return { ok: false, error: 'Meeting not found.' };
   if (meeting.approval === 'DECLINED') return { ok: false, error: 'This meeting was declined. Add it back from Meetings > Approval before changing it.' };
   if (!(await mayManageMeeting(user, meeting))) return { ok: false, error: whyNotManageMeeting(toActor(user), 'change who attended this meeting') };
+  if (attendeesMoved(formData, meeting.attendees)) return { ok: false, error: ATTENDEES_CHANGED };
   const people = await meetingPeople(formData, meeting.createdById, guestsOf(meeting.attendees));
   if ('error' in people) return { ok: false, error: people.error };
   const { attendees, prospectIds } = people;

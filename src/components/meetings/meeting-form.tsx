@@ -32,6 +32,8 @@ export type MeetingFormValues = {
   transcript: string;
   /** S18: the fingerprint of the transcript the form opened on (src/lib/meetings/transcript-key.ts). */
   transcriptKey?: string;
+  /** Who was on the meeting when the form opened (attendeesKey in src/lib/meetings/attendees.ts). */
+  attendeesKey?: string;
 };
 
 type Filled = { title?: string; occurredAt?: string; transcript?: string };
@@ -288,6 +290,7 @@ export function MeetingForm({ fos, initial, mode }: { fos: { id: string; name: s
         {/* No transcript box here: what the link brought, or the stored one as it was, goes with the save. */}
         <input type="hidden" name="transcript" value={transcript} />
         {initial.transcriptKey ? <input type="hidden" name="transcriptKey" value={initial.transcriptKey} /> : null}
+        {initial.attendeesKey ? <input type="hidden" name="attendeesKey" value={initial.attendeesKey} /> : null}
         <button type="submit" className="btn-primary" disabled={(mode === 'create' && Boolean(existing)) || missing.length > 0 || invalid || joinLink}>
           {mode === 'create' ? 'Add meeting' : 'Save changes'}
         </button>

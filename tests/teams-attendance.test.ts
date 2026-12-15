@@ -212,6 +212,62 @@ describe('a saved meeting gets who was there from Teams', () => {
     expect(await addTeamsAttendees(m.id, { id: b.users.leigh.id, name: 'Leigh' })).toMatchObject({ ok: false });
   });
 
+  it("keeps the meeting's account: someone in the CRM at another firm comes in as a person, not a prospect", async () => {
+    vi.stubGlobal('fetch', graph(ALL).impl);
+    const [harbor, smith] = await Promise.all([
+      prisma.companyCache.create({ data: { id: 'co-harbor', name: 'Harbor Capital' } }),
+      prisma.companyCache.create({ data: { id: 'co-smith', name: 'Smith LLP' } }),
+    ]);
+    await prisma.personCache.update({ where: { id: 'p-lloyd' }, data: { companyId: smith.id, companyName: smith.name } });
+    await prisma.personCache.create({ data: { id: 'p-alice', firstName: 'Alice', lastName: 'Harbor', email: 'alice@harbor.example', companyId: harbor.id, companyName: harbor.name } });
+    const m = await meeting();
+    await prisma.meeting.update({ where: { id: m.id }, data: { companyId: harbor.id, companyName: harbor.name, attendees: { create: [{ personId: 'p-alice', name: 'Alice Harbor', email: 'alice@harbor.example', external: true, prospect: true }] } } });
+    await addTeamsAttendees(m.id);
+    expect((await people(m.id)).find((p) => p.name === 'Lloyd Banks')).toMatchObject({ person: 'p-lloyd', prospect: false });
+    expect(await prisma.meeting.findUniqueOrThrow({ where: { id: m.id } })).toMatchObject({ companyId: harbor.id, companyName: 'Harbor Capital' });
+    // The ten-minute check works the account out from the prospects: still Harbor Capital.
+    const { refreshMeetingAccounts } = await import('@/lib/meetings/account');
+    await refreshMeetingAccounts();
+    expect(await prisma.meeting.findUniqueOrThrow({ where: { id: m.id } })).toMatchObject({ companyId: harbor.id });
+  });
+
+  it('a colleague without Cadence access is never made one of the team, so later saves still work', async () => {
+    vi.stubGlobal('fetch', graph(ALL).impl);
+    // The CRM sync makes an inactive account for every workspace member.
+    await prisma.user.create({ data: { email: 'sam@tbt.ai', name: 'Sam Colleague', role: 'JUNIOR_FO', active: false, passwordHash: '' } });
+    const m = await meeting();
+    await addTeamsAttendees(m.id);
+    expect((await people(m.id)).find((p) => p.name === 'Sam Colleague')).toMatchObject({ user: null, external: false });
+    // Kept as a guest by every save after, not linked to the inactive account.
+    const { resolveAttendees } = await import('@/lib/meetings/attendees');
+    expect((await resolveAttendees([{ name: 'Sam Colleague', email: 'sam@tbt.ai' }], null))[0]).toMatchObject({ userId: null, external: false });
+  });
+
+  it("finds a colleague by their one exact name when Teams shows an address Cadence does not know, and adds nobody twice", async () => {
+    vi.stubGlobal('fetch', graph(ALL, { '/attendanceReports/this-week/attendanceRecords': { body: { value: [
+      rec('alisa@acumen-strategy.com', 'Alisa Senior', 'owner-1'),
+      // Karson's mailbox, which is neither his login nor an alias, and twice.
+      rec('karson.reed@acumen-strategy.com', 'Karson Reed'),
+      rec('kreed@acumen-strategy.com', 'Karson Reed'),
+      // On the meeting already by name only (an import's guest).
+      rec('nina@otherfirm.com', 'Nina Guest'),
+      rec('bot@fireflies.ai', 'Alisa’s assistant'),
+    ] } } }).impl);
+    const m = await meeting();
+    await prisma.meetingAttendee.create({ data: { meetingId: m.id, name: 'Nina Guest', external: true } });
+    expect(await addTeamsAttendees(m.id)).toEqual({ ok: true, added: ['Karson Reed'], listed: 4 });
+    expect((await people(m.id)).find((p) => p.name === 'Karson Reed')).toMatchObject({ user: b.users.karson.id });
+  });
+
+  it('a form opened before Teams added people is told to reload instead of saving over them', async () => {
+    vi.stubGlobal('fetch', graph(ALL).impl);
+    const m = await meeting();
+    const { attendeesKey } = await import('@/lib/meetings/attendees');
+    const opened = attendeesKey(await prisma.meetingAttendee.findMany({ where: { meetingId: m.id } }));
+    await addTeamsAttendees(m.id);
+    expect(attendeesKey(await prisma.meetingAttendee.findMany({ where: { meetingId: m.id } }))).not.toBe(opened);
+  });
+
   it('never fills in a declined meeting', async () => {
     vi.stubGlobal('fetch', graph(ALL).impl);
     const m = await meeting();
