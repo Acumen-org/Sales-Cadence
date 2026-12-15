@@ -1,16 +1,31 @@
 import { createHash } from 'node:crypto';
+import type { Prisma } from '@prisma/client';
 import { prisma } from '../db';
 import { getSettings, isExternalEmail } from '../settings';
 
 export type AttendeeSelection = { personId?: string | null; userId?: string | null; name: string | null; email: string | null };
 
 /**
- * Who was on a meeting when a form opened on it. Every save of Who was there makes new rows, and
- * Teams adds rows after a save (teams-attendance.ts), so the rows' ids change whenever the list does:
- * a form opened before then is refused rather than saving its older list over the newer one.
+ * Who was on a meeting when a form opened on it: each person (user, CRM record, address or name) and
+ * whether they are a prospect. Teams adds people after a save (teams-attendance.ts) and the CRM check
+ * can make a guest a prospect, so a form opened before then is refused rather than saving its older
+ * list over the newer one. A save that changed nobody (a new title) leaves it as it was.
  */
-export function attendeesKey(rows: { id: string }[]): string {
-  return createHash('sha256').update(rows.map((r) => r.id).sort().join(',')).digest('hex').slice(0, 16);
+export function attendeesKey(rows: { userId: string | null; personId: string | null; email: string | null; name: string | null; prospect: boolean }[]): string {
+  const people = rows.map((r) => [r.userId ?? '', r.personId ?? '', r.email ? r.email.trim().toLowerCase() : `name:${(r.name ?? '').trim().toLowerCase()}`, r.prospect ? 'p' : ''].join('|')).sort();
+  return createHash('sha256').update(people.join('\n')).digest('hex').slice(0, 16);
+}
+
+/** Thrown inside a save's transaction when Who was there changed since its form opened: nothing is saved. */
+export class AttendeesChanged extends Error {}
+
+/**
+ * Inside a save that replaces Who was there, after the meeting's row is held: the rows are still
+ * those the save was worked out from, or AttendeesChanged is thrown and nothing is written.
+ */
+export async function holdAttendees(tx: Prisma.TransactionClient, meetingId: string, read: Parameters<typeof attendeesKey>[0]): Promise<void> {
+  const now = await tx.meetingAttendee.findMany({ where: { meetingId }, select: { userId: true, personId: true, email: true, name: true, prospect: true } });
+  if (attendeesKey(now) !== attendeesKey(read)) throw new AttendeesChanged();
 }
 
 export const ATTENDEES_CHANGED = 'Who was there changed while you had this open (Teams may have added the people on the call). Reload the page to see them, then make your change again.';

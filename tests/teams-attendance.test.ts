@@ -259,13 +259,55 @@ describe('a saved meeting gets who was there from Teams', () => {
     expect((await people(m.id)).find((p) => p.name === 'Karson Reed')).toMatchObject({ user: b.users.karson.id });
   });
 
-  it('a form opened before Teams added people is told to reload instead of saving over them', async () => {
+  it('a save worked out before Teams added people is refused instead of saving over them', async () => {
     vi.stubGlobal('fetch', graph(ALL).impl);
     const m = await meeting();
-    const { attendeesKey } = await import('@/lib/meetings/attendees');
-    const opened = attendeesKey(await prisma.meetingAttendee.findMany({ where: { meetingId: m.id } }));
+    const { AttendeesChanged, attendeesKey, holdAttendees } = await import('@/lib/meetings/attendees');
+    const read = await prisma.meetingAttendee.findMany({ where: { meetingId: m.id } });
+    const opened = attendeesKey(read);
+    // The same people saved again as new rows (a save that changed only the title) is the same list.
+    expect(attendeesKey(read.map((a) => ({ ...a, id: 'new-row' })))).toBe(opened);
     await addTeamsAttendees(m.id);
     expect(attendeesKey(await prisma.meetingAttendee.findMany({ where: { meetingId: m.id } }))).not.toBe(opened);
+    // Inside the save, with the meeting's row held: nothing is deleted.
+    await expect(prisma.$transaction(async (tx) => { await holdAttendees(tx, m.id, read); await tx.meetingAttendee.deleteMany({ where: { meetingId: m.id } }); })).rejects.toBeInstanceOf(AttendeesChanged);
+    expect(await prisma.meetingAttendee.count({ where: { meetingId: m.id } })).toBe(6);
+  });
+
+  it('a meeting with an account and no prospect yet keeps it: only people from that firm become prospects', async () => {
+    vi.stubGlobal('fetch', graph(ALL, { '/attendanceReports/this-week/attendanceRecords': { body: { value: [
+      rec('alisa@acumen-strategy.com', 'Alisa Senior', 'owner-1'),
+      rec('lloyd@harborcap.com', 'Lloyd Banks'),
+      rec('una@nofirm.example', 'Una Known'),
+      rec('hal@harbor.example', 'Hal Harbor'),
+    ] } } }).impl);
+    const harbor = await prisma.companyCache.create({ data: { id: 'co-harbor', name: 'Harbor Capital' } });
+    const smith = await prisma.companyCache.create({ data: { id: 'co-smith', name: 'Smith LLP' } });
+    await prisma.personCache.update({ where: { id: 'p-lloyd' }, data: { companyId: smith.id, companyName: smith.name } });
+    await prisma.personCache.create({ data: { id: 'p-una', firstName: 'Una', lastName: 'Known', email: 'una@nofirm.example' } });
+    await prisma.personCache.create({ data: { id: 'p-hal', firstName: 'Hal', lastName: 'Harbor', email: 'hal@harbor.example', companyId: harbor.id, companyName: harbor.name } });
+    const m = await meeting();
+    await prisma.meeting.update({ where: { id: m.id }, data: { companyId: harbor.id, companyName: harbor.name } });
+    await addTeamsAttendees(m.id);
+    const all = await people(m.id);
+    expect(all.filter((p) => p.prospect).map((p) => p.name)).toEqual(['Hal Harbor']);
+    expect(all.find((p) => p.name === 'Una Known')).toMatchObject({ person: 'p-una', prospect: false });
+    const { refreshMeetingAccounts } = await import('@/lib/meetings/account');
+    await refreshMeetingAccounts();
+    expect(await prisma.meeting.findUniqueOrThrow({ where: { id: m.id } })).toMatchObject({ companyId: harbor.id });
+  });
+
+  it('adds someone Teams lists with and without an address once, and a colleague already there under their Teams address once', async () => {
+    vi.stubGlobal('fetch', graph(ALL, { '/attendanceReports/this-week/attendanceRecords': { body: { value: [
+      rec('alisa@acumen-strategy.com', 'Alisa Senior', 'owner-1'),
+      rec(null, 'Jane Roe'),
+      rec('jane@roe.example', 'Jane Roe'),
+      rec('karson.reed@acumen-strategy.com', 'Karson Reed'),
+    ] } } }).impl);
+    const m = await meeting();
+    // Karson was added as a guest under his mailbox while he had no access to Cadence.
+    await prisma.meetingAttendee.create({ data: { meetingId: m.id, name: 'Karson Reed', email: 'karson.reed@acumen-strategy.com', external: false } });
+    expect(await addTeamsAttendees(m.id)).toEqual({ ok: true, added: ['Jane Roe'], listed: 4 });
   });
 
   it('never fills in a declined meeting', async () => {

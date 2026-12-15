@@ -225,7 +225,7 @@ const lower = (s: string | null | undefined) => (s ? s.trim().toLowerCase() : ''
 export async function addTeamsAttendees(meetingId: string, by: Who = null, opts: { onlyIfNotDone?: boolean } = {}): Promise<AttendanceResult> {
   const meeting = await prisma.meeting.findUnique({
     where: { id: meetingId },
-    select: { id: true, sourceUrl: true, review: true, approval: true, occurredAt: true, companyId: true, createdById: true, bookedById: true, teamsAttendanceAt: true, teamsAttendanceUrl: true, attendees: { select: { userId: true, personId: true, email: true, name: true, prospect: true } } },
+    select: { id: true, sourceUrl: true, review: true, approval: true, occurredAt: true, companyId: true, companyName: true, createdById: true, bookedById: true, teamsAttendanceAt: true, teamsAttendanceUrl: true, attendees: { select: { userId: true, personId: true, email: true, name: true, prospect: true } } },
   });
   if (!meeting || meeting.review === 'DISMISSED') return { ok: false, why: 'Meeting not found.' };
   if (meeting.approval === 'DECLINED') return { ok: false, why: 'This meeting was declined. Add it back before changing who was there.' };
@@ -253,10 +253,12 @@ export async function addTeamsAttendees(meetingId: string, by: Who = null, opts:
   // exactly that name, as a transcript's speakers are matched; never guessed beyond that.
   const unmatched = [...new Set(resolved.flatMap((a) => (!a.userId && !a.external && a.name ? [a.name] : [])))];
   const named = unmatched.length ? await prisma.user.findMany({ where: { active: true, OR: unmatched.map((n) => ({ name: { equals: n, mode: 'insensitive' as const } })) }, select: { id: true, name: true, email: true } }) : [];
+  // `teamsEmail`: the address Teams gave, kept to find someone already on the meeting under it.
   const entries = resolved.map((a) => {
-    if (a.userId || a.external || !a.name) return a;
+    const base = { ...a, teamsEmail: a.email };
+    if (a.userId || a.external || !a.name) return base;
     const same = named.filter((u) => lower(u.name) === lower(a.name));
-    return same.length === 1 ? { ...a, userId: same[0].id, name: same[0].name, email: same[0].email, personId: null, host: same[0].id === meeting.createdById } : a;
+    return same.length === 1 ? { ...base, userId: same[0].id, name: same[0].name, email: same[0].email, personId: null, host: same[0].id === meeting.createdById } : base;
   });
 
   // S13: a prospect is someone outside the team, as the picker offers them, not any CRM record.
@@ -265,48 +267,52 @@ export async function addTeamsAttendees(meetingId: string, by: Who = null, opts:
   const eligible = new Set(notTeam ? (await prisma.personCache.findMany({ where: { AND: [{ id: { in: candidates }, deletedAt: null }, notTeam] }, select: { id: true } })).map((p) => p.id) : []);
   let rows = entries.map((a) => ({ ...a, prospect: Boolean(a.personId && !a.userId && a.external && eligible.has(a.personId)) }));
 
-  const missing = (have: { userId: string | null; personId: string | null; email: string | null; name: string | null }[]) => {
+  type Who = { userId: string | null; personId: string | null; email: string | null; name: string | null };
+  const missing = (have: Who[]) => {
     const users = new Set(have.flatMap((a) => (a.userId ? [a.userId] : [])));
     const people = new Set(have.flatMap((a) => (a.personId ? [a.personId] : [])));
     const emails = new Set(have.map((a) => lower(a.email)).filter(Boolean));
     const names = new Set(have.map((a) => lower(a.name)).filter(Boolean));
     // Someone on the meeting by name only (typed in, or an import's guest) is the same person whatever address Teams gives.
     const nameOnly = new Set(have.flatMap((a) => (!a.email && !a.userId && !a.personId && a.name ? [lower(a.name)] : [])));
-    return (a: { userId: string | null; personId: string | null; email: string | null; name: string | null }) =>
-      !(a.userId && users.has(a.userId)) && !(a.personId && people.has(a.personId)) && !(a.email && emails.has(lower(a.email)))
+    return (a: Who & { teamsEmail?: string | null }) =>
+      !(a.userId && users.has(a.userId)) && !(a.personId && people.has(a.personId)) && !(a.email && emails.has(lower(a.email))) && !(a.teamsEmail && emails.has(lower(a.teamsEmail)))
       && !(a.name && nameOnly.has(lower(a.name))) && !(!a.email && !a.personId && !a.userId && a.name && names.has(lower(a.name)));
   };
   rows = rows.filter(missing(meeting.attendees));
-  // Each person once, also when Teams lists a colleague twice under two addresses.
+  // Each person once, also when Teams lists someone twice: under two addresses, or with and without one.
+  // Those with an address come first, so a name-only row of the same name is the one left out.
   const seen = new Set<string>();
-  rows = rows.filter((a) => {
+  const seenNames = new Set<string>();
+  rows = [...rows.filter((a) => a.email || a.userId || a.personId), ...rows.filter((a) => !a.email && !a.userId && !a.personId)].filter((a) => {
     const keys = [a.userId && `u:${a.userId}`, a.personId && `p:${a.personId}`, a.email && `e:${lower(a.email)}`].filter((k): k is string => Boolean(k));
+    if (!keys.length && seenNames.has(lower(a.name))) return false;
     if (!keys.length) keys.push(`n:${lower(a.name)}`);
     if (keys.some((k) => seen.has(k))) return false;
     keys.forEach((k) => seen.add(k));
+    if (a.name) seenNames.add(lower(a.name));
     return true;
   });
 
   const had = meeting.attendees.flatMap((a) => (a.prospect && a.personId ? [a.personId] : []));
-  // The meeting's account is the one its prospects share (account.ts), worked out again every ten
-  // minutes. Someone in the CRM at another firm joins as a person in the CRM, not a prospect, so the
-  // account the meeting has is never cleared or changed; one it lacks may be filled in.
-  if (rows.some((a) => a.prospect)) {
+  // The meeting's account is the one its prospects share (account.ts), worked out again from them
+  // every ten minutes. A meeting that has an account keeps it: someone in the CRM who would change or
+  // clear it (another firm, or no firm known while the meeting has no prospect to vouch for it) joins
+  // as a person in the CRM, not a prospect. A meeting without one takes every prospect Teams shows.
+  if (rows.some((a) => a.prospect) && (meeting.companyId || meeting.companyName)) {
     const ids = [...had, ...rows.flatMap((a) => (a.prospect ? [a.personId!] : []))];
     const firms = new Map((await prisma.personCache.findMany({ where: { id: { in: ids } }, select: { id: true, companyId: true, companyName: true } })).map((p) => [p.id, p]));
     const firmOf = (id: string) => firms.get(id) ?? { companyId: null, companyName: null };
     const kept = had.map(firmOf);
-    let current = accountOf(kept);
+    const keepsAccount = (with_: { companyId: string | null; companyName: string | null }[]) => {
+      const next = accountOf(with_);
+      return meeting.companyId ? next.companyId === meeting.companyId : !next.companyId && lower(next.name) === lower(meeting.companyName);
+    };
     const taken = new Set<string>();
     for (const a of rows) {
-      if (!a.prospect) continue;
-      const next = accountOf([...kept, firmOf(a.personId!)]);
-      const empty = !current.companyId && !current.name;
-      if (!kept.length || empty || (next.companyId === current.companyId && next.name === current.name)) {
-        kept.push(firmOf(a.personId!));
-        current = accountOf(kept);
-        taken.add(a.personId!);
-      }
+      if (!a.prospect || !keepsAccount([...kept, firmOf(a.personId!)])) continue;
+      kept.push(firmOf(a.personId!));
+      taken.add(a.personId!);
     }
     rows = rows.map((a) => (a.prospect && !taken.has(a.personId!) ? { ...a, prospect: false } : a));
   }
@@ -315,7 +321,7 @@ export async function addTeamsAttendees(meetingId: string, by: Who = null, opts:
   if (newProspects.length && (await declinedTwin([...had, ...newProspects], meeting.occurredAt, meeting.id))) rows = rows.map((a) => ({ ...a, prospect: false }));
   const prospects = rows.flatMap((a) => (a.prospect ? [a.personId!] : []));
   // A meeting with no account yet gets its prospects' company; one it has stays.
-  const company = !meeting.companyId && prospects.length ? await meetingCompany([...had, ...prospects]) : null;
+  const company = !meeting.companyId && !meeting.companyName && prospects.length ? await meetingCompany([...had, ...prospects]) : null;
 
   const now = new Date();
   const added = await prisma.$transaction(async (tx) => {
@@ -327,7 +333,8 @@ export async function addTeamsAttendees(meetingId: string, by: Who = null, opts:
     if (!held.count) return null;
     // Only into a meeting still without an account: one an edit set meanwhile stays.
     if (company?.id || company?.name) await tx.meeting.updateMany({ where: { id: meetingId, companyId: null, companyName: null }, data: { companyId: company.id, companyName: company.name } });
-    // Who is on it now: an edit saved since the read is kept, and nobody is added twice.
+    // Who is on it now: an edit saved since the read is kept, and nobody is added twice. (The update
+    // above holds the meeting's row, so an edit saving Who was there waits for this, or this for it.)
     const fresh = rows.filter(missing(await tx.meetingAttendee.findMany({ where: { meetingId }, select: { userId: true, personId: true, email: true, name: true } })));
     if (fresh.length) {
       await tx.meetingAttendee.createMany({ data: fresh.map((a) => ({ meetingId, name: a.name, email: a.email, personId: a.personId, userId: a.userId, external: a.external, host: a.host, prospect: a.prospect })), skipDuplicates: true });

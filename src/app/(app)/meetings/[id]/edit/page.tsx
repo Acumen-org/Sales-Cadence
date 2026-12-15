@@ -37,6 +37,8 @@ export default async function EditMeetingPage({ params }: { params: Promise<{ id
         {waitingNotMine ? <Notice tone="warn">This meeting is waiting for approval. Only {booker ?? 'the FO who booked it'}, who booked it, can add its recording link; you can change everything else.</Notice> : null}
         <Surface>
           <MeetingForm
+            // Read afresh with the people Teams added since the page was drawn, not the list it opened on.
+            key={attendeesKey(meeting.attendees)}
             mode="edit"
             fos={fos}
             initial={{

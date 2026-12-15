@@ -10,7 +10,7 @@ import { requireUser, toActor, type SessionUser } from '../auth/current-user';
 import { isAdmin, isPodLeader, canApproveMeeting, canCreateMeeting, canDeleteAnyMeeting, ROLES_NEEDING_POD, whyNotDeleteMeeting, whyNotManageMeeting } from '../auth/rbac';
 import { logAudit, userActor } from '../audit';
 import { inspectLink } from '../meetings/resolve-media';
-import { ATTENDEES_CHANGED, attendeesKey, type AttendeeSelection } from '../meetings/attendees';
+import { ATTENDEES_CHANGED, AttendeesChanged, attendeesKey, holdAttendees, type AttendeeSelection } from '../meetings/attendees';
 import { afterMeetingChange, createMeeting, meetingPeople as peopleOnMeeting, MeetingSchema } from '../meetings/create';
 import { findProspects, findTeam, type ProspectOption, type TeamOption } from '../meetings/people-search';
 import { upcomingNumbers, type ProspectNumber } from '../meetings/numbering';
@@ -162,7 +162,7 @@ function guestsOf(attendees: { personId: string | null; userId: string | null; n
   return attendees.filter((a) => !a.userId && !a.prospect).map((a) => ({ name: a.name, email: a.email }));
 }
 /** The form opened on another Who was there than the meeting has now (Teams added people, or someone saved). */
-function attendeesMoved(formData: FormData, attendees: { id: string }[]): boolean {
+function attendeesMoved(formData: FormData, attendees: Parameters<typeof attendeesKey>[0]): boolean {
   const opened = formData.get('attendeesKey');
   return typeof opened === 'string' && opened !== '' && opened !== attendeesKey(attendees);
 }
@@ -248,6 +248,8 @@ export async function updateMeetingAction(formData: FormData): Promise<ActionRes
   const stillAsWas = await prisma.$transaction(async (tx) => {
     const held = await tx.meeting.updateMany({ where: { id, approval: existing.approval, review: existing.review }, data: { editedAt: new Date() } });
     if (!held.count) return false;
+    // Who was there as it was read: people Teams added since are not deleted (the row is held now).
+    await holdAttendees(tx, id, existing.attendees);
     await tx.meetingAttendee.deleteMany({ where: { meetingId: id } });
     await tx.meeting.update({
       where: { id },
@@ -273,7 +275,11 @@ export async function updateMeetingAction(formData: FormData): Promise<ActionRes
       },
     });
     return true;
+  }).catch((error: unknown) => {
+    if (error instanceof AttendeesChanged) return 'moved' as const;
+    throw error;
   });
+  if (stillAsWas === 'moved') return { ok: false, error: ATTENDEES_CHANGED };
   if (!stillAsWas) return { ok: false, error: 'This meeting was approved or declined while you were editing it. Reload the page to see it, then make your change again.' };
   // S20: what changed, old and new, for the fields that decide credit and numbering.
   const was = { title: existing.title, bookedById: existing.bookedById, day: meetingDay(existing.occurredAt), sourceUrl: existing.sourceUrl, products: existing.products.join(','), prospects: [...new Set(prospectsOf(existing.attendees))].sort().join(',') };
@@ -363,10 +369,19 @@ export async function updateMeetingAttendeesAction(formData: FormData): Promise<
   if ('error' in people) return { ok: false, error: people.error };
   const { attendees, prospectIds } = people;
   const company = await meetingCompany(prospectIds);
-  await prisma.$transaction(async (tx) => {
+  const saved = await prisma.$transaction(async (tx) => {
+    // The meeting's row is held first, so Teams adding people waits for this save, or this for it;
+    // and only over Who was there as it was read.
+    await tx.$queryRaw`SELECT 1 FROM "Meeting" WHERE "id" = ${id} FOR UPDATE`;
+    await holdAttendees(tx, id, meeting.attendees);
     await tx.meetingAttendee.deleteMany({ where: { meetingId: id } });
     await tx.meeting.update({ where: { id }, data: { companyId: company.id, companyName: company.name, attendees: { create: attendees }, analysis: Prisma.DbNull, analysisStatus: 'NONE', analysedAt: null, analysisModel: null, analysisError: null } });
+    return true;
+  }).catch((error: unknown) => {
+    if (error instanceof AttendeesChanged) return false;
+    throw error;
   });
+  if (!saved) return { ok: false, error: ATTENDEES_CHANGED };
   await logAudit({ entityType: 'meeting', entityId: id, action: 'attendees_updated', actor: userActor(user), details: { attendees: attendees.length, prospects: prospectIds.length } });
   await afterMeetingChange(id, [...prospectIds, ...prospectsOf(meeting.attendees)]);
   revalidatePath(`/meetings/${id}`);

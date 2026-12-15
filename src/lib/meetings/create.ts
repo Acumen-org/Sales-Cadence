@@ -7,7 +7,7 @@ import { logAudit, userActor, type AuditActor } from '../audit';
 import { afterResponse } from '../engine/sync-out';
 import { externalPeopleWhere } from '../internal-organizations';
 import { inspectLink } from './resolve-media';
-import { resolveAttendees, type AttendeeSelection } from './attendees';
+import { AttendeesChanged, holdAttendees, resolveAttendees, type AttendeeSelection } from './attendees';
 import { renumberProspects } from './numbering';
 import { meetingCompany } from './account';
 import { fetchMeetingTranscript } from './teams-transcript';
@@ -252,6 +252,8 @@ export async function addToMeeting(meetingId: string, wanted: MeetingAdditions, 
     // Only as it was read: a decision or an edit made a moment ago stands, and the next pass tries again.
     const held = await tx.meeting.updateMany({ where: { id: meetingId, approval: existing.approval, review: existing.review, sourceUrl: existing.sourceUrl }, data: { editedAt: now } });
     if (!held.count) return false;
+    // Over Who was there as it was read only: people Teams added meanwhile are not deleted.
+    if (people) await holdAttendees(tx, meetingId, existing.attendees);
     if (people) await tx.meetingAttendee.deleteMany({ where: { meetingId } });
     await tx.meeting.update({
       where: { id: meetingId },
@@ -272,6 +274,9 @@ export async function addToMeeting(meetingId: string, wanted: MeetingAdditions, 
     if (added.prospectIds.length) changes.prospects = { from: [...prospects].sort().join(','), to: [...allProspects].sort().join(',') };
     await logAudit({ entityType: 'meeting', entityId: meetingId, action: 'updated', actor: by.system, details: { changes, teamAdded: added.teamIds.length, transcriptChanged: transcript !== existing.transcript, ...(by.details ?? {}) } }, tx);
     return true;
+  }).catch((error: unknown) => {
+    if (error instanceof AttendeesChanged) return false;
+    throw error;
   });
   if (!saved) return { ok: false, error: 'The meeting changed in Cadence while the row was read; it is read again at the next pass.' };
   if (leavesApproval) await settleApprovalAsks(meetingId, 'link_added', now);
