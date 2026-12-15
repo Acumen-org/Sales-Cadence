@@ -16,6 +16,7 @@ import { findProspects, findTeam, type ProspectOption, type TeamOption } from '.
 import { upcomingNumbers, type ProspectNumber } from '../meetings/numbering';
 import { meetingCompany } from '../meetings/account';
 import { transcriptForRecording, mayReadTranscripts } from '../meetings/teams-transcript';
+import { addTeamsAttendees } from '../meetings/teams-attendance';
 import { linkKey, linkNeedle } from '../meetings/link-key';
 import { pushMeetingToCrm, removeMeetingFromCrm } from '../meetings/crm';
 import { afterResponse } from '../engine/sync-out';
@@ -366,6 +367,27 @@ export async function updateMeetingAttendeesAction(formData: FormData): Promise<
   revalidatePath('/reports');
   if (meeting.companyId) revalidatePath(`/accounts/${meeting.companyId}`);
   return { ok: true, message: 'Attendees updated.' };
+}
+
+/**
+ * "Check Teams attendance" on a meeting: whoever Teams' attendance list names and the meeting lacks
+ * is added now, nobody taken off (owner, 15 Dec 2026). A saved meeting is checked on its own; this
+ * is for a meeting older than the worker looks at, or to look again.
+ */
+export async function addTeamsAttendeesAction(formData: FormData): Promise<ActionResult> {
+  const user = await requireUser();
+  const id = String(formData.get('meetingId') ?? '');
+  const meeting = await prisma.meeting.findUnique({ where: { id }, select: { id: true, createdById: true, companyId: true, approval: true } });
+  if (!meeting) return { ok: false, error: 'Meeting not found.' };
+  if (meeting.approval === 'DECLINED') return { ok: false, error: 'This meeting was declined. Add it back from Meetings > Approval before changing it.' };
+  if (!(await mayManageMeeting(user, meeting))) return { ok: false, error: whyNotManageMeeting(toActor(user), 'change who attended this meeting') };
+  const r = await addTeamsAttendees(id, { id: user.id, name: user.name });
+  revalidatePath(`/meetings/${id}`);
+  if (!r.ok) return { ok: false, error: r.why };
+  revalidatePath('/meetings');
+  if (meeting.companyId) revalidatePath(`/accounts/${meeting.companyId}`);
+  const names = r.added.length > 6 ? `${r.added.slice(0, 6).join(', ')} and ${r.added.length - 6} more` : r.added.join(', ');
+  return { ok: true, message: r.added.length ? `Added from Teams: ${names}.` : `Everyone on the Teams attendance list is already here.` };
 }
 
 /** Star or unstar a meeting for the signed-in user. Everyone can read every meeting, so everyone can star one. */

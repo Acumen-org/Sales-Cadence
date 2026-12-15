@@ -61,7 +61,7 @@ export const RulesSettingsSchema = z.object({
    */
   internalDomains: z
     .array(z.string().trim().toLowerCase())
-    .default(['acumen-strategy.com', 'acumen-talent.com', 'prairie-hill.com', 'glynac.ai', 'acubooth.com']),
+    .default(['acumen-strategy.com', 'acumen-talent.com', 'prairie-hill.com', 'glynac.ai', 'acubooth.com', 'tbt.ai']),
   internalCompanyNames: z.array(z.string().trim().min(1)).default(['Acumen Strategy', 'Glynac', 'Prairie Hill', 'Prairie Hill Holdings', 'Acumen Talent']),
   /**
    * Organisations that are never prospects - vendors and platforms Twenty holds because someone

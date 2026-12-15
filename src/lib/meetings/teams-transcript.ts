@@ -44,7 +44,7 @@ const LENGTH_WINDOW_MS = 60_000;
 const START_WINDOW_MS = 5 * 60_000;
 const HOUR = 3_600_000;
 
-const graphUrl = () => env().MICROSOFT_GRAPH_URL.replace(/\/+$/, '');
+export const graphUrl = () => env().MICROSOFT_GRAPH_URL.replace(/\/+$/, '');
 export const mayReadTranscripts = (roles: string[]) => roles.includes(TRANSCRIPT_ROLE);
 
 /** `wide`: the refusal applies to every transcript (S04), not only to this recording or organizer. */
@@ -74,7 +74,8 @@ const refusal = (body: GraphError, status: number) => ({ refused: refusalText(bo
 
 const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
 
-async function getJson(url: string, token: string, fetchImpl: typeof fetch): Promise<{ status: number; body: Record<string, unknown> } | null> {
+/** One Graph read: null when throttled (S16), unreachable or timed out. */
+export async function getJson(url: string, token: string, fetchImpl: typeof fetch): Promise<{ status: number; body: Record<string, unknown> } | null> {
   if (graphThrottled()) return null;
   try {
     const res = await fetchImpl(url, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(TIMEOUT_MS) });
@@ -164,10 +165,14 @@ async function transcriptContent(url: string, token: string, fetchImpl: typeof f
 }
 
 /**
- * The meeting's transcript, for a recording file: asked of its OneDrive's owner first, then of
- * anyone else who may have organized it (the team on the call).
+ * The Teams meeting a recording was made in, found through its transcript (S05): its organizer (the
+ * one whose transcripts listed it), its online meeting id, the transcript's address, and whose
+ * OneDrive the recording sits in. The attendance list is found the same way (teams-attendance.ts).
  */
-export async function transcriptForFile(file: RecordingFile, organizers: string[], token: string, viewers: TranscriptViewer[], fetchImpl: typeof fetch = fetch, base = graphUrl(), notes: MatchNote[] = []): Promise<Answer> {
+export type TeamsMeeting = { organizerId: string; meetingId: string | null; transcriptUrl: string; owner: string | null };
+
+/** Asked of the recording's OneDrive owner first, then of anyone else who may have organized it (the team on the call). */
+export async function findTeamsMeeting(file: RecordingFile, organizers: string[], token: string, fetchImpl: typeof fetch = fetch, base = graphUrl(), notes: MatchNote[] = []): Promise<TeamsMeeting | { refused: string; wide: boolean } | null> {
   const owner = await driveOwner(file.driveId, token, fetchImpl, base);
   const ids = [...new Set([owner, ...organizers].filter((id): id is string => Boolean(id)))];
   // The file is dated when the recording starts (S05): look two hours either side of the call.
@@ -175,7 +180,7 @@ export async function transcriptForFile(file: RecordingFile, organizers: string[
   if (!Number.isFinite(begun)) return null;
   const from = iso(begun - 2 * HOUR);
   const to = iso(begun + (file.durationMs ?? 0) + 2 * HOUR);
-  let lastRefusal: Answer = null;
+  let lastRefusal: { refused: string; wide: boolean } | null = null;
   for (const id of ids) {
     const user = encodeURIComponent(id);
     const listed = await getJson(`${base}/v1.0/users/${user}/onlineMeetings/getAllTranscripts(meetingOrganizerUserId='${user}',startDateTime=${from},endDateTime=${to})`, token, fetchImpl);
@@ -190,16 +195,26 @@ export async function transcriptForFile(file: RecordingFile, organizers: string[
     if (listed.status !== 200) continue;
     const found = closestEntry((listed.body.value as Listed[] | undefined) ?? [], file, notes);
     if (!found) continue;
-    // S01: only for someone on the meeting. Its organizer, or an invitee Graph lists, is asked first.
-    const ms = new Set(viewers.map((v) => v.microsoftId).filter((x): x is string => Boolean(x)));
-    const meetingId = meetingIdOf(found);
-    const onIt = ms.has(id) || (owner !== null && ms.has(owner)) || (ms.size > 0 && meetingId !== null && (await meetingParticipants(id, meetingId, token, fetchImpl, base)).some((p) => ms.has(p)));
-    const answer = await transcriptContent(found.url, token, fetchImpl);
-    if (onIt || !answer || !('text' in answer)) return answer;
-    // Else only a speaker the transcript itself names; nothing is handed over otherwise.
-    return viewers.some((v) => spokeIn(answer.text, v.name)) ? answer : { denied: 'Nobody who will see this transcript was on the meeting.' };
+    return { organizerId: id, meetingId: meetingIdOf(found), transcriptUrl: found.url, owner };
   }
   return lastRefusal;
+}
+
+/**
+ * The meeting's transcript, for a recording file: asked of its OneDrive's owner first, then of
+ * anyone else who may have organized it (the team on the call).
+ */
+export async function transcriptForFile(file: RecordingFile, organizers: string[], token: string, viewers: TranscriptViewer[], fetchImpl: typeof fetch = fetch, base = graphUrl(), notes: MatchNote[] = []): Promise<Answer> {
+  const found = await findTeamsMeeting(file, organizers, token, fetchImpl, base, notes);
+  if (!found || 'refused' in found) return found;
+  const { organizerId: id, owner, meetingId } = found;
+  // S01: only for someone on the meeting. Its organizer, or an invitee Graph lists, is asked first.
+  const ms = new Set(viewers.map((v) => v.microsoftId).filter((x): x is string => Boolean(x)));
+  const onIt = ms.has(id) || (owner !== null && ms.has(owner)) || (ms.size > 0 && meetingId !== null && (await meetingParticipants(id, meetingId, token, fetchImpl, base)).some((p) => ms.has(p)));
+  const answer = await transcriptContent(found.transcriptUrl, token, fetchImpl);
+  if (onIt || !answer || !('text' in answer)) return answer;
+  // Else only a speaker the transcript itself names; nothing is handed over otherwise.
+  return viewers.some((v) => spokeIn(answer.text, v.name)) ? answer : { denied: 'Nobody who will see this transcript was on the meeting.' };
 }
 
 /**
@@ -220,7 +235,7 @@ async function transcriptToken(now = Date.now()): Promise<AppToken | null> {
 }
 
 /** The Microsoft object ids of team members, for asking whose meeting it was. */
-async function organizerIds(userIds: string[]): Promise<string[]> {
+export async function organizerIds(userIds: string[]): Promise<string[]> {
   if (!userIds.length) return [];
   const users = await prisma.user.findMany({ where: { id: { in: userIds }, microsoftId: { not: null } }, select: { microsoftId: true } });
   return users.map((u) => u.microsoftId!);

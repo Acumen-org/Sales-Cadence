@@ -11,6 +11,7 @@ import { resolveAttendees, type AttendeeSelection } from './attendees';
 import { renumberProspects } from './numbering';
 import { meetingCompany } from './account';
 import { fetchMeetingTranscript } from './teams-transcript';
+import { addTeamsAttendees } from './teams-attendance';
 import { pushMeetingToCrm, removeMeetingFromCrm } from './crm';
 import { extractRecordingUrl, parseMeetingLink } from './providers';
 import { sharePointPlayer, needsPlayer } from './sharepoint-player';
@@ -88,12 +89,15 @@ export async function meetingPeople(chosen: { teamIds: string[]; prospectIds: st
  * write to Twenty this meeting and every other one whose numbers moved. A SharePoint recording
  * without a transcript gets its Teams transcript first, so Twenty hears about that too. `by` is the
  * user saving it; the transcript is asked for them, the booker and the team on the call (S01).
+ * Then whoever Teams' attendance list names and the meeting lacks is added, once per recording link
+ * (teams-attendance.ts, owner 15 Dec 2026).
  */
 export async function afterMeetingChange(meetingId: string | null, personIds: Iterable<string>, fetchTranscript = false, by: { id: string; name?: string | null } | null = null) {
   const changed = await renumberProspects(personIds);
   await afterResponse(async () => {
     if (meetingId && fetchTranscript) await fetchMeetingTranscript(meetingId, by).catch(() => false);
     for (const id of new Set([...(meetingId ? [meetingId] : []), ...changed])) await pushMeetingToCrm(id);
+    if (meetingId) await addTeamsAttendees(meetingId, by, { onlyIfNotDone: true }).catch(() => null);
   });
 }
 

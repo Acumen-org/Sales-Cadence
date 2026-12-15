@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import { backfillMeetingsToCrm, meetingSchemaShape, missingMeetingTags, missingTagsNowInCrm } from '../lib/meetings/crm';
 import { backfillTeamsTranscripts } from '../lib/meetings/teams-transcript';
+import { backfillTeamsAttendance } from '../lib/meetings/teams-attendance';
 import { MEETINGS_CHANGED_KEY, checkMeetingsInCrm } from '../lib/meetings/crm-check';
 import { backfillSharePointPlayers } from '../lib/meetings/sharepoint-player';
 import { runLibraryCopies } from '../lib/meetings/library';
@@ -206,6 +207,8 @@ let teamsTranscriptsAt=0;
 async function teamsTranscripts(now:number){
  if(now<teamsTranscriptsAt)return;teamsTranscriptsAt=now+3_600_000;
  try{const found=await backfillTeamsTranscripts();if(found)log('Teams transcripts fetched',found);}catch(error){log('Teams transcripts failed',error);}
+ // Then Who was there from Teams' attendance lists, for the last thirty days' recordings.
+ try{const filled=await backfillTeamsAttendance();if(filled)log('Teams attendance added to meetings',filled);}catch(error){log('Teams attendance failed',error);}
 }
 // While some tag is missing in Twenty, look each hour whether an admin has added one by hand; when
 // one has, write the meetings again so it fills in without anyone asking (N14: not every hour regardless).
