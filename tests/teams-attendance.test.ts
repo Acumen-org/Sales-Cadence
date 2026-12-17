@@ -386,6 +386,48 @@ describe('a saved meeting gets who was there from Teams', () => {
     expect(await prisma.meeting.findUniqueOrThrow({ where: { id: m.id } })).toMatchObject({ teamsAttendanceTries: 2, teamsAttendanceProblem: expect.objectContaining({ cause: 'error', why: expect.stringContaining('database went away') }) });
   });
 
+  it('a refusal for every meeting is one ticket for Teams attendance, never a try against each meeting', async () => {
+    const off = { error: { message: 'Forbidden', innerError: { code: 'GraphAccessToTranscriptsDisabled' } } };
+    vi.stubGlobal('fetch', graph(ALL, { getAllTranscripts: { status: 403, body: off } }).impl);
+    const m = await meeting();
+    const t0 = new Date();
+    expect(await addTeamsAttendees(m.id)).toMatchObject({ ok: false, why: expect.stringContaining('Microsoft refused') });
+    expect(await prisma.meeting.findUniqueOrThrow({ where: { id: m.id } })).toMatchObject({ teamsAttendanceTries: 0 });
+    await backfillTeamsAttendance(t0);
+    expect(await prisma.ticket.count({ where: { kind: 'TEAMS_ATTENDANCE' } })).toBe(0);
+    // Two hours on, still refused (Cadence's hourly re-ask was refused again): the one ticket.
+    await backfillTeamsAttendance(new Date(t0.getTime() + 2 * 3_600_000 + 60_000));
+    const down = await prisma.ticket.findFirstOrThrow({ where: { kind: 'TEAMS_ATTENDANCE' } });
+    expect(down).toMatchObject({ open: true, meetingId: null, details: expect.objectContaining({ scope: 'teams-connection' }) });
+    // Microsoft answers again (an hour after the refusal Cadence asks again): it closes, and the meeting is filled.
+    const noted = await prisma.setting.findUniqueOrThrow({ where: { key: 'teamsAttendanceRefused' } });
+    await prisma.setting.update({ where: { key: 'teamsAttendanceRefused' }, data: { value: { ...(noted.value as object), at: new Date(Date.now() - 61 * 60_000).toISOString() } } });
+    vi.stubGlobal('fetch', graph(ALL).impl);
+    expect(await addTeamsAttendees(m.id)).toMatchObject({ ok: true });
+    await backfillTeamsAttendance(new Date(t0.getTime() + 3 * 3_600_000));
+    expect(await prisma.ticket.findUniqueOrThrow({ where: { id: down.id } })).toMatchObject({ open: false, outcome: 'working' });
+  });
+
+  it("a new recording link closes the old link's ticket and starts counting afresh; a deleted meeting's ticket closes", async () => {
+    vi.stubGlobal('fetch', graph(ALL, { getAllTranscripts: { body: { value: [] } } }).impl);
+    const m = await meeting();
+    await prisma.meeting.update({ where: { id: m.id }, data: { teamsAttendanceTries: 2, teamsAttendanceProblem: { cause: 'no_match', why: 'x', url: SHARING, since: new Date(Date.now() - 13 * 3_600_000).toISOString(), at: new Date().toISOString(), organizers: [], widened: true, match: [] } } });
+    await addTeamsAttendees(m.id);
+    const first = await prisma.ticket.findFirstOrThrow({ where: { kind: 'TEAMS_ATTENDANCE', meetingId: m.id } });
+    await prisma.meeting.update({ where: { id: m.id }, data: { sourceUrl: `${SHARING}&x=2` } });
+    await addTeamsAttendees(m.id);
+    expect(await prisma.ticket.findUniqueOrThrow({ where: { id: first.id } })).toMatchObject({ open: false, outcome: 'link_changed' });
+    expect(await prisma.ticket.count({ where: { kind: 'TEAMS_ATTENDANCE', open: true } })).toBe(0);
+    expect(await prisma.meeting.findUniqueOrThrow({ where: { id: m.id } })).toMatchObject({ teamsAttendanceTries: 1 });
+    // Its ticket after all, then the meeting is deleted: the ticket closes, and it is never taken for the Teams-wide one.
+    await prisma.meeting.update({ where: { id: m.id }, data: { teamsAttendanceTries: 2, teamsAttendanceProblem: { cause: 'no_match', why: 'x', url: `${SHARING}&x=2`, since: new Date(Date.now() - 13 * 3_600_000).toISOString(), at: new Date().toISOString(), organizers: [], widened: true, match: [] } } });
+    await addTeamsAttendees(m.id);
+    const second = await prisma.ticket.findFirstOrThrow({ where: { kind: 'TEAMS_ATTENDANCE', open: true } });
+    await prisma.meeting.delete({ where: { id: m.id } });
+    await backfillTeamsAttendance();
+    expect(await prisma.ticket.findUniqueOrThrow({ where: { id: second.id } })).toMatchObject({ open: false, outcome: 'meeting_gone' });
+  });
+
   it('never fills in a declined meeting', async () => {
     vi.stubGlobal('fetch', graph(ALL).impl);
     const m = await meeting();

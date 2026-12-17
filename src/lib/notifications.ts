@@ -257,7 +257,9 @@ export function bellWords(n: Pick<Row, 'id' | 'kind' | 'personId' | 'sandboxCont
       return {
         kind, name: str(p.title) ?? 'Teams attendance', company: null,
         title: meetingId ? 'Ticket: who was there could not be filled in from Teams' : 'Ticket: Teams attendance lists have stopped coming in',
-        detail: `${str(p.reason) ?? 'Microsoft did not give Cadence the list'}. The ticket says what Cadence tried and what to do; it closes itself once the list is added.`,
+        detail: meetingId
+          ? `${str(p.reason) ?? 'Microsoft did not give Cadence the list'}. The ticket says what Cadence tried and what to do; it closes itself once the list is added.`
+          : `${str(p.reason) ?? 'Microsoft does not give Cadence attendance lists'}. The ticket says who puts it right; it closes itself once Microsoft answers again.`,
         href: ticketId ? `/tickets/${ticketId}` : null, linkLabel: ticketId ? 'Open the ticket' : '',
       };
     }

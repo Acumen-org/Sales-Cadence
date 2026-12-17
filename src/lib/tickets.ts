@@ -51,7 +51,7 @@ const OUTCOME_WORDS: Record<string, string> = {
   // Baserow tickets (8 Dec 2026): what became of the row, or of the connection.
   added: 'Added as a meeting', already_in_cadence: 'Already in Cadence', put_right: 'Put right', left_out: 'Row left out', working: 'Working again', switched_off: 'Switched off',
   // Teams attendance tickets (17 Dec 2026).
-  filled: 'Filled in from Teams', by_hand: 'Put right by hand',
+  filled: 'Filled in from Teams', by_hand: 'Put right by hand', link_changed: 'Recording link changed', meeting_gone: 'Meeting deleted or declined',
 };
 /** Raised and closed by Cadence itself, not by a person. */
 export const CADENCE_RAISED: readonly string[] = ['BASEROW_ROW', 'BASEROW_CONNECTION', 'AI_IMPORT', 'BELLWETHER', 'TEAMS_ATTENDANCE'];
@@ -198,7 +198,7 @@ export async function closeTicket(id: string, input: { note: string; lift: boole
   if (ticket.kind === 'TEAMS_ATTENDANCE') {
     // Teams attendance as a whole closes itself once Microsoft answers again; a meeting's ticket is closed
     // by hand once Who was there is put right (it does not open again for that recording).
-    if (!ticket.meetingId) return { ok: false, error: 'This ticket closes itself once Microsoft gives Cadence Teams attendance lists again.' };
+    if ((ticket.details as { scope?: string } | null)?.scope === 'teams-connection') return { ok: false, error: 'This ticket closes itself once Microsoft gives Cadence Teams attendance lists again.' };
     if (input.lift) return { ok: false, error: 'Only an opt-out ticket can lift an opt-out.' };
     const done = await prisma.ticket.updateMany({ where: { id, open: true }, data: { open: false, resolvedById: user.id, resolvedAt: now, resolution: note.slice(0, 1000), outcome: 'by_hand' } });
     if (!done.count) return { ok: false, error: 'This ticket is closed already.' };

@@ -84,7 +84,7 @@ export async function BaserowTicketView({ ticket, worker, admin, timezone }: { t
       </Card>
       <Card title="What to do">
         <p className="p-4 text-[13px] text-ink-700">{teams.fix}</p>
-        {ticket.open ? <p className="border-t border-line p-4 text-[12.5px] text-ink-600">Cadence keeps asking Teams every day for thirty days after the meeting. This ticket closes itself when the list is added, also after you press Check Teams attendance on the meeting.</p> : null}
+        {ticket.open ? <p className="border-t border-line p-4 text-[12.5px] text-ink-600">Cadence keeps asking Teams every day until thirty days after the meeting. This ticket closes itself when the list is added, also after you press Check Teams attendance on the meeting.</p> : null}
       </Card>
     </>
   ) : teams.scope === 'teams-connection' ? (
@@ -101,12 +101,12 @@ export async function BaserowTicketView({ ticket, worker, admin, timezone }: { t
     <PageFrame className="space-y-3 px-6 pb-8 pt-2">
       <RecordHeader
         name={name}
-        sub={`${ticket.kind === 'BASEROW_ROW' ? 'Meeting from Baserow' : ticket.kind === 'AI_IMPORT' ? 'Importing contacts' : ticket.kind === 'BELLWETHER' ? 'Bellwether' : ticket.kind === 'TEAMS_ATTENDANCE' ? 'Teams attendance' : 'Baserow connection'} Â· ${firm}`}
+        sub={`${ticket.kind === 'BASEROW_ROW' ? 'Meeting from Baserow' : ticket.kind === 'AI_IMPORT' ? 'Importing contacts' : ticket.kind === 'BELLWETHER' ? 'Bellwether' : ticket.kind === 'TEAMS_ATTENDANCE' ? 'Teams attendance' : 'Baserow connection'} · ${firm}`}
         shape="circle"
         badges={<Badge tone={ticket.open ? 'amber' : 'green'}>{ticket.open ? 'Open' : 'Closed'}</Badge>}
         actions={<>
           {ticket.meetingId ? <Link href={`/meetings/${ticket.meetingId}`} className="btn-secondary btn-sm">Open the meeting</Link> : null}
-          {ticket.kind === 'TEAMS_ATTENDANCE' ? (admin && !ticket.meetingId ? <Link href="/settings?tab=signin" className="btn-ghost btn-sm">Sign-in settings</Link> : null) : ticket.kind === 'BELLWETHER' ? (bw.where?.startsWith('https://') ? <a href={bw.where} target="_blank" rel="noreferrer" className="btn-secondary btn-sm">Open in Bellwether</a> : null) : admin ? ticket.kind === 'AI_IMPORT' ? <Link href={`/settings?tab=${ASSISTANT_SETTINGS_TAB}`} className="btn-ghost btn-sm">Cadence AI settings</Link> : <Link href="/settings?tab=meetings#baserow" className="btn-ghost btn-sm">Baserow settings</Link> : null}
+          {ticket.kind === 'TEAMS_ATTENDANCE' ? (admin && teams.scope === 'teams-connection' ? <Link href="/settings?tab=signin" className="btn-ghost btn-sm">Sign-in settings</Link> : null) : ticket.kind === 'BELLWETHER' ? (bw.where?.startsWith('https://') ? <a href={bw.where} target="_blank" rel="noreferrer" className="btn-secondary btn-sm">Open in Bellwether</a> : null) : admin ? ticket.kind === 'AI_IMPORT' ? <Link href={`/settings?tab=${ASSISTANT_SETTINGS_TAB}`} className="btn-ghost btn-sm">Cadence AI settings</Link> : <Link href="/settings?tab=meetings#baserow" className="btn-ghost btn-sm">Baserow settings</Link> : null}
           {worker ? <Link href="/tickets" className="btn-ghost btn-sm">All tickets</Link> : null}
         </>}
       />
@@ -139,10 +139,10 @@ export async function BaserowTicketView({ ticket, worker, admin, timezone }: { t
           {ticket.open ? (
             ticket.kind === 'BASEROW_ROW' && worker ? (
               <Card title="Close the ticket"><LeaveRowOutForm ticketId={ticket.id} rowId={d.scope === 'row' ? d.rowId ?? null : null} /></Card>
-            ) : ticket.kind === 'TEAMS_ATTENDANCE' && ticket.meetingId && worker ? (
+            ) : ticket.kind === 'TEAMS_ATTENDANCE' && teams.scope === 'teams' && worker ? (
               <Card title="Close the ticket"><TeamsCloseForm ticketId={ticket.id} /></Card>
             ) : (
-              <Card title="Open"><p className="p-4 text-[13px] text-ink-600">{ticket.kind === 'TEAMS_ATTENDANCE' ? (ticket.meetingId ? 'This ticket closes itself once the Teams attendance list is added to the meeting.' : 'This ticket closes itself once Microsoft gives Cadence Teams attendance lists again.') : ticket.kind === 'BELLWETHER' ? 'This ticket closes itself once Bellwether reports the problem has cleared.' : ticket.kind === 'BASEROW_CONNECTION' ? 'This ticket closes itself once Cadence reads the Baserow table again.' : ticket.kind === 'AI_IMPORT' ? 'This ticket closes itself once Cadence AI reads a file again, or when an admin changes Cadence AI in Settings.' : 'Biz Ops put it right; the ticket closes itself once the meeting is added.'}</p></Card>
+              <Card title="Open"><p className="p-4 text-[13px] text-ink-600">{ticket.kind === 'TEAMS_ATTENDANCE' ? (teams.scope === 'teams' ? 'This ticket closes itself once the Teams attendance list is added to the meeting.' : 'This ticket closes itself once Microsoft gives Cadence Teams attendance lists again.') : ticket.kind === 'BELLWETHER' ? 'This ticket closes itself once Bellwether reports the problem has cleared.' : ticket.kind === 'BASEROW_CONNECTION' ? 'This ticket closes itself once Cadence reads the Baserow table again.' : ticket.kind === 'AI_IMPORT' ? 'This ticket closes itself once Cadence AI reads a file again, or when an admin changes Cadence AI in Settings.' : 'Biz Ops put it right; the ticket closes itself once the meeting is added.'}</p></Card>
             )
           ) : (
             <Card title="Closed">

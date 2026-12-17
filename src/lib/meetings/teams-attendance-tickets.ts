@@ -71,19 +71,54 @@ async function ticketPeople(): Promise<string[]> {
 
 const mins = (s: number) => `${Math.floor(Math.abs(s) / 60)}:${String(Math.abs(Math.round(s)) % 60).padStart(2, '0')}`;
 
+/** The causes for which Cadence looked for the call in Teams (not: the recording unreadable, a list naming nobody, its own error). */
+const SEARCHED: readonly AttendanceCause[] = ['no_match', 'no_list', 'denied', 'refused', 'no_answer'];
+
 /** What Cadence did before giving up, in plain words for the ticket. */
 export function triedLines(p: AttendanceProblem, tries: number, tz = workspaceTimezone()): string[] {
   const lines = [`Asked Microsoft ${tries} ${tries === 1 ? 'time' : 'times'}, from ${formatInstant(new Date(p.since), tz)} to ${formatInstant(new Date(p.at), tz)}.`];
-  if (p.organizers.length) lines.push(`Looked for the call among the Teams meetings of the recording's owner and of ${p.organizers.join(', ')}.`);
-  else lines.push('Looked for the call among the Teams meetings of the recording\'s owner.');
-  if (p.widened) lines.push('Also asked the booker\'s pod colleagues, in case one of them organized the call.');
-  const listed = p.match.reduce((n, m) => n + (m.listed ?? 0), 0);
+  if (SEARCHED.includes(p.cause)) {
+    if (p.organizers.length) lines.push(`Looked for the call among the Teams meetings of the recording's owner and of ${p.organizers.join(', ')}.`);
+    else lines.push('Looked for the call among the Teams meetings of the recording\'s owner.');
+    if (p.widened) lines.push('Also looked among the meetings of the booker\'s pod colleagues, in case one of them organized the call; it was not there either.');
+  }
   if (p.cause === 'no_match' && p.match.length) {
-    const near = p.match.find((m) => Number.isFinite(m.nearestLengthOffS));
-    lines.push(`Teams listed ${listed} ${listed === 1 ? 'transcript' : 'transcripts'} around the recording; none started and ended with it${near ? ` (the nearest was ${mins(near.nearestLengthOffS!)} ${near.nearestLengthOffS! < 0 ? 'shorter' : 'longer'} than the video)` : ''}.`);
+    const listed = p.match.reduce((n, m) => n + (m.listed ?? 0), 0);
+    const offs = p.match.map((m) => m.nearestLengthOffS).filter((s): s is number => typeof s === 'number' && Number.isFinite(s));
+    const near = offs.length ? offs.reduce((a, b) => (Math.abs(b) < Math.abs(a) ? b : a)) : null;
+    lines.push(`Teams listed ${listed} ${listed === 1 ? 'transcript' : 'transcripts'} around the recording; none started and ended with it${near !== null ? ` (the nearest was ${mins(near)} ${near < 0 ? 'shorter' : 'longer'} than the video)` : ''}.`);
   }
   lines.push(`Last answer: ${p.why}`);
   return lines;
+}
+
+/** Teams attendance as a whole, not one meeting: told apart by its details, not by a missing meeting (a deleted meeting's ticket has none either). */
+const DOWN = { path: ['scope'], equals: 'teams-connection' };
+const MEETING_SCOPE = { path: ['scope'], equals: 'teams' };
+
+async function closeWith(ids: string[], outcome: string, resolution: string, now: Date): Promise<void> {
+  for (const id of ids) {
+    const done = await prisma.ticket.updateMany({ where: { id, open: true }, data: { open: false, resolvedById: null, resolvedAt: now, outcome, resolution: resolution.slice(0, 1000) } });
+    if (done.count) await logAudit({ entityType: 'ticket', entityId: id, action: 'closed', actor: TEAMS_ACTOR, details: { kind: 'TEAMS_ATTENDANCE', outcome } });
+  }
+}
+
+/** A meeting's recording link changed: tickets about the old link have nothing left to put right. */
+export async function closeOtherLinkTickets(meetingId: string, url: string, now = new Date()): Promise<void> {
+  const open = await prisma.ticket.findMany({ where: { kind: 'TEAMS_ATTENDANCE', meetingId, open: true, details: MEETING_SCOPE, NOT: { details: { path: ['url'], equals: url } } }, select: { id: true } });
+  await closeWith(open.map((t) => t.id), 'link_changed', 'The meeting\'s recording link was changed. Cadence looks at the new recording; if that fails too, a new ticket opens.', now);
+}
+
+/**
+ * Meeting tickets with nothing left to do: the meeting deleted, declined or removed, or its link no
+ * longer a Teams recording. Run by the worker's pass.
+ */
+export async function closeGoneMeetingTickets(isTeamsLink: (url: string) => boolean, now = new Date()): Promise<void> {
+  const open = await prisma.ticket.findMany({ where: { kind: 'TEAMS_ATTENDANCE', open: true, details: MEETING_SCOPE }, select: { id: true, meeting: { select: { review: true, approval: true, sourceUrl: true } } } });
+  const gone = open.filter((t) => !t.meeting || t.meeting.review === 'DISMISSED' || t.meeting.approval === 'DECLINED');
+  await closeWith(gone.map((t) => t.id), 'meeting_gone', 'The meeting was deleted or declined, so there is nothing to fill in.', now);
+  const notTeams = open.filter((t) => t.meeting && !gone.includes(t) && !isTeamsLink(t.meeting.sourceUrl));
+  await closeWith(notTeams.map((t) => t.id), 'link_changed', 'The meeting no longer has a Teams recording link, so Cadence has no attendance list to read.', now);
 }
 
 /** One ticket per meeting and recording link: opened once, brought up to date while open, never again once closed. */
@@ -96,14 +131,14 @@ export async function meetingTicket(meeting: { id: string; title: string; occurr
   const people = await ticketPeople();
   const made = await prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtext(${`ticket:teams:${meeting.id}`}))`;
-    const same = await tx.ticket.findFirst({ where: { kind: 'TEAMS_ATTENDANCE', meetingId: meeting.id, details: { path: ['url'], equals: meeting.sourceUrl } }, orderBy: { createdAt: 'desc' }, select: { id: true, open: true } });
+    const same = await tx.ticket.findFirst({ where: { kind: 'TEAMS_ATTENDANCE', meetingId: meeting.id, AND: [{ details: MEETING_SCOPE }, { details: { path: ['url'], equals: meeting.sourceUrl } }] }, orderBy: { createdAt: 'desc' }, select: { id: true, open: true } });
     if (same && !same.open) return null;
     if (same) {
       await tx.ticket.update({ where: { id: same.id }, data: { note, details: details as Prisma.InputJsonValue } });
       return null;
     }
     const t = await tx.ticket.create({ data: { kind: 'TEAMS_ATTENDANCE', meetingId: meeting.id, note, details: details as Prisma.InputJsonValue } });
-    await notify(people, { kind: 'teams_attendance', payload: { ticketId: t.id, meetingId: meeting.id, title: meeting.title, reason: p.why } }, tx);
+    await notify(people, { kind: 'teams_attendance', payload: { ticketId: t.id, meetingId: meeting.id, title: meeting.title, reason: p.why.replace(/[.\s]+$/, '') } }, tx);
     return t;
   });
   if (made) await logAudit({ entityType: 'ticket', entityId: made.id, action: 'raised', actor: TEAMS_ACTOR, details: { kind: 'TEAMS_ATTENDANCE', meetingId: meeting.id, cause: p.cause } });
@@ -111,11 +146,8 @@ export async function meetingTicket(meeting: { id: string; title: string; occurr
 
 /** The list was added: the meeting's open ticket closes, saying so. */
 export async function closeMeetingTickets(meetingId: string, resolution: string, now = new Date()): Promise<void> {
-  const open = await prisma.ticket.findMany({ where: { kind: 'TEAMS_ATTENDANCE', meetingId, open: true }, select: { id: true } });
-  for (const t of open) {
-    const done = await prisma.ticket.updateMany({ where: { id: t.id, open: true }, data: { open: false, resolvedById: null, resolvedAt: now, outcome: 'filled', resolution: resolution.slice(0, 1000) } });
-    if (done.count) await logAudit({ entityType: 'ticket', entityId: t.id, action: 'closed', actor: TEAMS_ACTOR, details: { kind: 'TEAMS_ATTENDANCE', meetingId, outcome: 'filled' } });
-  }
+  const open = await prisma.ticket.findMany({ where: { kind: 'TEAMS_ATTENDANCE', meetingId, open: true, details: MEETING_SCOPE }, select: { id: true } });
+  await closeWith(open.map((t) => t.id), 'filled', resolution, now);
 }
 
 /** Who puts right Teams attendance as a whole, from what Settings > Sign-in would say. */
@@ -132,7 +164,7 @@ export function downFix(problem: string): string {
  * working, or Microsoft sign-in not set up at all (nothing to put right then).
  */
 export async function teamsDownTicket(problem: string | null, now = new Date()): Promise<void> {
-  const open = await prisma.ticket.findFirst({ where: { kind: 'TEAMS_ATTENDANCE', meetingId: null, open: true }, select: { id: true, note: true } });
+  const open = await prisma.ticket.findFirst({ where: { kind: 'TEAMS_ATTENDANCE', open: true, details: DOWN }, select: { id: true, note: true } });
   if (!problem) {
     await prisma.setting.deleteMany({ where: { key: DOWN_KEY } });
     if (!open) return;
@@ -152,9 +184,9 @@ export async function teamsDownTicket(problem: string | null, now = new Date()):
   const people = await ticketPeople();
   const made = await prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtext('ticket:teams-attendance'))`;
-    if (await tx.ticket.count({ where: { kind: 'TEAMS_ATTENDANCE', meetingId: null, open: true } })) return null;
+    if (await tx.ticket.count({ where: { kind: 'TEAMS_ATTENDANCE', open: true, details: DOWN } })) return null;
     const t = await tx.ticket.create({ data: { kind: 'TEAMS_ATTENDANCE', note: problem.slice(0, 1000), details: details as Prisma.InputJsonValue } });
-    await notify(people, { kind: 'teams_attendance', payload: { ticketId: t.id, reason: problem } }, tx);
+    await notify(people, { kind: 'teams_attendance', payload: { ticketId: t.id, reason: problem.replace(/[.\s]+$/, '') } }, tx);
     return t;
   });
   if (made) await logAudit({ entityType: 'ticket', entityId: made.id, action: 'raised', actor: TEAMS_ACTOR, details: { kind: 'TEAMS_ATTENDANCE' } });
