@@ -59,8 +59,8 @@ export function attendanceFix(cause: AttendanceCause): string {
     case 'denied': return 'Nobody this meeting names in Cadence (Booked by, Our team, Added by) is on its Teams attendance list, so Cadence does not use the list. Check Booked by and Our team are the people who were on the call (Edit meeting). Once someone who was on the call is named, press Check Teams attendance on the meeting: this ticket closes itself when it works.';
     case 'refused': return 'Microsoft refused to give this call\'s list, most likely because the Teams application access policy does not cover its organizer. An admin of Microsoft 365 checks the policy. Meanwhile add who was there by hand with Edit who was there, then close this ticket.';
     case 'empty': return 'Teams\' attendance list for this call names nobody Cadence can add (only note-taking apps, or nobody). Add who was there by hand with Edit who was there, then close this ticket.';
-    case 'no_answer': return 'Microsoft did not answer when Cadence asked, several times. Cadence keeps asking every day for thirty days and closes this ticket if it works. If it stays open, tell whoever looks after Cadence; meanwhile add who was there by hand.';
-    default: return 'Cadence ran into a problem of its own on this meeting. Tell whoever looks after Cadence, with this ticket. Cadence keeps trying every day and closes this ticket if it works; meanwhile add who was there by hand.';
+    case 'no_answer': return 'Microsoft did not answer when Cadence asked, several times. Cadence keeps asking every day until thirty days after the meeting and closes this ticket if it works. If it stays open, tell whoever looks after Cadence; meanwhile add who was there by hand.';
+    default: return 'Cadence ran into a problem of its own on this meeting. Tell whoever looks after Cadence, with this ticket. Cadence keeps trying every day until thirty days after the meeting and closes this ticket if it works; meanwhile add who was there by hand.';
   }
 }
 
@@ -80,7 +80,7 @@ export function triedLines(p: AttendanceProblem, tries: number, tz = workspaceTi
   if (SEARCHED.includes(p.cause)) {
     if (p.organizers.length) lines.push(`Looked for the call among the Teams meetings of the recording's owner and of ${p.organizers.join(', ')}.`);
     else lines.push('Looked for the call among the Teams meetings of the recording\'s owner.');
-    if (p.widened) lines.push('Also looked among the meetings of the booker\'s pod colleagues, in case one of them organized the call; it was not there either.');
+    if (p.widened && p.cause === 'no_match') lines.push('Also looked among the meetings of the booker\'s pod colleagues, in case one of them organized the call; it was not there either.');
   }
   if (p.cause === 'no_match' && p.match.length) {
     const listed = p.match.reduce((n, m) => n + (m.listed ?? 0), 0);
@@ -114,11 +114,13 @@ export async function closeOtherLinkTickets(meetingId: string, url: string, now 
  * longer a Teams recording. Run by the worker's pass.
  */
 export async function closeGoneMeetingTickets(isTeamsLink: (url: string) => boolean, now = new Date()): Promise<void> {
-  const open = await prisma.ticket.findMany({ where: { kind: 'TEAMS_ATTENDANCE', open: true, details: MEETING_SCOPE }, select: { id: true, meeting: { select: { review: true, approval: true, sourceUrl: true } } } });
+  const open = await prisma.ticket.findMany({ where: { kind: 'TEAMS_ATTENDANCE', open: true, details: MEETING_SCOPE }, select: { id: true, details: true, meeting: { select: { review: true, approval: true, sourceUrl: true } } } });
   const gone = open.filter((t) => !t.meeting || t.meeting.review === 'DISMISSED' || t.meeting.approval === 'DECLINED');
   await closeWith(gone.map((t) => t.id), 'meeting_gone', 'The meeting was deleted or declined, so there is nothing to fill in.', now);
   const notTeams = open.filter((t) => t.meeting && !gone.includes(t) && !isTeamsLink(t.meeting.sourceUrl));
   await closeWith(notTeams.map((t) => t.id), 'link_changed', 'The meeting no longer has a Teams recording link, so Cadence has no attendance list to read.', now);
+  const otherLink = open.filter((t) => t.meeting && !gone.includes(t) && !notTeams.includes(t) && (t.details as { url?: string } | null)?.url !== t.meeting.sourceUrl);
+  await closeWith(otherLink.map((t) => t.id), 'link_changed', 'The meeting\'s recording link was changed. Cadence looks at the new recording; if that fails too, a new ticket opens.', now);
 }
 
 /** One ticket per meeting and recording link: opened once, brought up to date while open, never again once closed. */
@@ -131,9 +133,11 @@ export async function meetingTicket(meeting: { id: string; title: string; occurr
   const people = await ticketPeople();
   const made = await prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtext(${`ticket:teams:${meeting.id}`}))`;
-    const same = await tx.ticket.findFirst({ where: { kind: 'TEAMS_ATTENDANCE', meetingId: meeting.id, AND: [{ details: MEETING_SCOPE }, { details: { path: ['url'], equals: meeting.sourceUrl } }] }, orderBy: { createdAt: 'desc' }, select: { id: true, open: true } });
-    if (same && !same.open) return null;
-    if (same) {
+    const same = await tx.ticket.findFirst({ where: { kind: 'TEAMS_ATTENDANCE', meetingId: meeting.id, AND: [{ details: MEETING_SCOPE }, { details: { path: ['url'], equals: meeting.sourceUrl } }] }, orderBy: { createdAt: 'desc' }, select: { id: true, open: true, outcome: true } });
+    // Only Biz Ops closing it by hand settles it for this link; one Cadence closed (the meeting declined
+    // and added back, the link changed and changed back) opens again.
+    if (same && !same.open && same.outcome === 'by_hand') return null;
+    if (same?.open) {
       await tx.ticket.update({ where: { id: same.id }, data: { note, details: details as Prisma.InputJsonValue } });
       return null;
     }

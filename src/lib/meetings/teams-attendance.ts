@@ -117,9 +117,11 @@ const NO_MATCH = 'Cadence could not find the Teams meeting this recording was ma
 
 /** The attendance list of the meeting a recording was made in, for these viewers (S01). */
 export async function attendanceForFile(file: RecordingFile, organizers: string[], token: string, viewers: AttendanceViewer[], fetchImpl: typeof fetch = fetch, base = graphUrl(), notes: MatchNote[] = []): Promise<AttendanceAnswer> {
+  const before = notes.length;
   const found = await findTeamsMeeting(file, organizers, token, fetchImpl, base, notes);
   if (found && 'refused' in found) return found;
-  if (!found) return graphThrottled() ? null : { missing: NO_MATCH, cause: 'no_match' };
+  // No organizer's list answered (an outage, timeouts): no answer, not "no meeting matches".
+  if (!found) return graphThrottled() || notes.length === before ? null : { missing: NO_MATCH, cause: 'no_match' };
   if (!found.meetingId) return { missing: NO_MATCH, cause: 'no_match' };
   const meeting = `${base}/v1.0/users/${encodeURIComponent(found.organizerId)}/onlineMeetings/${encodeURIComponent(found.meetingId)}`;
   const listed = await getJson(`${meeting}/attendanceReports`, token, fetchImpl);
@@ -232,19 +234,26 @@ async function lookUp(meeting: { id: string; sourceUrl: string; bookedById: stri
   // Once per recording link (the pod can be twenty-odd asks), and the pod's answer is used only when
   // it is the list itself: otherwise the meeting's own answer says what is wrong.
   const was = (meeting.teamsAttendanceProblem ?? null) as Partial<AttendanceProblem> | null;
-  const widenedBefore = was?.url === meeting.sourceUrl && was.widened === true;
-  let widened = widenedBefore;
-  if (answer && 'missing' in answer && answer.cause === 'no_match' && !widenedBefore) {
-    const more = await podColleagues(meeting.bookedById, team);
-    if (more.length) {
-      widened = true;
-      const podNotes: MatchNote[] = [];
-      const fromPod = await attendanceForFile(file, await organizerIds(more), token.value, viewers, fetch, graphUrl(), podNotes);
-      if (fromPod && 'records' in fromPod) answer = fromPod;
+  const widenedBefore = was?.url === meeting.sourceUrl && was.cause === 'no_match' && was.widened === true;
+  let widened = false;
+  let podAsked = false;
+  if (answer && 'missing' in answer && answer.cause === 'no_match') {
+    if (widenedBefore) widened = true;
+    else {
+      const more = await podColleagues(meeting.bookedById, team);
+      if (more.length) {
+        podAsked = true;
+        const podNotes: MatchNote[] = [];
+        const fromPod = await attendanceForFile(file, await organizerIds(more), token.value, viewers, fetch, graphUrl(), podNotes);
+        // The pod found the call: its answer (the list, or why not) is the meeting's. Asked and not
+        // there: noted, so the pod is not asked again for this link. No answer: asked again next time.
+        if (fromPod && ('records' in fromPod || 'denied' in fromPod || ('missing' in fromPod && fromPod.cause === 'no_list'))) answer = fromPod;
+        else if (fromPod && 'missing' in fromPod && fromPod.cause === 'no_match') widened = true;
+      }
     }
   }
   const outcome = !answer ? 'none' : 'records' in answer ? 'given' : 'denied' in answer ? 'denied' : 'missing' in answer ? 'missing' : 'refused';
-  await logAudit({ entityType: 'meeting', entityId: meeting.id, action: 'teams_attendance_fetch', actor: actorOf(by), details: { outcome, viewers: viewerIds, driveId: file.driveId, recordedAt: file.createdAt, people: answer && 'records' in answer ? answer.records.length : null, widened, match: notes } });
+  await logAudit({ entityType: 'meeting', entityId: meeting.id, action: 'teams_attendance_fetch', actor: actorOf(by), details: { outcome, viewers: viewerIds, driveId: file.driveId, recordedAt: file.createdAt, people: answer && 'records' in answer ? answer.records.length : null, podAsked, widened, match: notes } });
   if (answer && 'records' in answer) return { records: answer.records };
   const tried = { organizers: await namesOf(team), widened, match: notes };
   // No answer (an error on Microsoft's side, or no reply in time) counts as an ask, so one recording
@@ -310,16 +319,17 @@ const lower = (s: string | null | undefined) => (s ? s.trim().toLowerCase() : ''
  * button asks again whatever happened before.
  */
 export async function addTeamsAttendees(meetingId: string, by: Who = null, opts: { onlyIfNotDone?: boolean } = {}): Promise<AttendanceResult> {
+  const started = new Date();
   try {
     return await fillFromTeams(meetingId, by, opts);
   } catch (error) {
     console.warn('[teams-attendance] meeting failed', meetingId, error);
     const m = await prisma.meeting.findUnique({ where: { id: meetingId }, select: { sourceUrl: true, teamsAttendanceAt: true, teamsAttendanceUrl: true } }).catch(() => null);
     // The list was added and something after it failed (numbering, the CRM): not a failed try.
-    if (m && done(m)) return { ok: false, why: 'The Teams attendance list was added, but Cadence could not finish what follows (meeting numbers or the CRM). Reload the meeting; it is put right at the next save.' };
+    if (m && done(m) && m.teamsAttendanceAt! >= started) return { ok: false, why: 'The Teams attendance list was added, but Cadence could not finish what follows (meeting numbers or the CRM). Reload the meeting; it is put right at the next save.' };
     // Cadence's own problem: counted like any failed try, so it too becomes a ticket if it lasts.
     const message = error instanceof Error ? error.message.split('\n')[0].slice(0, 300) : String(error).slice(0, 300);
-    if (m) await noteFailure(meetingId, m.sourceUrl, { cause: 'error', why: `Cadence ran into a problem of its own: ${message}`, asked: true, organizers: [], widened: false, match: [] }).catch((e) => console.warn('[teams-attendance] could not note the failure', meetingId, e));
+    if (m && !done(m)) await noteFailure(meetingId, m.sourceUrl, { cause: 'error', why: `Cadence ran into a problem of its own: ${message}`, asked: true, organizers: [], widened: false, match: [] }).catch((e) => console.warn('[teams-attendance] could not note the failure', meetingId, e));
     return { ok: false, why: 'Something went wrong in Cadence while adding the Teams attendance list. It tries again by itself; if it keeps failing, Biz Ops get a ticket.' };
   }
 }
@@ -476,7 +486,8 @@ const done = (m: { sourceUrl: string; teamsAttendanceAt: Date | null; teamsAtten
 export async function backfillTeamsAttendance(now = new Date()): Promise<number | null> {
   // Not for one meeting but for all: one ticket once it lasts, closed when Microsoft answers again
   // (teams-attendance-tickets.ts). Meeting tickets with nothing left to do close.
-  await teamsDownTicket(await teamsDown(), now);
+  const down = await teamsDown();
+  await teamsDownTicket(down, now);
   await closeGoneMeetingTickets(needsPlayer, now);
   if (!(await attendanceToken())) return null;
   const meetings = await prisma.meeting.findMany({
@@ -491,6 +502,12 @@ export async function backfillTeamsAttendance(now = new Date()): Promise<number 
     const recent = m.occurredAt.getTime() >= now.getTime() - 2 * 24 * HOUR;
     return now.getTime() - tried >= (recent ? 6 : 24) * HOUR;
   }).slice(0, 25);
+  // A refusal for every meeting stands until Microsoft answers one: with no meeting due, one waiting
+  // meeting is asked anyway, so the Teams-wide ticket can close once it works.
+  if (down && !due.length) {
+    const probe = meetings.find((m) => !done(m) && needsPlayer(m.sourceUrl));
+    if (probe) due.push(probe);
+  }
   let filled = 0;
   for (const m of due) {
     // S16: Microsoft asked Cadence to slow down; the rest wait for the next pass.

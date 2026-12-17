@@ -84,7 +84,7 @@ export async function BaserowTicketView({ ticket, worker, admin, timezone }: { t
       </Card>
       <Card title="What to do">
         <p className="p-4 text-[13px] text-ink-700">{teams.fix}</p>
-        {ticket.open ? <p className="border-t border-line p-4 text-[12.5px] text-ink-600">Cadence keeps asking Teams every day until thirty days after the meeting. This ticket closes itself when the list is added, also after you press Check Teams attendance on the meeting.</p> : null}
+        {ticket.open ? <p className="border-t border-line p-4 text-[12.5px] text-ink-600">Cadence keeps asking Teams by itself until thirty days after the meeting. This ticket closes itself when the list is added, also after you press Check Teams attendance on the meeting.</p> : null}
       </Card>
     </>
   ) : teams.scope === 'teams-connection' ? (
