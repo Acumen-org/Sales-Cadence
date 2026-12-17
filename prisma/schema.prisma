@@ -751,6 +751,10 @@ model Meeting {
   teamsAttendanceUrl   String?
   /// When Cadence last asked Microsoft for this recording's attendance list.
   teamsAttendanceTriedAt DateTime?
+  /// Asks for this recording link's list that did not fill it in, and what went wrong the last time
+  /// ({ cause, why, at, asked, match }); a ticket for Biz Ops opens after a few (teams-attendance.ts).
+  teamsAttendanceTries   Int       @default(0)
+  teamsAttendanceProblem Json?
   /// Which meeting this is with its prospects: the highest of their numbers, so 1 only when
   /// everyone on it is meeting us for the first time. See src/lib/meetings/numbering.ts.
   meetingNumber    Int?
@@ -1850,6 +1854,10 @@ enum TicketKind {
   /// POST /api/integrations/bellwether/v1/tickets (9 Dec 2026). One open per Bellwether key; Bellwether
   /// closes it when the problem clears.
   BELLWETHER
+  /// Who was there could not be filled in from Teams after Cadence's own retries (owner, 17 Dec 2026):
+  /// one per meeting and recording link (meetingId set), or one for Teams attendance as a whole when
+  /// Microsoft stops answering (no meetingId). Each closes itself once it works.
+  TEAMS_ATTENDANCE
 }
 
 /// A question someone raises for Biz Ops, who look into it and close it with a note (D4, owner, 5

@@ -27,13 +27,15 @@ import { COLD_CONTACT_BASE, coldRef, personRef, subjectHref } from './subject';
  *   baserow_row_held      a row of the Baserow meetings table cannot become a meeting until something is put right: a ticket
  *                         opened for it (8 Dec 2026); admins and Biz Ops, once per ticket
  *   baserow_connection    Meetings from Baserow has not worked for 30 minutes: a ticket opened for it; admins and Biz Ops
+ *   teams_attendance      Who was there could not be filled in from Teams after Cadence's retries, or Teams attendance
+ *                         stopped for every meeting: a ticket opened for it (17 Dec 2026); admins and Biz Ops
  *
  * Read and unread work as they always have: "Mark read" marks everything up to the moment the list
  * was opened (`User.notificationsReadAt`); a Notification row also keeps its own `readAt`, set then
  * or when it is answered (a suggestion accepted or dismissed).
  */
 
-export type NotificationKind = 'reply' | 'bounce' | 'possible_bounce' | 'compliance_alert' | 'next_step_suggestion' | 'call_flag' | 'move_finished' | 'retention_warning' | 'campaign_published' | 'campaign_back_to_draft' | 'health_alert' | 'campaign_launch_failed' | 'meeting_approval' | 'meeting_declined' | 'meeting_added_back' | 'meeting_kudos' | 'baserow_row_held' | 'baserow_connection';
+export type NotificationKind = 'reply' | 'bounce' | 'possible_bounce' | 'compliance_alert' | 'next_step_suggestion' | 'call_flag' | 'move_finished' | 'retention_warning' | 'campaign_published' | 'campaign_back_to_draft' | 'health_alert' | 'campaign_launch_failed' | 'meeting_approval' | 'meeting_declined' | 'meeting_added_back' | 'meeting_kudos' | 'baserow_row_held' | 'baserow_connection' | 'teams_attendance';
 
 type Tx = Prisma.TransactionClient | typeof prisma;
 
@@ -245,6 +247,17 @@ export function bellWords(n: Pick<Row, 'id' | 'kind' | 'personId' | 'sandboxCont
         kind, name: 'Meetings from Baserow', company: null,
         title: 'Ticket: meetings from Baserow have stopped coming in',
         detail: `${str(p.reason) ?? 'Cadence cannot read the Baserow table'}. The ticket says who puts it right; it closes itself once Cadence reads the table again.`,
+        href: ticketId ? `/tickets/${ticketId}` : null, linkLabel: ticketId ? 'Open the ticket' : '',
+      };
+    }
+    case 'teams_attendance': {
+      // Owner, 17 Dec 2026: Who was there that Teams could not fill in, after Cadence's own retries.
+      const ticketId = str(p.ticketId);
+      const meetingId = str(p.meetingId);
+      return {
+        kind, name: str(p.title) ?? 'Teams attendance', company: null,
+        title: meetingId ? 'Ticket: who was there could not be filled in from Teams' : 'Ticket: Teams attendance lists have stopped coming in',
+        detail: `${str(p.reason) ?? 'Microsoft did not give Cadence the list'}. The ticket says what Cadence tried and what to do; it closes itself once the list is added.`,
         href: ticketId ? `/tickets/${ticketId}` : null, linkLabel: ticketId ? 'Open the ticket' : '',
       };
     }

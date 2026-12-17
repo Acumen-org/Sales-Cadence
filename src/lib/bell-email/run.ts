@@ -29,7 +29,7 @@ export const URGENT_KINDS: ReadonlySet<string> = new Set<NotificationKind>(['mee
  * Baserow row too, and so its ticket since 8 Dec 2026, and a Baserow connection that stopped). A week on, the stale
  * pass marks them.
  */
-export const NOT_EMAILED_KINDS: readonly NotificationKind[] = ['move_finished', 'baserow_row_held', 'baserow_connection'];
+export const NOT_EMAILED_KINDS: readonly NotificationKind[] = ['move_finished', 'baserow_row_held', 'baserow_connection', 'teams_attendance'];
 export const EMAIL_MODES = ['smart', 'digest', 'off'] as const;
 export type EmailMode = (typeof EMAIL_MODES)[number];
 
