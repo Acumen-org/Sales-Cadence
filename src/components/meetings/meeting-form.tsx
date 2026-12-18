@@ -92,8 +92,10 @@ export function MeetingForm({ fos, initial, mode }: { fos: { id: string; name: s
   const parsed = url.trim() && !notRecorded ? parseMeetingLink(url) : null;
   const invalid = Boolean(parsed?.note?.includes('does not look like a URL'));
   const saved = Boolean(initial.sourceUrl && url.trim() === initial.sourceUrl);
-  // Only a meeting recording (owner, 18 Dec 2026). A link the meeting was saved with before stays as it is.
-  const linkProblem = parsed && !invalid && !saved ? recordingLinkProblem(url) : null;
+  // Only a meeting recording (owner, 18 Dec 2026). A link the meeting was saved with before stays as it is;
+  // a link a new meeting starts with (a person's recording from the CRM) is asked like any other.
+  const keptLink = mode === 'edit' && saved;
+  const linkProblem = parsed && !invalid && !keptLink ? recordingLinkProblem(url) : null;
   const embedUrl = suggestion?.embedUrl ?? parsed?.embedUrl ?? (saved ? initial.embedUrl ?? null : null);
   const mediaUrl = suggestion?.mediaUrl ?? parsed?.mediaUrl ?? (saved ? initial.mediaUrl ?? null : null);
   const plays = Boolean(embedUrl || mediaUrl);
@@ -114,7 +116,7 @@ export function MeetingForm({ fos, initial, mode }: { fos: { id: string; name: s
     const target = link.trim();
     if (!target || !looksLikeUrl(target)) return;
     // A link Cadence does not take is not read: the form says why under the box.
-    if (recordingLinkProblem(target) && target !== initial.sourceUrl.trim()) { lastRead.current = target; setSuggestion(null); setFilledNote([]); return; }
+    if (recordingLinkProblem(target) && !(mode === 'edit' && target === initial.sourceUrl.trim())) { lastRead.current = target; setSuggestion(null); setFilledNote([]); return; }
     lastRead.current = target;
     const ticket = ++latest.current;
     setError(null);
