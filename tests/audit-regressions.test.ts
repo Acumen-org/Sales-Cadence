@@ -15,6 +15,10 @@ import { safeReturnPath } from '@/lib/auth/redirect';
 import { nonReplierCandidates } from '@/lib/campaigns-query';
 import { WORKSPACE_TIMEZONE } from '@/lib/workspace';
 import { resetDb, seedBasics, type Basics } from './helpers/db';
+import * as mediaLinks from '@/lib/meetings/resolve-media';
+// Recordings are only meeting recordings (18 Dec 2026); the link's page is not fetched in these tests.
+beforeEach(() => { vi.spyOn(mediaLinks, 'inspectLink').mockResolvedValue({ title: null, date: null, description: null, mediaUrl: null }); });
+
 
 const auth = vi.hoisted(() => ({ requireUser: vi.fn() }));
 vi.mock('@/lib/auth/current-user', () => ({ requireUser: auth.requireUser, requireAdmin: auth.requireUser, toActor: (u: SessionUser) => u }));
@@ -145,7 +149,7 @@ describe('account security and validation', () => {
 });
 
 describe('meeting forms', () => {
-  const form = (url = 'https://files.example.com/call.mp4') => {
+  const form = (url = 'https://acme.zoom.us/rec/share/timezone-review') => {
     const fd = new FormData(); fd.set('title', 'Timezone review'); fd.set('sourceUrl', url); fd.set('occurredAt', '2026-09-08T14:30'); fd.set('bookedById', b.users.alisa.id); return withPeople(fd, b.users.ria.id);
   };
   it('creates and edits meetings by their day alone, whatever the viewer timezone', async () => {
@@ -163,7 +167,7 @@ describe('meeting forms', () => {
     await createMeetingAction(form()); const meeting = await prisma.meeting.findFirstOrThrow();
     const fd = form('not a url'); fd.set('meetingId', meeting.id);
     expect((await updateMeetingAction(fd)).ok).toBe(false);
-    expect((await prisma.meeting.findUniqueOrThrow({ where: { id: meeting.id } })).sourceUrl).toBe('https://files.example.com/call.mp4');
+    expect((await prisma.meeting.findUniqueOrThrow({ where: { id: meeting.id } })).sourceUrl).toBe('https://acme.zoom.us/rec/share/timezone-review');
   });
   it('rejects impossible calendar dates and daylight-saving gaps', () => {
     expect(localDateTimeToInstant('2026-02-30T10:00', 'UTC')).toBeNull();

@@ -44,7 +44,7 @@ export const REASONS = {
   noProduct: 'Product is empty',
   productUnknown: (value: string) => `Product "${value}" is not one of PHH, Acubooth, Glynac`,
   noRecording: 'Recording Link is empty',
-  notRecording: 'Recording Link is not a meeting recording Cadence takes (a join link, a page, or a file)',
+  notRecording: 'Recording Link is not a meeting recording',
   microsoftNotSetUp: 'Recording Link is a Teams recap link, and Microsoft sign-in is not set up in Cadence, so Microsoft cannot be asked for the recording',
   microsoftNoToken: (why: string) => `Recording Link is a Teams recap link, and Microsoft gave Cadence no token to ask for the recording: ${why}`,
   microsoftNoPermission: 'Recording Link is a Teams recap link, and the Microsoft app may not read files (it needs Files.Read.All, and nothing wider), so Microsoft cannot be asked for the recording',

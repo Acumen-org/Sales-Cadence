@@ -173,12 +173,12 @@ it('Ready requires saved AI output rather than status, a model name or talk time
   expect(hasAiAnalysis({ outcome: 'Follow up' }, 'configured-model', 'READY')).toBe(true);
 });
 
-it('meeting creation retains media and captions discovered from a public page', async () => {
+it('meeting creation retains media and captions discovered from a recording's page', async () => {
   const transcript = 'WEBVTT\n\n00:00:00.000 --> 00:00:04.000\n<v Alisa>Welcome.';
   const inspect = vi.spyOn(mediaLinks, 'inspectLink').mockResolvedValue({ title: 'Public meeting', date: null, description: null, mediaUrl: 'https://cdn.example/meeting.mp4', transcript });
   try {
     const form = new FormData();
-    for (const [key, value] of Object.entries({ title: 'Public meeting', sourceUrl: 'https://meeting.example/watch', occurredAt: '2026-09-20T10:00', bookedById: b.users.alisa.id })) form.set(key, value);
+    for (const [key, value] of Object.entries({ title: 'Public meeting', sourceUrl: 'https://acme.zoom.us/rec/share/public-meeting', occurredAt: '2026-09-20T10:00', bookedById: b.users.alisa.id })) form.set(key, value);
     withPeople(form, b.users.ria.id);
     expect((await createMeetingAction(form)).ok).toBe(true);
     expect(await prisma.meeting.findFirstOrThrow({ where: { title: 'Public meeting' } })).toMatchObject({ mediaUrl: 'https://cdn.example/meeting.mp4', transcript, transcriptFormat: 'vtt' });

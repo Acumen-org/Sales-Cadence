@@ -37,7 +37,7 @@ import { missingMeetingTags } from '@/lib/meetings/crm';
 import { meetingsNotFromCadence } from '@/lib/meetings/crm-check';
 import { sharePointPlayerStatus } from '@/lib/meetings/sharepoint-player';
 import { teamsTranscriptStatus } from '@/lib/meetings/teams-transcript';
-import { teamsAttendanceStatus } from '@/lib/meetings/teams-attendance';
+import { teamsAttendanceCounts, teamsAttendanceStatus } from '@/lib/meetings/teams-attendance';
 import { libraryConfig, libraryCounts } from '@/lib/meetings/library';
 import { MeetingLibraryForm } from '@/components/settings/meeting-library-form';
 import { graphMailState } from '@/lib/mail/graph-mail';
@@ -249,7 +249,7 @@ async function SignInTab() {
   const [{ signIn }, methods] = await Promise.all([getSettings(), signInMethods()]);
   const fromServer = Boolean(e.MICROSOFT_CLIENT_ID || e.MICROSOFT_TENANT_ID || e.MICROSOFT_CLIENT_SECRET);
   const passwords = !methods.password ? `Off since ${formatInstant(new Date(signIn.passwordRetiredAt!), workspaceTimezone())}` : methods.microsoft && !signIn.passwordRetiredAt ? 'On until the first Microsoft sign-in' : 'On';
-  const [recordings, transcripts, attendance] = methods.microsoft ? await Promise.all([sharePointPlayerStatus(), teamsTranscriptStatus(), teamsAttendanceStatus()]) : [null, null, null];
+  const [recordings, transcripts, attendance, attendanceCounts] = methods.microsoft ? await Promise.all([sharePointPlayerStatus(), teamsTranscriptStatus(), teamsAttendanceStatus(), teamsAttendanceCounts()]) : [null, null, null, null];
   const mail = await graphMailState();
   const tz = workspaceTimezone();
   const read = mail.mailboxes.filter((m) => m.folders.some((f) => f.state !== 'not_started')).length;
@@ -263,7 +263,7 @@ async function SignInTab() {
             { k: 'Redirect URI', v: <code className="text-[12px]">{microsoftRedirectUri()}</code> },
             ...(recordings ? [{ k: 'SharePoint recordings', v: recordings.plays ? <Badge tone="green">Play in Cadence</Badge> : <span className="flex flex-wrap items-center gap-2"><Badge>Open in SharePoint</Badge><span className="text-[12.5px] text-ink-600">{recordings.why}</span></span> }] : []),
             ...(transcripts ? [{ k: 'Teams transcripts', v: transcripts.fetches ? <Badge tone="green">Fetched automatically</Badge> : <span className="flex flex-wrap items-center gap-2"><Badge>Pasted by hand</Badge><span className="text-[12.5px] text-ink-600">{transcripts.why}</span></span> }] : []),
-            ...(attendance ? [{ k: 'Teams attendance', v: attendance.fills ? <Badge tone="green">Who was there filled in automatically</Badge> : <span className="flex flex-wrap items-center gap-2"><Badge>Chosen by hand</Badge><span className="text-[12.5px] text-ink-600">{attendance.why}</span></span> }] : []),
+            ...(attendance ? [{ k: 'Teams attendance', v: <span className="flex flex-wrap items-center gap-2">{attendance.fills ? <Badge tone="green">Who was there filled in automatically</Badge> : <Badge>Chosen by hand</Badge>}<span className="text-[12.5px] text-ink-600">{attendance.fills ? attendance.note : attendance.why}</span>{attendanceCounts ? <span className="text-[12.5px] text-ink-500">Last 30 days: {attendanceCounts.filled} filled from Teams · {attendanceCounts.waiting} waiting · {attendanceCounts.tickets} open {attendanceCounts.tickets === 1 ? 'ticket' : 'tickets'}</span> : null}</span> }] : []),
             // N088: why tracking is off; N015: amber when any mailbox fails, never a green "Read" over errors.
             { k: 'Sales mailboxes (Mail.Read)', v: mail.why ? <span className="flex flex-wrap items-center gap-2"><Badge>Off</Badge><span className="text-[12.5px] text-ink-600">{mail.why} Email steps close only when a rep clicks Done.</span></span>
               : mail.refusal ? <span className="flex flex-wrap items-center gap-2"><Badge tone="amber">Refused</Badge><span className="text-[12.5px] text-ink-600">{mail.refusal}</span></span>

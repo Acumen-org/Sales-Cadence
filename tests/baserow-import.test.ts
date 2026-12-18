@@ -462,8 +462,8 @@ describe('when a row is ready', () => {
     expect(await held(26, { 'External Attendee': 'Dummy' })).toBe('"Dummy" in External Attendee has no email address');
     expect(await held(27, { 'External Attendee': `Alina Kolodny (${alina.email})` })).toBe(`Alina Kolodny (${alina.email}) is not in the CRM`);
     expect(await held(28, { Product: 'Tollbooth' })).toBe('Product "Tollbooth" is not one of PHH, Acubooth, Glynac');
-    expect(await held(29, { 'Recording Link': N8N })).toBe('Recording Link is not a recording');
-    expect(await held(30, { 'Recording Link': JOIN })).toBe('Recording Link is not a recording');
+    expect(await held(29, { 'Recording Link': N8N })).toBe('Recording Link is not a meeting recording');
+    expect(await held(30, { 'Recording Link': JOIN })).toBe('Recording Link is not a meeting recording');
     expect(await held(31, { 'Recording Link': '' })).toBe('Recording Link is empty');
     expect(await held(32, { 'Meeting Outcome': 'rescheduled' })).toContain('Meeting Outcome "rescheduled" is not one Cadence knows');
     // Everything wrong at once is listed at once.
@@ -537,7 +537,7 @@ describe('when a row is ready', () => {
     expect(await reasonAfter(43)).toMatchObject({ reason: REASONS.microsoftGone('404 itemNotFound The resource could not be found.', RECAP), problem: true });
     expect((await stateOf(43))!.reason).toContain("Microsoft's answer: 404 itemNotFound The resource could not be found.");
     await signedIn(); microsoft({ item: { name: 'Agenda.docx', file: { mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' } } });
-    expect(await reasonAfter(44)).toMatchObject({ reason: 'Recording Link is not a recording', problem: true });
+    expect(await reasonAfter(44)).toMatchObject({ reason: 'Recording Link is not a meeting recording', problem: true });
     // Microsoft says slow down: held, nobody rung, asked again later.
     await signedIn(); microsoft({ item: 429 });
     const before = await prisma.notification.count({ where: { kind: 'baserow_row_held' } });

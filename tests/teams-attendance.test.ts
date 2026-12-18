@@ -203,7 +203,7 @@ describe('a saved meeting gets who was there from Teams', () => {
     expect(await teamsAttendanceStatus()).toEqual({ fills: false, why: 'The app needs the OnlineMeetingArtifact.Read.All application permission' });
     await signIn();
     vi.stubGlobal('fetch', graph(ALL).impl);
-    expect(await teamsAttendanceStatus()).toEqual({ fills: true });
+    expect(await teamsAttendanceStatus()).toEqual({ fills: true, note: null });
   });
 
   it('S01: nobody from our side on the list is no list, and the meeting is marked as asked', async () => {
