@@ -111,11 +111,15 @@ test('Settings is admin-only, in the sidebar and by URL, except the read-only Co
 test('a meeting plays in the app with its transcript and no analysis until a model is connected', async ({ page }) => {
   await loginAs(page, 'Alisa');
   await page.goto('/meetings/new');
-  // The link is read as it is typed: a media file plays here, and the form shows it playing.
+  // Only meeting recordings are taken (18 Dec 2026): a plain file is refused, and the form says why.
   await page.getByLabel('Recording link').fill('https://files.example.com/e2e/recording.mp4');
+  await expect(page.getByRole('alert').filter({ hasText: 'Cadence takes only meeting recordings' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Add meeting', exact: true })).toBeDisabled();
+  // A Google Drive recording is read as it is typed, plays here, and the form shows it playing.
+  await page.getByLabel('Recording link').fill('https://drive.google.com/file/d/e2e-recording/view');
   await expect(page.getByText('Plays in Cadence', { exact: true })).toBeVisible();
-  await expect(page.getByText(/Media file/)).toBeVisible();
-  await expect(page.locator('form video')).toHaveCount(1);
+  await expect(page.getByText(/Google Drive recording/)).toBeVisible();
+  await expect(page.locator('form iframe')).toHaveCount(1);
   await page.getByLabel('Title').fill('E2E discovery call');
   await page.getByLabel('Date', { exact: true }).fill('2026-10-08');
 
@@ -154,13 +158,8 @@ test('a meeting plays in the app with its transcript and no analysis until a mod
   await page.getByLabel('Transcript', { exact: true }).fill('WEBVTT\n\n00:00:01.000 --> 00:00:06.000\n<v Alisa Senior>Thanks for making the time today.\n\n00:00:07.000 --> 00:00:12.000\n<v Dummy One>Happy to. Tell me about the reporting pack.\n');
   await page.getByRole('button', { name: 'Save transcript' }).click();
 
-  // Plays inline: a real <video> element, not a link-out. If the file itself cannot be fetched -
-  // the demo recording is a public URL, and the browser running this may have no route to it -
-  // the page has to say so and offer the source, never a black rectangle or a bare link.
-  const player = page.locator('video');
-  const unavailable = page.getByText('Recording unavailable');
-  await expect(player.or(unavailable).first()).toBeVisible();
-  if (await unavailable.count()) await expect(page.getByRole('link', { name: /Open the source/ })).toBeVisible();
+  // Plays inline, in Google Drive's own player: not a link-out.
+  await expect(page.locator('iframe[src*="drive.google.com/file/d/e2e-recording/preview"]')).toHaveCount(1);
   // Transcript underneath, with speakers.
   await expect(page.getByText('Thanks for making the time today.')).toBeVisible();
   await expect(page.getByText('Dummy One').first()).toBeVisible();
@@ -344,7 +343,8 @@ test('a recording Twenty holds on a person is added from their page, pre-filled'
   await expect(page.getByRole('list', { name: 'Prospects' })).toContainText('Dummy Four');
   await expect(page.getByRole('list', { name: 'Our team on the call' })).toContainText('Alisa Senior');
   await expect(page.locator('#main-content')).toContainText('dummy.four@dummy-b.example');
-  await expect(page.getByText(/Media file/)).toBeVisible();
+  // That link is a plain file, which a meeting no longer takes (18 Dec 2026): the form says so.
+  await expect(page.getByRole('alert').filter({ hasText: 'Cadence takes only meeting recordings' })).toBeVisible();
   await logout(page);
 });
 

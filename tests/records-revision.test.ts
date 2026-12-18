@@ -8,6 +8,7 @@ import { WORKSPACE_TIMEZONE } from '@/lib/workspace';
 import { SYSTEM_ACTOR } from '@/lib/audit';
 import { enrollPeople } from '@/lib/engine/enrollment';
 import { resetDb, seedBasics, type Basics } from './helpers/db';
+import * as mediaLinks from '@/lib/meetings/resolve-media';
 
 const auth = vi.hoisted(() => ({ user: vi.fn() }));
 vi.mock('@/lib/auth/current-user', () => ({ requireUser: auth.user, requireAdmin: auth.user, toActor: (user: SessionUser) => user }));
@@ -15,9 +16,12 @@ vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 let b: Basics;
 const form = (values: Record<string, string>) => { const fd = new FormData(); for (const [key, value] of Object.entries(values)) fd.set(key, value); return fd; };
 const session = (user: Basics['users']['alisa'], podIds: string[] = []): SessionUser => ({ ...user, timezone: WORKSPACE_TIMEZONE, podIds, pods: podIds.map((id) => ({ id, name: id })) });
-const meetingForm = (team: string[] = [b.users.ria.id], prospects: string[] = ['person-01']) => { const fd = form({ title: 'Pilot meeting', sourceUrl: 'https://video.example.com/recording.mp4', occurredAt: '2026-10-09T10:30', bookedById: b.users.alisa.id, teamJson: JSON.stringify(team), prospectsJson: JSON.stringify(prospects) }); fd.append('products', 'PHH'); return fd; };
+const meetingForm = (team: string[] = [b.users.ria.id], prospects: string[] = ['person-01']) => { const fd = form({ title: 'Pilot meeting', sourceUrl: 'https://acme.zoom.us/rec/share/pilot-meeting', occurredAt: '2026-10-09T10:30', bookedById: b.users.alisa.id, teamJson: JSON.stringify(team), prospectsJson: JSON.stringify(prospects) }); fd.append('products', 'PHH'); return fd; };
 
 beforeEach(async () => { await resetDb(); b = await seedBasics(); auth.user.mockResolvedValue(session(b.users.ria)); });
+// Recordings are only meeting recordings (18 Dec 2026); the link's page is not fetched in these tests.
+beforeEach(() => { vi.spyOn(mediaLinks, 'inspectLink').mockResolvedValue({ title: null, date: null, description: null, mediaUrl: null }); });
+
 
 describe('meeting attendees', () => {
   it('lets Biz Ops add meetings and change their own but not others (owner, 16 November 2026)', async () => {
