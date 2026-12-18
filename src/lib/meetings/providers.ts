@@ -219,6 +219,33 @@ function playerFor(url: URL, host: string, path: string): { embedUrl: string | n
   return null;
 }
 
+/**
+ * Which links a meeting takes (owner, 18 Dec 2026: "we should not let people put joining links or any
+ * other links. We should only take the type of link we want, which is meeting links"; recordings from
+ * any service, the owner's pick): a recording from Teams (SharePoint, OneDrive or Stream), a Zoom cloud
+ * recording, or a Google Drive file. Never a join link, a Teams page, or anything else (Loom, YouTube,
+ * a plain file, a web page). Null when the link is taken, else what to say to whoever pasted it.
+ * Meetings saved before keep the link they have: this is asked of every new or changed link.
+ */
+export function recordingLinkProblem(raw: string): string | null {
+  const text = extractRecordingUrl(raw ?? '').trim();
+  if (!text) return null;
+  const link = parseMeetingLink(text);
+  if (link.note?.includes('does not look like a URL')) return 'That does not look like a link. Paste the recording\'s link.';
+  if (link.isJoinLink) return link.provider === 'TEAMS'
+    ? 'That is a link to join the meeting, not its recording. Teams saves the recording to SharePoint or OneDrive: paste that link.'
+    : link.provider === 'GOOGLE_MEET'
+      ? 'That is a link to join the meeting, not its recording. Meet saves the recording to Google Drive: paste that link.'
+      : 'That is a link to join the meeting, not its recording. Paste the Zoom cloud recording link (zoom.us/rec/...).';
+  let host = '';
+  try { host = new URL(text).hostname.toLowerCase(); } catch { /* parsed above */ }
+  if (link.provider === 'SHAREPOINT' || host === '1drv.ms' || host === 'onedrive.live.com') return null;
+  if (link.provider === 'ZOOM') return null;
+  if (link.provider === 'DRIVE') return link.embedUrl ? null : 'That Google Drive link does not lead to a file. Open the recording in Drive and copy its link.';
+  if (link.provider === 'TEAMS') return 'That is a Teams page, not the recording. Open the recording in SharePoint or OneDrive and paste that link.';
+  return `Cadence takes only meeting recordings: from Teams (a SharePoint or OneDrive link), a Zoom cloud recording, or a Google Drive file. ${link.provider === 'FILE' ? 'A file link' : link.label} is not one of them.`;
+}
+
 export const PROVIDER_LABELS: Record<MeetingProvider, string> = {
   TEAMS: 'Teams',
   ZOOM: 'Zoom',

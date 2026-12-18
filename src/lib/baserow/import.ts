@@ -10,7 +10,7 @@ import { microsoftConfig } from '../auth/microsoft';
 import { DECLINED_WHERE } from '../meetings/approval';
 import { addToMeeting, additionWords, createMeeting, deleteMeetingBy, MeetingSchema, type MeetingAdditions, type MeetingFields } from '../meetings/create';
 import { linkKey, linkNeedle } from '../meetings/link-key';
-import { extractRecordingUrl, parseMeetingLink } from '../meetings/providers';
+import { extractRecordingUrl, recordingLinkProblem } from '../meetings/providers';
 import { currentToken, mayReadFiles } from '../meetings/sharepoint-player';
 import { checkSourceLink } from '../meetings/library';
 import { isRecapLink, parseRecapLink, recapRecording, type RecapIds } from '../meetings/teams-recap';
@@ -233,13 +233,9 @@ export function classifyRecordingLink(raw: string): Link {
   const ids = parseRecapLink(url);
   if (ids) return { kind: 'recap', ids };
   if (isRecapLink(url)) return { kind: 'bad' };
-  const link = parseMeetingLink(url);
-  if (link.isJoinLink) return { kind: 'bad' };
-  let host = '';
-  try { host = new URL(url).hostname.toLowerCase(); } catch { return { kind: 'bad' }; }
-  const recording = link.provider === 'SHAREPOINT' || link.provider === 'FILE' || link.provider === 'ZOOM' || (link.provider === 'DRIVE' && Boolean(link.embedUrl))
-    || (link.provider === 'OTHER' && Boolean(link.embedUrl || link.mediaUrl)) || host === '1drv.ms' || host === 'onedrive.live.com';
-  return recording ? { kind: 'url', url } : { kind: 'bad' };
+  // The links a meeting takes are the meeting form's (owner, 18 Dec 2026): a recording from Teams,
+  // Zoom cloud or Google Drive. Anything else holds the row for Biz Ops.
+  return recordingLinkProblem(url) === null ? { kind: 'url', url } : { kind: 'bad' };
 }
 
 /**

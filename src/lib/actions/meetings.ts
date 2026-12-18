@@ -20,7 +20,7 @@ import { addTeamsAttendees } from '../meetings/teams-attendance';
 import { linkKey, linkNeedle } from '../meetings/link-key';
 import { pushMeetingToCrm, removeMeetingFromCrm } from '../meetings/crm';
 import { afterResponse } from '../engine/sync-out';
-import { extractRecordingUrl, parseMeetingLink } from '../meetings/providers';
+import { extractRecordingUrl, parseMeetingLink, recordingLinkProblem } from '../meetings/providers';
 import { sharePointPlayer, sharePointRecording, needsPlayer } from '../meetings/sharepoint-player';
 import { libraryFieldsFor } from '../meetings/library';
 import { approvalForSave, askForApproval, bookerPodIds, declinedTwin, settleApprovalAsks } from '../meetings/approval';
@@ -203,6 +203,9 @@ export async function updateMeetingAction(formData: FormData): Promise<ActionRes
   // the file itself when asked, and then the recording plays natively and the transcript follows it.
   const link = d.sourceUrl ? parseMeetingLink(d.sourceUrl) : null;
   const sameLink = d.sourceUrl.trim() === existing.sourceUrl;
+  // A new or changed link is only a meeting recording (owner, 18 Dec 2026); one saved before stays.
+  const linkProblem = !sameLink && d.sourceUrl ? recordingLinkProblem(d.sourceUrl) : null;
+  if (linkProblem) return { ok: false, error: linkProblem };
   // The same link keeps the player it has; one saved before Microsoft let Cadence look gets one now.
   const keptPlayer = sameLink && existing.embedUrl && parseMeetingLink(existing.embedUrl).embedUrl ? existing.embedUrl : null;
   const [resolved, player] = await Promise.all([
@@ -317,8 +320,8 @@ export async function addRecordingLinkAction(formData: FormData): Promise<Action
   if (!url) return { ok: false, error: 'Paste the recording link.' };
   if (url.length > 8192 || !/^https?:\/\/\S+$/i.test(url)) return { ok: false, error: 'Use an http or https recording link.' };
   const link = parseMeetingLink(url);
-  if (link.isJoinLink) return { ok: false, error: 'That is a link to join the meeting, not its recording. Paste the recording link from OneDrive.' };
-  if (link.provider === 'OTHER' && link.note?.includes('does not look like a URL')) return { ok: false, error: link.note };
+  const linkProblem = recordingLinkProblem(url);
+  if (linkProblem) return { ok: false, error: linkProblem };
   const [resolved, player] = await Promise.all([
     !link.mediaUrl ? inspectLink(url) : null,
     !link.embedUrl ? sharePointPlayer(url) : null,

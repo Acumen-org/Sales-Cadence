@@ -13,7 +13,7 @@ import { meetingCompany } from './account';
 import { fetchMeetingTranscript } from './teams-transcript';
 import { addTeamsAttendees } from './teams-attendance';
 import { pushMeetingToCrm, removeMeetingFromCrm } from './crm';
-import { extractRecordingUrl, parseMeetingLink } from './providers';
+import { extractRecordingUrl, parseMeetingLink, recordingLinkProblem } from './providers';
 import { sharePointPlayer, needsPlayer } from './sharepoint-player';
 import { libraryFieldsFor } from './library';
 import { approvalForSave, askForApproval, declinedTwin, settleApprovalAsks } from './approval';
@@ -125,6 +125,9 @@ export async function createMeeting(
   const day = parseMeetingDay(d.occurredAt);
   if (!day) return { ok: false, error: 'Pick a valid date.' };
   const occurredAt = meetingDayInstant(day);
+  // Only a meeting recording (owner, 18 Dec 2026), from whoever adds it, the form or an import.
+  const linkProblem = d.sourceUrl ? recordingLinkProblem(d.sourceUrl) : null;
+  if (linkProblem) return { ok: false, error: linkProblem };
   // No link is a meeting without a recording; a SharePoint, OneDrive or Drive link often hands out
   // the file itself when asked, and then the recording plays natively and the transcript follows it.
   // A SharePoint sharing link that does not plays through SharePoint's own player, from Graph.
