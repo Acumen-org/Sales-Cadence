@@ -173,7 +173,7 @@ it('Ready requires saved AI output rather than status, a model name or talk time
   expect(hasAiAnalysis({ outcome: 'Follow up' }, 'configured-model', 'READY')).toBe(true);
 });
 
-it('meeting creation retains media and captions discovered from a recording's page', async () => {
+it('meeting creation retains media and captions discovered from the recording page', async () => {
   const transcript = 'WEBVTT\n\n00:00:00.000 --> 00:00:04.000\n<v Alisa>Welcome.';
   const inspect = vi.spyOn(mediaLinks, 'inspectLink').mockResolvedValue({ title: 'Public meeting', date: null, description: null, mediaUrl: 'https://cdn.example/meeting.mp4', transcript });
   try {
