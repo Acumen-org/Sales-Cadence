@@ -28,7 +28,7 @@ export const canWorkTickets = (a: Actor) => canCheckMeetingNumbers(a);
 
 export type TicketRow = {
   key: string;
-  kind: 'opt_out' | 'meeting_number' | 'baserow_row' | 'baserow_connection' | 'ai_import' | 'bellwether';
+  kind: 'opt_out' | 'meeting_number' | 'baserow_row' | 'baserow_connection' | 'ai_import' | 'bellwether' | 'teams_attendance';
   kindLabel: string;
   /** Who it is about, and where their page is. */
   name: string;
@@ -50,9 +50,11 @@ const OUTCOME_WORDS: Record<string, string> = {
   lifted: 'Opt-out lifted', kept: 'Opt-out kept',
   // Baserow tickets (8 Dec 2026): what became of the row, or of the connection.
   added: 'Added as a meeting', already_in_cadence: 'Already in Cadence', put_right: 'Put right', left_out: 'Row left out', working: 'Working again', switched_off: 'Switched off',
+  // Teams attendance tickets (17 Dec 2026).
+  filled: 'Filled in from Teams', by_hand: 'Put right by hand', link_changed: 'Recording link changed', meeting_gone: 'Meeting deleted or declined',
 };
 /** Raised and closed by Cadence itself, not by a person. */
-export const CADENCE_RAISED: readonly string[] = ['BASEROW_ROW', 'BASEROW_CONNECTION', 'AI_IMPORT', 'BELLWETHER'];
+export const CADENCE_RAISED: readonly string[] = ['BASEROW_ROW', 'BASEROW_CONNECTION', 'AI_IMPORT', 'BELLWETHER', 'TEAMS_ATTENDANCE'];
 const KIND_WORDS: Record<string, { kind: TicketRow['kind']; label: string }> = {
   OPT_OUT: { kind: 'opt_out', label: 'Opt-out' },
   MEETING_NUMBER: { kind: 'meeting_number', label: 'Meeting number' },
@@ -60,12 +62,18 @@ const KIND_WORDS: Record<string, { kind: TicketRow['kind']; label: string }> = {
   BASEROW_CONNECTION: { kind: 'baserow_connection', label: 'Baserow connection' },
   AI_IMPORT: { kind: 'ai_import', label: 'Cadence AI' },
   BELLWETHER: { kind: 'bellwether', label: 'Bellwether' },
+  TEAMS_ATTENDANCE: { kind: 'teams_attendance', label: 'Teams attendance' },
 };
 
 /** What a ticket Cadence raised is about, for the list and its page: a Baserow meeting, the Baserow connection, or Cadence AI. */
 export function baserowTicketSubject(kind: string, details: unknown): { name: string; firm: string } {
   const d = (details ?? {}) as Partial<BaserowTicketDetails>;
   if (kind === 'AI_IMPORT') return { name: 'Cadence AI', firm: 'Cannot read imported contact files' };
+  if (kind === 'TEAMS_ATTENDANCE') {
+    const t = (details ?? {}) as { scope?: string; title?: string; bookedBy?: string | null };
+    if (t.scope === 'teams-connection') return { name: 'Teams attendance', firm: 'Cadence cannot read Teams attendance lists' };
+    return { name: t.title || 'A meeting', firm: `Who was there not filled in from Teams${t.bookedBy ? ` · booked by ${t.bookedBy}` : ''}` };
+  }
   if (kind === 'BELLWETHER') {
     const b = (details ?? {}) as { title?: string; who?: string };
     return { name: b.title || 'A problem in Bellwether', firm: b.who && b.who !== 'nobody' ? `Bellwether, for ${b.who}` : 'Bellwether' };
@@ -187,6 +195,16 @@ export async function closeTicket(id: string, input: { note: string; lift: boole
   if (ticket.kind === 'BASEROW_ROW') return input.lift ? { ok: false, error: 'Only an opt-out ticket can lift an opt-out.' } : leaveRowOut(id, user, note, actor, now);
   if (ticket.kind === 'BASEROW_CONNECTION') return { ok: false, error: 'This ticket closes itself once Cadence reads the Baserow table again. To stop it, an admin switches Meetings from Baserow off in Settings.' };
   if (ticket.kind === 'AI_IMPORT') return { ok: false, error: 'This ticket closes itself once Cadence AI reads a file again, or when an admin changes Cadence AI in Settings.' };
+  if (ticket.kind === 'TEAMS_ATTENDANCE') {
+    // Teams attendance as a whole closes itself once Microsoft answers again; a meeting's ticket is closed
+    // by hand once Who was there is put right (it does not open again for that recording).
+    if ((ticket.details as { scope?: string } | null)?.scope === 'teams-connection') return { ok: false, error: 'This ticket closes itself once Microsoft gives Cadence Teams attendance lists again.' };
+    if (input.lift) return { ok: false, error: 'Only an opt-out ticket can lift an opt-out.' };
+    const done = await prisma.ticket.updateMany({ where: { id, open: true }, data: { open: false, resolvedById: user.id, resolvedAt: now, resolution: note.slice(0, 1000), outcome: 'by_hand' } });
+    if (!done.count) return { ok: false, error: 'This ticket is closed already.' };
+    await logAudit({ entityType: 'ticket', entityId: id, action: 'closed', actor, details: { kind: 'TEAMS_ATTENDANCE', outcome: 'by_hand' } });
+    return { ok: true, message: 'Closed. Cadence will not raise it again for this recording.' };
+  }
   if (input.lift) {
     if (ticket.kind !== 'OPT_OUT') return { ok: false, error: 'Only an opt-out ticket can lift an opt-out.' };
     const ref = ticket.sandboxContactId && !(await prisma.sandboxContact.count({ where: { id: ticket.sandboxContactId, status: 'MOVED' } })) ? coldRef(ticket.sandboxContactId) : ticket.personId ? personRef(ticket.personId) : null;

@@ -55,15 +55,20 @@ function microsoft(routes: Record<string, Reply>) {
   }) as typeof fetch;
   return { impl, asked };
 }
-/** Microsoft's answers; `extra` replaces an answer in place, so the more particular routes still match first. */
-const routes = (extra: Record<string, Reply> = {}, base = 'https://graph.example'): Record<string, Reply> => ({
-  '$skiptoken=2': { body: PAGE_TWO },
-  '/attendanceReports/this-week/attendanceRecords': { body: pageOne(base) },
-  '/onlineMeetings/m/attendanceReports': { body: REPORTS },
-  '/drives/': { body: { owner: { user: { id: 'owner-1' } } } },
-  getAllTranscripts: { body: { value: [transcript] } },
-  ...extra,
-});
+/**
+ * Microsoft's answers. `extra` replaces an answer in place, so the more particular routes still match
+ * first; a route of its own (a more particular address) is matched before all of them.
+ */
+const routes = (extra: Record<string, Reply> = {}, base = 'https://graph.example'): Record<string, Reply> => {
+  const defaults: Record<string, Reply> = {
+    '$skiptoken=2': { body: PAGE_TWO },
+    '/attendanceReports/this-week/attendanceRecords': { body: pageOne(base) },
+    '/onlineMeetings/m/attendanceReports': { body: REPORTS },
+    '/drives/': { body: { owner: { user: { id: 'owner-1' } } } },
+    getAllTranscripts: { body: { value: [transcript] } },
+  };
+  return { ...Object.fromEntries(Object.entries(extra).filter(([k]) => !(k in defaults))), ...defaults, ...Object.fromEntries(Object.entries(extra).filter(([k]) => k in defaults)) };
+};
 
 describe('reading an attendance list', () => {
   it('takes the occurrence the recording was made in, among a recurring meeting’s', () => {
@@ -104,9 +109,9 @@ describe('reading an attendance list', () => {
 
   it('says why when there is no list to take, and passes on a refusal', async () => {
     const none = await attendanceForFile(FILE, [], 'tok', [{ microsoftId: 'owner-1', emails: [] }], microsoft(routes({ getAllTranscripts: { body: { value: [] } } })).impl, 'https://graph.example');
-    expect(none).toEqual({ missing: expect.stringContaining('could not find the Teams meeting') });
+    expect(none).toEqual({ missing: expect.stringContaining('could not find the Teams meeting'), cause: 'no_match' });
     const notYet = await attendanceForFile(FILE, [], 'tok', [{ microsoftId: 'owner-1', emails: [] }], microsoft(routes({ '/onlineMeetings/m/attendanceReports': { body: { value: [REPORTS.value[0]] } } })).impl, 'https://graph.example');
-    expect(notYet).toEqual({ missing: expect.stringContaining('no attendance list for this meeting yet') });
+    expect(notYet).toEqual({ missing: expect.stringContaining('no attendance list for this meeting yet'), cause: 'no_list' });
     const refused = await attendanceForFile(FILE, [], 'tok', [{ microsoftId: 'owner-1', emails: [] }], microsoft(routes({ '/onlineMeetings/m/attendanceReports': { status: 403, body: { error: { message: 'No application access policy found for this app.' } } } })).impl, 'https://graph.example');
     expect(refused).toEqual({ refused: 'No Teams application access policy lets the app read meetings', wide: false });
   });
@@ -310,6 +315,152 @@ describe('a saved meeting gets who was there from Teams', () => {
     expect(await addTeamsAttendees(m.id)).toEqual({ ok: true, added: ['Jane Roe'], listed: 4 });
   });
 
+  it('fixes it first: a call organized by a pod colleague not named on the meeting is found by asking the pod', async () => {
+    // Karson (Alisa's pod) organized it; only Alisa, who booked it, is on the meeting.
+    await prisma.user.update({ where: { id: b.users.karson.id }, data: { microsoftId: 'karson-ms' } });
+    const ms = graph(ALL, {
+      'users/owner-1/onlineMeetings/getAllTranscripts': { body: { value: [] } },
+      'users/karson-ms/onlineMeetings/getAllTranscripts': { body: { value: [transcript] } },
+    });
+    vi.stubGlobal('fetch', ms.impl);
+    const m = await meeting();
+    const r = await addTeamsAttendees(m.id);
+    expect(r).toMatchObject({ ok: true });
+    expect(ms.asked.some((u) => u.includes('users/karson-ms/onlineMeetings/getAllTranscripts'))).toBe(true);
+    expect(await prisma.auditLog.findFirst({ where: { entityId: m.id, action: 'teams_attendance_fetch' } })).toMatchObject({ details: expect.objectContaining({ outcome: 'given', podAsked: true }) });
+  });
+
+  it("still not filled after Cadence's tries: one ticket for Biz Ops that says what is wrong, what was tried and what to do", async () => {
+    vi.stubGlobal('fetch', graph(ALL, { getAllTranscripts: { body: { value: [] } } }).impl);
+    const m = await meeting();
+    // The first two tries: counted, no ticket yet.
+    expect(await addTeamsAttendees(m.id)).toEqual({ ok: false, why: expect.stringContaining('could not find the Teams meeting') });
+    await addTeamsAttendees(m.id);
+    expect(await prisma.ticket.count({ where: { kind: 'TEAMS_ATTENDANCE' } })).toBe(0);
+    const saved = await prisma.meeting.findUniqueOrThrow({ where: { id: m.id } });
+    expect(saved.teamsAttendanceTries).toBe(2);
+    expect(saved.teamsAttendanceProblem).toMatchObject({ cause: 'no_match', url: SHARING });
+    // A third try, half a day after the first: the ticket.
+    await prisma.meeting.update({ where: { id: m.id }, data: { teamsAttendanceProblem: { ...(saved.teamsAttendanceProblem as object), since: new Date(Date.now() - 13 * 3_600_000).toISOString() } } });
+    await addTeamsAttendees(m.id);
+    const ticket = await prisma.ticket.findFirstOrThrow({ where: { kind: 'TEAMS_ATTENDANCE' } });
+    expect(ticket).toMatchObject({ open: true, meetingId: m.id });
+    expect(ticket.details).toMatchObject({ scope: 'teams', cause: 'no_match', title: 'Alisa and Lloyd', tries: 3, fix: expect.stringContaining('Edit who was there') });
+    expect((ticket.details as { tried: string[] }).tried).toEqual(expect.arrayContaining([expect.stringMatching(/^Asked Microsoft 3 times/), expect.stringContaining('Alisa'), expect.stringContaining('none started and ended with it')]));
+    // Biz Ops and admins hear of it in the bell.
+    expect(await prisma.notification.count({ where: { kind: 'teams_attendance', userId: b.users.ria.id } })).toBe(1);
+    // A fourth try brings the same ticket up to date: still one.
+    await addTeamsAttendees(m.id);
+    expect(await prisma.ticket.count({ where: { kind: 'TEAMS_ATTENDANCE' } })).toBe(1);
+    // Fixed (the transcript is found now): the list is added and the ticket closes itself.
+    vi.stubGlobal('fetch', graph(ALL).impl);
+    expect(await addTeamsAttendees(m.id)).toMatchObject({ ok: true });
+    expect(await prisma.ticket.findUniqueOrThrow({ where: { id: ticket.id } })).toMatchObject({ open: false, outcome: 'filled', resolution: expect.stringContaining('Filled in from Teams') });
+    expect(await prisma.meeting.findUniqueOrThrow({ where: { id: m.id } })).toMatchObject({ teamsAttendanceTries: 0, teamsAttendanceProblem: null });
+  });
+
+  it('a ticket Biz Ops close by hand does not open again for that recording', async () => {
+    vi.stubGlobal('fetch', graph(ALL, { '/onlineMeetings/m/attendanceReports': { status: 404, body: {} } }).impl);
+    const m = await meeting();
+    await prisma.meeting.update({ where: { id: m.id }, data: { teamsAttendanceTries: 2, teamsAttendanceProblem: { cause: 'no_list', why: 'x', url: SHARING, since: new Date(Date.now() - 13 * 3_600_000).toISOString(), at: new Date().toISOString(), organizers: [], widened: false, match: [] } } });
+    await addTeamsAttendees(m.id);
+    const ticket = await prisma.ticket.findFirstOrThrow({ where: { kind: 'TEAMS_ATTENDANCE', meetingId: m.id } });
+    expect(ticket.details).toMatchObject({ cause: 'no_list', fix: expect.stringContaining('attendance reports turned off') });
+    const { closeTicket } = await import('@/lib/tickets');
+    const ria = { id: b.users.ria.id, name: 'Ria', role: 'ADMIN' as const, podIds: [] };
+    expect(await closeTicket(ticket.id, { note: 'Added the people by hand.', lift: false }, ria, { type: 'USER', id: ria.id, label: 'Ria' })).toMatchObject({ ok: true });
+    await addTeamsAttendees(m.id);
+    expect(await prisma.ticket.count({ where: { kind: 'TEAMS_ATTENDANCE', meetingId: m.id } })).toBe(1);
+    expect(await prisma.ticket.findUniqueOrThrow({ where: { id: ticket.id } })).toMatchObject({ open: false, outcome: 'by_hand' });
+  });
+
+  it('something going wrong in Cadence itself is counted, and a list naming nobody is not Who was there', async () => {
+    vi.stubGlobal('fetch', graph(ALL, { '/attendanceReports/this-week/attendanceRecords': { body: { value: [rec(null, 'Fireflies.ai Notetaker')] } } }).impl);
+    const m = await meeting();
+    expect(await addTeamsAttendees(m.id)).toEqual({ ok: false, why: expect.stringContaining('names nobody') });
+    expect((await prisma.meeting.findUniqueOrThrow({ where: { id: m.id } })).teamsAttendanceProblem).toMatchObject({ cause: 'empty' });
+    const spy = vi.spyOn(prisma.personCache, 'findMany').mockRejectedValueOnce(new Error('database went away'));
+    vi.stubGlobal('fetch', graph(ALL).impl);
+    expect(await addTeamsAttendees(m.id)).toEqual({ ok: false, why: expect.stringContaining('Something went wrong in Cadence') });
+    spy.mockRestore();
+    expect(await prisma.meeting.findUniqueOrThrow({ where: { id: m.id } })).toMatchObject({ teamsAttendanceTries: 2, teamsAttendanceProblem: expect.objectContaining({ cause: 'error', why: expect.stringContaining('database went away') }) });
+  });
+
+  it('a refusal for every meeting is one ticket for Teams attendance, never a try against each meeting', async () => {
+    const off = { error: { message: 'Forbidden', innerError: { code: 'GraphAccessToTranscriptsDisabled' } } };
+    vi.stubGlobal('fetch', graph(ALL, { getAllTranscripts: { status: 403, body: off } }).impl);
+    const m = await meeting();
+    const t0 = new Date();
+    expect(await addTeamsAttendees(m.id)).toMatchObject({ ok: false, why: expect.stringContaining('Microsoft refused') });
+    expect(await prisma.meeting.findUniqueOrThrow({ where: { id: m.id } })).toMatchObject({ teamsAttendanceTries: 0 });
+    await backfillTeamsAttendance(t0);
+    expect(await prisma.ticket.count({ where: { kind: 'TEAMS_ATTENDANCE' } })).toBe(0);
+    // Two hours on, still refused (Cadence's hourly re-ask was refused again): the one ticket.
+    await backfillTeamsAttendance(new Date(t0.getTime() + 2 * 3_600_000 + 60_000));
+    const down = await prisma.ticket.findFirstOrThrow({ where: { kind: 'TEAMS_ATTENDANCE' } });
+    expect(down).toMatchObject({ open: true, meetingId: null, details: expect.objectContaining({ scope: 'teams-connection' }) });
+    // Microsoft answers again (an hour after the refusal Cadence asks again): it closes, and the meeting is filled.
+    const noted = await prisma.setting.findUniqueOrThrow({ where: { key: 'teamsAttendanceRefused' } });
+    await prisma.setting.update({ where: { key: 'teamsAttendanceRefused' }, data: { value: { ...(noted.value as object), at: new Date(Date.now() - 61 * 60_000).toISOString() } } });
+    vi.stubGlobal('fetch', graph(ALL).impl);
+    expect(await addTeamsAttendees(m.id)).toMatchObject({ ok: true });
+    await backfillTeamsAttendance(new Date(t0.getTime() + 3 * 3_600_000));
+    expect(await prisma.ticket.findUniqueOrThrow({ where: { id: down.id } })).toMatchObject({ open: false, outcome: 'working' });
+  });
+
+  it("a new recording link closes the old link's ticket and starts counting afresh; a deleted meeting's ticket closes", async () => {
+    vi.stubGlobal('fetch', graph(ALL, { getAllTranscripts: { body: { value: [] } } }).impl);
+    const m = await meeting();
+    await prisma.meeting.update({ where: { id: m.id }, data: { teamsAttendanceTries: 2, teamsAttendanceProblem: { cause: 'no_match', why: 'x', url: SHARING, since: new Date(Date.now() - 13 * 3_600_000).toISOString(), at: new Date().toISOString(), organizers: [], widened: true, match: [] } } });
+    await addTeamsAttendees(m.id);
+    const first = await prisma.ticket.findFirstOrThrow({ where: { kind: 'TEAMS_ATTENDANCE', meetingId: m.id } });
+    await prisma.meeting.update({ where: { id: m.id }, data: { sourceUrl: `${SHARING}&x=2` } });
+    await addTeamsAttendees(m.id);
+    expect(await prisma.ticket.findUniqueOrThrow({ where: { id: first.id } })).toMatchObject({ open: false, outcome: 'link_changed' });
+    expect(await prisma.ticket.count({ where: { kind: 'TEAMS_ATTENDANCE', open: true } })).toBe(0);
+    expect(await prisma.meeting.findUniqueOrThrow({ where: { id: m.id } })).toMatchObject({ teamsAttendanceTries: 1 });
+    // Its ticket after all, then the meeting is deleted: the ticket closes, and it is never taken for the Teams-wide one.
+    await prisma.meeting.update({ where: { id: m.id }, data: { teamsAttendanceTries: 2, teamsAttendanceProblem: { cause: 'no_match', why: 'x', url: `${SHARING}&x=2`, since: new Date(Date.now() - 13 * 3_600_000).toISOString(), at: new Date().toISOString(), organizers: [], widened: true, match: [] } } });
+    await addTeamsAttendees(m.id);
+    const second = await prisma.ticket.findFirstOrThrow({ where: { kind: 'TEAMS_ATTENDANCE', open: true } });
+    await prisma.meeting.delete({ where: { id: m.id } });
+    await backfillTeamsAttendance();
+    expect(await prisma.ticket.findUniqueOrThrow({ where: { id: second.id } })).toMatchObject({ open: false, outcome: 'meeting_gone' });
+  });
+
+  it('a ticket Cadence closed itself (the link changed and changed back) opens again; an outage is no answer, not "no meeting"', async () => {
+    vi.stubGlobal('fetch', graph(ALL, { getAllTranscripts: { body: { value: [] } } }).impl);
+    const m = await meeting();
+    const aged = (url: string) => prisma.meeting.update({ where: { id: m.id }, data: { teamsAttendanceTries: 2, teamsAttendanceProblem: { cause: 'no_match', why: 'x', url, since: new Date(Date.now() - 13 * 3_600_000).toISOString(), at: new Date().toISOString(), organizers: [], widened: true, match: [] } } });
+    await aged(SHARING);
+    await addTeamsAttendees(m.id);
+    await prisma.meeting.update({ where: { id: m.id }, data: { sourceUrl: `${SHARING}&x=2` } });
+    await addTeamsAttendees(m.id);
+    await prisma.meeting.update({ where: { id: m.id }, data: { sourceUrl: SHARING } });
+    await aged(SHARING);
+    await addTeamsAttendees(m.id);
+    expect(await prisma.ticket.count({ where: { kind: 'TEAMS_ATTENDANCE', meetingId: m.id, open: true } })).toBe(1);
+    // Microsoft down: every organizer's list times out or fails. No answer, so no "no meeting matches" try.
+    vi.stubGlobal('fetch', graph(ALL, { getAllTranscripts: { status: 503, body: {} } }).impl);
+    const other = await meeting({ sourceUrl: `${SHARING}&x=9` });
+    resetGraphThrottle();
+    const r = await addTeamsAttendees(other.id);
+    expect(r).toEqual({ ok: false, why: expect.stringContaining('did not answer') });
+    resetGraphThrottle();
+  });
+
+  it("the pod's answer is the meeting's when the pod found the call", async () => {
+    await prisma.user.update({ where: { id: b.users.karson.id }, data: { microsoftId: 'karson-ms' } });
+    vi.stubGlobal('fetch', graph(ALL, {
+      'users/owner-1/onlineMeetings/getAllTranscripts': { body: { value: [] } },
+      'users/karson-ms/onlineMeetings/getAllTranscripts': { body: { value: [transcript] } },
+      '/onlineMeetings/m/attendanceReports': { status: 404, body: {} },
+    }).impl);
+    const m = await meeting();
+    await addTeamsAttendees(m.id);
+    expect((await prisma.meeting.findUniqueOrThrow({ where: { id: m.id } })).teamsAttendanceProblem).toMatchObject({ cause: 'no_list', widened: false });
+  });
+
   it('never fills in a declined meeting', async () => {
     vi.stubGlobal('fetch', graph(ALL).impl);
     const m = await meeting();
@@ -332,6 +483,28 @@ describe('a saved meeting gets who was there from Teams', () => {
     expect(ms.asked.filter((u) => u.endsWith('/onlineMeetings/m/attendanceReports')).length).toBe(1);
     expect((await people(fresh.id)).length).toBe(6);
     for (const id of [done.id, triedJustNow.id, old.id]) expect(await prisma.meetingAttendee.count({ where: { meetingId: id } })).toBe(1);
+  });
+});
+
+describe('Teams attendance stopping for every meeting', () => {
+  beforeEach(async () => { await resetDb(); await seedBasics(); });
+
+  it('is one ticket once it has lasted two hours, which Biz Ops cannot close and which closes itself', async () => {
+    const { teamsDownTicket } = await import('@/lib/meetings/teams-attendance-tickets');
+    const t0 = new Date('2026-12-17T08:00:00Z');
+    const why = 'The app needs the OnlineMeetingArtifact.Read.All application permission';
+    await teamsDownTicket(why, t0);
+    await teamsDownTicket(why, new Date(t0.getTime() + 3_600_000));
+    expect(await prisma.ticket.count({ where: { kind: 'TEAMS_ATTENDANCE' } })).toBe(0);
+    await teamsDownTicket(why, new Date(t0.getTime() + 2 * 3_600_000));
+    await teamsDownTicket(why, new Date(t0.getTime() + 3 * 3_600_000));
+    const t = await prisma.ticket.findFirstOrThrow({ where: { kind: 'TEAMS_ATTENDANCE' } });
+    expect(t).toMatchObject({ open: true, meetingId: null, details: expect.objectContaining({ scope: 'teams-connection', fix: expect.stringContaining('admin of Microsoft 365') }) });
+    const { closeTicket } = await import('@/lib/tickets');
+    const admin = await prisma.user.findFirstOrThrow({ where: { role: 'ADMIN' } });
+    expect(await closeTicket(t.id, { note: 'x', lift: false }, { id: admin.id, name: admin.name, role: 'ADMIN', podIds: [] }, { type: 'USER', id: admin.id, label: admin.name })).toMatchObject({ ok: false });
+    await teamsDownTicket(null, new Date(t0.getTime() + 4 * 3_600_000));
+    expect(await prisma.ticket.findUniqueOrThrow({ where: { id: t.id } })).toMatchObject({ open: false, outcome: 'working' });
   });
 });
 
