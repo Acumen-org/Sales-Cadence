@@ -2,7 +2,7 @@ import { prisma } from '../db';
 import { logAudit, type AuditActor } from '../audit';
 import { microsoftConfig } from '../auth/microsoft';
 import { externalPeopleWhere } from '../internal-organizations';
-import { currentToken, graphThrottled, mayReadFiles, needsPlayer, noteFor, sharePointRecording, standingRefusal, type AppToken, type RecordingFile } from './sharepoint-player';
+import { currentToken, graphThrottled, mayReadFiles, tooWideRoles, needsPlayer, noteFor, sharePointRecording, standingRefusal, type AppToken, type RecordingFile } from './sharepoint-player';
 import { ASK_AGAIN_MS, findTeamsMeeting, getJson, graphUrl, mayReadTranscripts, organizerIds, refusalIsWide, refusalText, type MatchNote, type TeamsMeeting } from './teams-transcript';
 import { resolveAttendees, type AttendeeSelection } from './attendees';
 import { renumberProspects } from './numbering';
@@ -162,7 +162,8 @@ async function attendanceToken(now = Date.now()): Promise<AppToken | null> {
   return token;
 }
 
-export type AttendanceStatus = { fills: true } | { fills: false; why: string };
+/** `note`: works, with something worth knowing (a refusal for one organizer only). */
+export type AttendanceStatus = { fills: true; note: string | null } | { fills: false; why: string };
 
 /** For Settings > Sign-in: whether Who was there is filled in from Teams, and if not, why. */
 export async function teamsAttendanceStatus(): Promise<AttendanceStatus | null> {
@@ -172,11 +173,25 @@ export async function teamsAttendanceStatus(): Promise<AttendanceStatus | null> 
   if ('error' in token) return { fills: false, why: `Microsoft gave Cadence no token: ${token.error}` };
   if (!mayReadAttendance(token.roles)) return { fills: false, why: `The app needs the ${ATTENDANCE_ROLE} application permission` };
   if (!mayReadTranscripts(token.roles)) return { fills: false, why: 'The app needs the OnlineMeetingTranscript.Read.All application permission too: the meeting is found through its transcript' };
-  if (!mayReadFiles(token.roles)) return { fills: false, why: 'The app needs the Files.Read.All application permission too, to read the recording (and not a wider one: see SharePoint recordings)' };
+  const wider = tooWideRoles(token.roles);
+  if (wider.length) return { fills: false, why: `The app holds ${wider.join(', ')}, which can change every file in the company, so Cadence reads no recording with it. An admin of Microsoft 365 removes it and grants Files.Read.All only` };
+  if (!mayReadFiles(token.roles)) return { fills: false, why: 'The app needs the Files.Read.All application permission too, to read the recording' };
   const refused = await standingRefusal(token.roles, REFUSED);
-  if (refused === null) return { fills: true };
+  if (refused === null) return { fills: true, note: null };
+  // Only a refusal for every meeting stops it; one for a single organizer (one the Teams access policy
+  // does not cover) is that call's answer, and the others are filled.
   const wide = (await standingRefusal(token.roles, REFUSED, true)) !== null;
-  return { fills: false, why: `Microsoft refused: ${refused}${wide ? '. Cadence asks again every hour.' : ''}` };
+  return wide ? { fills: false, why: `Microsoft refused: ${refused}. Cadence asks again every hour.` } : { fills: true, note: `Microsoft refused the last call it was asked about: ${refused}. Other calls are filled in.` };
+}
+
+/** For Settings > Sign-in: how Who was there from Teams is going over the last thirty days. */
+export async function teamsAttendanceCounts(now = new Date()): Promise<{ filled: number; waiting: number; tickets: number }> {
+  const since = new Date(now.getTime() - 30 * 24 * HOUR);
+  const meetings = await prisma.meeting.findMany({ where: { review: 'APPROVED', provider: 'SHAREPOINT', occurredAt: { gte: since } }, select: { sourceUrl: true, teamsAttendanceAt: true, teamsAttendanceUrl: true } });
+  const teams = meetings.filter((m) => needsPlayer(m.sourceUrl));
+  const filled = teams.filter((m) => m.teamsAttendanceAt && m.teamsAttendanceUrl === m.sourceUrl).length;
+  const tickets = await prisma.ticket.count({ where: { kind: 'TEAMS_ATTENDANCE', open: true } });
+  return { filled, waiting: teams.length - filled, tickets };
 }
 
 /** The users who will see the list, by Microsoft id and every address they use. */

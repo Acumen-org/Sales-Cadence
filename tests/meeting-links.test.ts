@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { extractRecordingUrl, parseMeetingLink, providerFromAny } from '@/lib/meetings/providers';
+import { extractRecordingUrl, parseMeetingLink, providerFromAny, recordingLinkProblem } from '@/lib/meetings/providers';
 
 describe('parseMeetingLink', () => {
   it('plays direct audio recordings with the native transcript clock', () => {
@@ -109,5 +109,31 @@ describe('parseMeetingLink', () => {
   it('picks the meeting provider from a set of links, ignoring files', () => {
     expect(providerFromAny(['https://x.example/a.mp4', 'https://acme.zoom.us/j/1'])).toBe('ZOOM');
     expect(providerFromAny(['https://x.example/a.mp4'])).toBe('OTHER');
+  });
+});
+
+describe('the links a meeting takes (owner, 18 Dec 2026: only meeting recordings)', () => {
+  it('takes a recording from Teams (SharePoint, OneDrive, Stream), a Zoom cloud recording and a Google Drive file', () => {
+    for (const ok of [
+      'https://glynac-my.sharepoint.com/:v:/g/personal/alisa_acumen-strategy_com/EYx1abc?e=Zt9q',
+      'https://acme.sharepoint.com/sites/rec/_layouts/15/embed.aspx?UniqueId=7f3a',
+      'https://1drv.ms/v/s!AbCdEf',
+      'https://web.microsoftstream.com/video/0a1b-2c3d',
+      'https://acme.zoom.us/rec/share/abc123',
+      'https://drive.google.com/file/d/1AbCdEf/view?usp=sharing',
+      '<iframe src="https://acme.sharepoint.com/sites/rec/_layouts/15/embed.aspx?UniqueId=7f3a" width="640"></iframe>',
+    ]) expect(recordingLinkProblem(ok), ok).toBeNull();
+  });
+  it('refuses join links, Teams pages and every other link, saying what to paste instead', () => {
+    expect(recordingLinkProblem('https://teams.microsoft.com/l/meetup-join/19%3ameeting_abc%40thread.v2/0')).toMatch(/link to join the meeting.*SharePoint or OneDrive/);
+    expect(recordingLinkProblem('https://meet.google.com/abc-defg-hij')).toMatch(/Google Drive/);
+    expect(recordingLinkProblem('https://acme.zoom.us/j/123456789')).toMatch(/zoom\.us\/rec/);
+    expect(recordingLinkProblem('https://teams.microsoft.com/_#/files/General')).toMatch(/Teams page/);
+    expect(recordingLinkProblem('https://drive.google.com/drive/folders/abc')).toMatch(/does not lead to a file/);
+    for (const bad of ['https://www.loom.com/share/abc123', 'https://www.youtube.com/watch?v=abc', 'https://files.example.com/call.mp4', 'https://example.com/some/page', 'https://www.dropbox.com/s/abc/call.mp4']) {
+      expect(recordingLinkProblem(bad), bad).toMatch(/Cadence takes only meeting recordings/);
+    }
+    expect(recordingLinkProblem('not a link')).toMatch(/does not look like a link/);
+    expect(recordingLinkProblem('')).toBeNull();
   });
 });

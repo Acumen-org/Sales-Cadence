@@ -7,7 +7,7 @@ import clsx from 'clsx';
 import { optionLabel } from '@/lib/twenty/labels';
 import { PRODUCTS } from '@/lib/workspace';
 import { createMeetingAction, inspectMeetingLinkAction, linkTranscriptAction, peopleFromTranscriptAction, updateMeetingAction, type LinkSuggestion, type ProspectOption, type TeamOption } from '@/lib/actions/meetings';
-import { extractRecordingUrl, parseMeetingLink } from '@/lib/meetings/providers';
+import { extractRecordingUrl, parseMeetingLink, recordingLinkProblem } from '@/lib/meetings/providers';
 import { ActionForm } from '@/components/action-form';
 import { IconCheck, IconClose, IconExternal } from '@/components/icons';
 import { EmbedGuide } from './embed-guide';
@@ -91,8 +91,11 @@ export function MeetingForm({ fos, initial, mode }: { fos: { id: string; name: s
 
   const parsed = url.trim() && !notRecorded ? parseMeetingLink(url) : null;
   const invalid = Boolean(parsed?.note?.includes('does not look like a URL'));
-  const joinLink = Boolean(parsed?.isJoinLink);
   const saved = Boolean(initial.sourceUrl && url.trim() === initial.sourceUrl);
+  // Only a meeting recording (owner, 18 Dec 2026). A link the meeting was saved with before stays as it is;
+  // a link a new meeting starts with (a person's recording from the CRM) is asked like any other.
+  const keptLink = mode === 'edit' && saved;
+  const linkProblem = parsed && !invalid && !keptLink ? recordingLinkProblem(url) : null;
   const embedUrl = suggestion?.embedUrl ?? parsed?.embedUrl ?? (saved ? initial.embedUrl ?? null : null);
   const mediaUrl = suggestion?.mediaUrl ?? parsed?.mediaUrl ?? (saved ? initial.mediaUrl ?? null : null);
   const plays = Boolean(embedUrl || mediaUrl);
@@ -112,6 +115,8 @@ export function MeetingForm({ fos, initial, mode }: { fos: { id: string; name: s
   const read = (link: string) => {
     const target = link.trim();
     if (!target || !looksLikeUrl(target)) return;
+    // A link Cadence does not take is not read: the form says why under the box.
+    if (recordingLinkProblem(target) && !(mode === 'edit' && target === initial.sourceUrl.trim())) { lastRead.current = target; setSuggestion(null); setFilledNote([]); return; }
     lastRead.current = target;
     const ticket = ++latest.current;
     setError(null);
@@ -212,7 +217,7 @@ export function MeetingForm({ fos, initial, mode }: { fos: { id: string; name: s
             onChange={(e) => setUrl(extractRecordingUrl(e.target.value))}
             onPaste={(e) => { e.preventDefault(); pasted(e.clipboardData.getData('text')); }}
             onBlur={() => { if (url.trim() !== lastRead.current) read(url); }}
-            placeholder={notRecorded ? 'No recording for this meeting' : 'Paste the recording link from OneDrive'}
+            placeholder={notRecorded ? 'No recording for this meeting' : 'Paste the recording link: Teams (SharePoint or OneDrive), Zoom cloud or Google Drive'}
             className="!h-11 !pr-10 !text-[14px] disabled:cursor-not-allowed disabled:bg-canvas"
             autoFocus={mode === 'create' && !initial.sourceUrl}
           />
@@ -221,14 +226,14 @@ export function MeetingForm({ fos, initial, mode }: { fos: { id: string; name: s
 
         {error ? <p role="alert" className="text-[13px] text-red-700">{error}</p> : null}
         {invalid ? <p role="alert" className="text-[13px] text-red-700">{parsed?.note}</p> : null}
-        {joinLink ? <p role="alert" className="text-[13px] text-red-700">That is a link to join the meeting, not its recording. Paste the recording link from OneDrive.</p> : null}
+        {linkProblem ? <p role="alert" className="text-[13px] text-red-700">{linkProblem}</p> : null}
 
         {existing ? (
           <div role="status" className="flex items-center gap-3 rounded-xl border border-line bg-white px-4 py-3 text-[13px] text-ink-900">
             <span className="flex-1">This meeting is already in Cadence.</span>
             <Link href={`/meetings/${existing}`} className="btn-secondary btn-sm">Open it</Link>
           </div>
-        ) : parsed && !invalid ? (
+        ) : parsed && !invalid && !linkProblem ? (
           <div className={clsx('flex items-center gap-5 rounded-xl border p-3', plays ? 'border-line bg-white' : 'border-line bg-canvas/50')} aria-live="polite" aria-busy={reading}>
             {reading && !plays ? (
               <div className="aspect-video w-[300px] shrink-0 animate-pulse rounded-lg bg-ink-100" />
@@ -291,7 +296,7 @@ export function MeetingForm({ fos, initial, mode }: { fos: { id: string; name: s
         <input type="hidden" name="transcript" value={transcript} />
         {initial.transcriptKey ? <input type="hidden" name="transcriptKey" value={initial.transcriptKey} /> : null}
         {initial.attendeesKey ? <input type="hidden" name="attendeesKey" value={initial.attendeesKey} /> : null}
-        <button type="submit" className="btn-primary" disabled={(mode === 'create' && Boolean(existing)) || missing.length > 0 || invalid || joinLink}>
+        <button type="submit" className="btn-primary" disabled={(mode === 'create' && Boolean(existing)) || missing.length > 0 || invalid || Boolean(linkProblem)}>
           {mode === 'create' ? 'Add meeting' : 'Save changes'}
         </button>
         <Link href={initial.id ? `/meetings/${initial.id}` : '/meetings'} className="btn-secondary">
