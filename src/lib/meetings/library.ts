@@ -3,6 +3,7 @@ import { env } from '../env';
 import { logAudit, type AuditActor } from '../audit';
 import { microsoftConfig } from '../auth/microsoft';
 import { currentToken, encodeSharingUrl, graphThrottled, mayReadFiles, noteThrottle, type AppToken } from './sharepoint-player';
+import { linkKey } from './link-key';
 
 /**
  * Every Teams recording added to Cadence, copied into the company's Meeting Recordings library
@@ -224,7 +225,7 @@ async function readyLibrary(token: string): Promise<Required<Pick<LibraryConfig,
   return { siteUrl: c.siteUrl, driveId: found.driveId, rootId: found.rootId };
 }
 
-type SourceFile = { driveId: string; id: string; name: string };
+type SourceFile = { driveId: string; id: string; name: string; size?: number };
 /** `gone`: Graph says the file is not there; `refused`: Microsoft would not let Cadence read it. */
 type SourceAnswer = SourceFile | { gone: string } | { refused: string } | null;
 
@@ -232,20 +233,41 @@ type SourceAnswer = SourceFile | { gone: string } | { refused: string } | null;
 export async function sourceFile(raw: string, token: string, fetchImpl: typeof fetch = fetch, base = graphUrl()): Promise<SourceAnswer> {
   let refused: string | null = null;
   for (const candidate of sourceCandidates(raw)) {
-    const a = await graph(`/v1.0/shares/${encodeSharingUrl(candidate)}/driveItem?$select=id,name,file,parentReference`, token, {}, fetchImpl, base);
+    const a = await graph(`/v1.0/shares/${encodeSharingUrl(candidate)}/driveItem?$select=id,name,size,file,parentReference`, token, {}, fetchImpl, base);
     if (!a) return null;
     if (a.status === 401 || a.status === 403) { refused = graphError(a); continue; }
     if (a.status >= 400) continue;
     const driveId = (a.body.parentReference as { driveId?: unknown } | undefined)?.driveId;
-    if (typeof a.body.id === 'string' && typeof driveId === 'string' && a.body.file) return { driveId, id: a.body.id, name: typeof a.body.name === 'string' ? a.body.name : 'Meeting recording.mp4' };
+    if (typeof a.body.id === 'string' && typeof driveId === 'string' && a.body.file) return { driveId, id: a.body.id, name: typeof a.body.name === 'string' ? a.body.name : 'Meeting recording.mp4', ...(typeof a.body.size === 'number' ? { size: a.body.size } : {}) };
   }
   if (refused) return { refused };
   return { gone: /\/_layouts\/15\/embed\.aspx/i.test(raw) ? 'Cadence could not find the file behind this embed code. Edit the meeting and paste the recording’s sharing link from OneDrive instead.' : 'The recording is no longer in OneDrive: it was deleted, it expired, or the link is wrong.' };
 }
 
-/** Ask Graph to copy the file into the library. The address that follows the copy, or why not. */
-export async function startCopy(src: SourceFile, lib: { driveId: string; rootId: string }, token: string, fetchImpl: typeof fetch = fetch, base = graphUrl()): Promise<{ monitor: string } | { error: string; retry: boolean }> {
-  const a = await graph(`/v1.0/drives/${src.driveId}/items/${src.id}/copy?@microsoft.graph.conflictBehavior=rename`, token, { method: 'POST', body: JSON.stringify({ parentReference: { driveId: lib.driveId, id: lib.rootId }, name: src.name }) }, fetchImpl, base);
+/**
+ * The library's copy of this file, if it has one: a file of the same name and size (owner, 22 Dec
+ * 2026: "we can't have duplicates"). Teams names a recording after its meeting and the second it
+ * started, so the name says which recording it is and the size confirms it. `other`: a file of that
+ * name with another size, a different recording. `error`: Microsoft answered, but not with the file.
+ * Undefined when Microsoft could not be asked (unreachable, or asked Cadence to slow down).
+ * Copies land in the library's root, which is the drive's root: asked the way the library check asks.
+ */
+export async function libraryCopyOf(src: SourceFile, lib: { driveId: string }, token: string, fetchImpl: typeof fetch = fetch, base = graphUrl()): Promise<{ id: string } | { other: true } | { error: string } | null | undefined> {
+  const a = await graph(`/v1.0/drives/${lib.driveId}/root:/${encodeURIComponent(src.name)}?$select=id,size,file`, token, {}, fetchImpl, base);
+  if (!a) return undefined;
+  if (a.status === 404) return null;
+  if (a.status >= 400) return { error: `Cadence could not check whether the library has this recording already: ${graphError(a)}` };
+  if (typeof a.body.id !== 'string' || !a.body.file) return { other: true };
+  return src.size === undefined || a.body.size === src.size ? { id: a.body.id } : { other: true };
+}
+
+/**
+ * Ask Graph to copy the file into the library. The address that follows the copy, or why not. A file
+ * already there by that name makes the copy fail rather than land beside it as "... 1.mp4": the next
+ * pass finds that file and uses it. `rename` only for a different recording that shares the name.
+ */
+export async function startCopy(src: SourceFile, lib: { driveId: string; rootId: string }, token: string, fetchImpl: typeof fetch = fetch, base = graphUrl(), conflict: 'fail' | 'rename' = 'fail'): Promise<{ monitor: string } | { error: string; retry: boolean }> {
+  const a = await graph(`/v1.0/drives/${src.driveId}/items/${src.id}/copy?@microsoft.graph.conflictBehavior=${conflict}`, token, { method: 'POST', body: JSON.stringify({ parentReference: { driveId: lib.driveId, id: lib.rootId }, name: src.name }) }, fetchImpl, base);
   if (!a) return { error: 'Microsoft could not be reached.', retry: true };
   const monitor = a.headers.get('location');
   if (a.status === 202 && monitor && trustedMonitor(monitor, base)) return { monitor };
@@ -464,10 +486,81 @@ export async function runLibraryCopies(now = Date.now(), fetchImpl: typeof fetch
     if (!src) continue;
     if ('gone' in src) { await fail(m.id, tries, src.gone, false); continue; }
     if ('refused' in src) { await fail(m.id, tries, `Microsoft would not let Cadence read the recording: ${src.refused}`, true); continue; }
-    const started = await startCopy(src, lib, token.value, fetchImpl);
+    // Already in the library (a copy that finished after Cadence gave up on it, another meeting with
+    // this recording, a link changed to another link of the same file): that file, not a second one.
+    const have = await libraryCopyOf(src, lib, token.value, fetchImpl);
+    if (have === undefined) continue;
+    if (have && 'error' in have) { await fail(m.id, tries, have.error, true); continue; }
+    if (have && 'id' in have) { await complete(m, have.id, tries, 'PENDING'); continue; }
+    const started = await startCopy(src, lib, token.value, fetchImpl, graphUrl(), have ? 'rename' : 'fail');
     if ('error' in started) { await fail(m.id, tries, started.error, started.retry); continue; }
     await prisma.meeting.update({ where: { id: m.id }, data: { libraryStatus: 'COPYING', libraryTries: tries, libraryMonitorUrl: started.monitor, libraryError: null, libraryNextAt: new Date(now) } });
     stats.started++;
   }
   return stats;
+}
+
+const SPARE_KEY = 'meetingLibrarySpareCheck';
+const DAY_MS = 24 * 3_600_000;
+
+/** "Call 1.mp4" and "Call.mp4" are one name: Microsoft adds " 1" to a copy that landed beside another. */
+export function copyBaseName(name: string): string {
+  return name.replace(/ \d{1,3}(\.[^.]+)$/, '$1').toLowerCase();
+}
+
+/**
+ * Spare copies taken out of the library, once a day (owner, 22 Dec 2026: "we can't have duplicates").
+ * Before then a copy Microsoft was slow to finish was started again beside it, so the library can
+ * hold "Call.mp4" and "Call 1.mp4" for one recording. A file goes when its name (less that " 1") and
+ * its size match a file a meeting plays, and no meeting plays it. A group no meeting plays is left
+ * alone. Deleted files go to the site's recycle bin, and each is in the audit log. Null when it did
+ * not run (not due, or Microsoft or the library not ready).
+ */
+export async function removeSpareCopies(now = Date.now(), fetchImpl: typeof fetch = fetch): Promise<number | null> {
+  const last = await prisma.setting.findUnique({ where: { key: SPARE_KEY } });
+  const lastAt = Date.parse(String((last?.value as { at?: unknown } | undefined)?.at ?? ''));
+  if (Number.isFinite(lastAt) && now - lastAt < DAY_MS) return null;
+  if (!(await libraryConfig())) return null;
+  const token = await libraryToken();
+  if ('error' in token) return null;
+  const lib = await readyLibrary(token.value);
+  if (!lib) return null;
+
+  const base = graphUrl();
+  const files: { id: string; name: string; size: number; webUrl: string | null }[] = [];
+  let next: string | null = `/v1.0/drives/${lib.driveId}/root/children?$select=id,name,size,file,webUrl&$top=200`;
+  for (let page = 0; next && page < 50; page++) {
+    const a = await graph(next, token.value, {}, fetchImpl, base);
+    if (!a || a.status >= 400) return null;
+    for (const v of (a.body.value as { id?: unknown; name?: unknown; size?: unknown; file?: unknown; webUrl?: unknown }[] | undefined) ?? []) {
+      if (v?.file && typeof v.id === 'string' && typeof v.name === 'string' && typeof v.size === 'number') files.push({ id: v.id, name: v.name, size: v.size, webUrl: typeof v.webUrl === 'string' ? v.webUrl : null });
+    }
+    const link = a.body['@odata.nextLink'];
+    // Cadence's token goes only to Graph itself.
+    next = typeof link === 'string' && new URL(link).host === new URL(base).host ? link : null;
+  }
+
+  // A meeting plays a file by its id, or (a meeting copied before ids were kept) by its address.
+  const meetings = await prisma.meeting.findMany({ where: { OR: [{ libraryItemId: { not: null } }, { libraryUrl: { not: null } }] }, select: { libraryItemId: true, libraryUrl: true } });
+  const playedIds = new Set(meetings.flatMap((m) => (m.libraryItemId ? [m.libraryItemId] : [])));
+  const playedUrls = new Set(meetings.flatMap((m) => { const k = m.libraryUrl ? linkKey(m.libraryUrl) : null; return k ? [k] : []; }));
+  const isPlayed = (f: (typeof files)[number]) => playedIds.has(f.id) || (f.webUrl !== null && playedUrls.has(linkKey(f.webUrl) ?? ''));
+  const groups = new Map<string, typeof files>();
+  for (const f of files) {
+    const key = `${copyBaseName(f.name)}|${f.size}`;
+    groups.set(key, [...(groups.get(key) ?? []), f]);
+  }
+  let removed = 0;
+  for (const group of groups.values()) {
+    const kept = group.find(isPlayed);
+    if (group.length < 2 || !kept) continue;
+    for (const spare of group.filter((f) => !isPlayed(f))) {
+      const a = await graph(`/v1.0/drives/${lib.driveId}/items/${encodeURIComponent(spare.id)}`, token.value, { method: 'DELETE' }, fetchImpl, base);
+      if (!a || (a.status >= 400 && a.status !== 404)) continue;
+      removed++;
+      await logAudit({ entityType: 'settings', entityId: LIBRARY_KEY, action: 'library_spare_copy_removed', actor: SYSTEM, details: { name: spare.name, size: spare.size, keptName: kept.name } });
+    }
+  }
+  await prisma.setting.upsert({ where: { key: SPARE_KEY }, create: { key: SPARE_KEY, value: { at: new Date(now).toISOString(), removed } }, update: { value: { at: new Date(now).toISOString(), removed } } });
+  return removed;
 }

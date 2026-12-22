@@ -63,11 +63,13 @@ test('Pod Manager and Biz Ops seats work with their distinct write permissions',
     await form.getByRole('button', { name: 'Add team member', exact: true }).click();
     await expect(page.getByRole('cell', { name: new RegExp(name) })).toBeVisible();
   }
-  // On a retry the first attempt may already have saved its meeting, so each attempt gets its own title.
-  const title = `Audit shared meeting${test.info().retry ? ` ${test.info().retry}` : ''}`;
+  // On a retry the first attempt may already have saved its meeting, so each attempt gets its own title
+  // and its own recording: the same recording again is "already in Cadence" and cannot be added.
+  const attempt = test.info().retry ? `-${test.info().retry}` : '';
+  const title = `Audit shared meeting${attempt.replace('-', ' ')}`;
   await page.goto('/meetings/new');
   await page.getByLabel('Title', { exact: true }).fill(title);
-  await page.getByLabel('Recording link').fill('https://drive.google.com/file/d/audit-shared/view');
+  await page.getByLabel('Recording link').fill(`https://drive.google.com/file/d/audit-shared${attempt}/view`);
   await page.getByLabel('Booked by').selectOption({ index: 1 });
   await page.getByRole('combobox', { name: 'Find a prospect in the CRM' }).fill('Dummy One');
   await page.getByRole('listbox', { name: 'Find a prospect in the CRM results' }).getByRole('option', { name: /Dummy One/ }).click({ timeout: 20_000 });

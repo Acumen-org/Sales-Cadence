@@ -181,6 +181,7 @@ const TITLES: Record<string, string> = {
   teams_attendees_added: 'Who was there filled in from Teams',
   recording_looked_up: 'Recording looked up in Microsoft 365',
   recording_copied: 'Recording copied to the company library',
+  library_spare_copy_removed: 'Spare copy of a recording removed from the company library',
   start_from_now: 'Meetings from Baserow: starting point moved to now',
   queued_existing: 'Existing recordings queued for the company library',
   mip_stars_set: 'Most-important-person stars changed',

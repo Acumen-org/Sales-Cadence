@@ -1861,3 +1861,19 @@ The owner: "we should not let people put joining links or any other links. We sh
 ## Settings > Sign-in > Teams attendance says exactly why (18 December 2026)
 
 The owner: "Permissions were given but teams attendance is not green." The line said grey after any refusal, including one for a single organizer that the Teams access policy does not cover while every other call was filled. Now it is grey only when Who was there cannot be filled for any call (a permission missing, a wider file permission than Files.Read.All, no token, a refusal for every call), saying which; a refusal for one organizer shows as a note beside green. Beside it: the last 30 days' Teams recordings filled from Teams, those waiting, and open Teams attendance tickets.
+
+## "Already in Cadence": the same recording, at any age, by its library copy too (22 December 2026)
+
+Alyssa could not add her meeting with Lloyd: the form called it her Barrett meeting. Both were stream.aspx links on Alisa's OneDrive, and the check compared the page, not the file after `?id=`. Then the owner pasted Cadence's library copy of an 18 Dec recording and the form let it through.
+
+- **Same recording:** two links are one recording when host, path and the file the link names (`id`, `v`, `uniqueid`, `sourcedoc`) agree (`sameRecording`, src/lib/meetings/link-key.ts), in the form as in the Baserow import. Stored links are searched by the file's name, not the owner's folder.
+- **Any age:** a recording is one meeting whenever it was; the one-day window stays for join links only (a personal room hosts many meetings).
+- **Library copy:** a link to Cadence's copy in the Meeting Recordings library finds the meeting it was copied for. A library copy cannot fill Who was there: Teams' meeting is found from the original file only.
+
+## No recording twice in the Meeting Recordings library (owner, 22 December 2026)
+
+The owner: "we can't have duplicates." A copy Microsoft had not finished in three hours was started again with "rename", so a recording could land twice ("Call.mp4" and "Call 1.mp4").
+
+- **Before copying:** the library is asked for a file of the recording's name; with the same size it is the copy, and the meeting plays it. A file of that name with another size is another recording: the copy lands beside it renamed.
+- **Copying:** with `conflictBehavior=fail`, so a slow first copy and a retry cannot both land; the next pass finds whichever did.
+- **Clean-up, once a day:** a file whose name (less Microsoft's " 1") and size match a file a meeting plays (by id, or by address for older meetings), and that no meeting plays, is deleted. It goes to the site's recycle bin, and each removal is in the audit log (`library_spare_copy_removed`). A group no meeting plays is left alone.
