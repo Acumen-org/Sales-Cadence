@@ -116,7 +116,7 @@ test('a meeting plays in the app with its transcript and no analysis until a mod
   await expect(page.getByRole('alert').filter({ hasText: 'Cadence takes only meeting recordings' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Add meeting', exact: true })).toBeDisabled();
   // A Google Drive recording is read as it is typed, plays here, and the form shows it playing.
-  await page.getByLabel('Recording link').fill('https://drive.google.com/file/d/e2e-recording/view');
+  await page.getByLabel('Recording link').fill(`https://drive.google.com/file/d/e2e-recording-${test.info().retry}/view`);
   await expect(page.getByText('Plays in Cadence', { exact: true })).toBeVisible();
   await expect(page.getByText(/Google Drive recording/)).toBeVisible();
   await expect(page.locator('form iframe')).toHaveCount(1);
@@ -159,7 +159,7 @@ test('a meeting plays in the app with its transcript and no analysis until a mod
   await page.getByRole('button', { name: 'Save transcript' }).click();
 
   // Plays inline, in Google Drive's own player: not a link-out.
-  await expect(page.locator('iframe[src*="drive.google.com/file/d/e2e-recording/preview"]')).toHaveCount(1);
+  await expect(page.locator(`iframe[src*="drive.google.com/file/d/e2e-recording-${test.info().retry}/preview"]`)).toHaveCount(1);
   // Transcript underneath, with speakers.
   await expect(page.getByText('Thanks for making the time today.')).toBeVisible();
   await expect(page.getByText('Dummy One').first()).toBeVisible();
@@ -196,7 +196,7 @@ test('a Zoom recording link is offered as a link-out, not a broken frame', async
   await loginAs(page, 'Alisa');
   await page.goto('/meetings/new');
   await page.getByLabel('Title').fill('E2E zoom review');
-  await page.getByLabel('Recording link').fill('https://acme.zoom.us/rec/share/e2e');
+  await page.getByLabel('Recording link').fill(`https://acme.zoom.us/rec/share/e2e-${test.info().retry}`);
   await expect(page.getByText('Opens in Zoom', { exact: true })).toBeVisible();
   await page.getByLabel('Date', { exact: true }).fill('2026-09-08');
   await page.getByRole('combobox', { name: 'Find a prospect in the CRM' }).fill('Dummy Two');
