@@ -9,7 +9,7 @@ import { workspaceTimezone } from '../workspace';
 import { microsoftConfig } from '../auth/microsoft';
 import { DECLINED_WHERE } from '../meetings/approval';
 import { addToMeeting, additionWords, createMeeting, deleteMeetingBy, MeetingSchema, type MeetingAdditions, type MeetingFields } from '../meetings/create';
-import { linkKey, linkNeedle } from '../meetings/link-key';
+import { linkKey, linkNeedle, sameRecording } from '../meetings/link-key';
 import { extractRecordingUrl, recordingLinkProblem } from '../meetings/providers';
 import { currentToken, mayReadFiles } from '../meetings/sharepoint-player';
 import { checkSourceLink } from '../meetings/library';
@@ -179,15 +179,6 @@ async function sameDayMeeting(prospectIds: string[], day: LocalDate): Promise<{ 
   if (live) return { id: live.id, declined: false };
   const declined = await prisma.meeting.findFirst({ where: { AND: [where, DECLINED_WHERE] }, orderBy: { createdAt: 'asc' }, select: { id: true } });
   return declined ? { id: declined.id, declined: true } : null;
-}
-
-/** The parts of a link that name one file where the path alone does not (a player page, a watch page). */
-const NAMING_PARAMS = ['id', 'v', 'uniqueid', 'sourcedoc'];
-function sameRecording(a: string, b: string): boolean {
-  const ka = linkKey(a), kb = linkKey(b);
-  if (!ka || ka !== kb) return false;
-  const params = (raw: string) => { const q = new URL(raw.trim()).searchParams; const lower = new Map([...q.entries()].map(([k, v]) => [k.toLowerCase(), v.toLowerCase()])); return NAMING_PARAMS.map((k) => lower.get(k) ?? '').join('|'); };
-  try { return params(a) === params(b); } catch { return false; }
 }
 
 /**
