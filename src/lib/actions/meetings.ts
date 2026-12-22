@@ -17,7 +17,7 @@ import { upcomingNumbers, type ProspectNumber } from '../meetings/numbering';
 import { meetingCompany } from '../meetings/account';
 import { transcriptForRecording, mayReadTranscripts } from '../meetings/teams-transcript';
 import { addTeamsAttendees } from '../meetings/teams-attendance';
-import { linkKey, linkNeedle } from '../meetings/link-key';
+import { linkKey, linkNeedle, sameRecording } from '../meetings/link-key';
 import { pushMeetingToCrm, removeMeetingFromCrm } from '../meetings/crm';
 import { afterResponse } from '../engine/sync-out';
 import { extractRecordingUrl, parseMeetingLink, recordingLinkProblem } from '../meetings/providers';
@@ -552,12 +552,13 @@ export async function inspectMeetingLinkAction(raw: string, exceptMeetingId?: st
   const base = { provider: link.provider, label: link.label, isJoinLink: link.isJoinLink, playsInline: Boolean(link.mediaUrl || link.embedUrl), mediaUrl: link.mediaUrl, embedUrl: link.embedUrl, transcriptFromTeams: false };
 
   // Already here: this link's meeting within a few hours of now. A personal room's other meetings,
-  // earlier in the week or next week, are other meetings.
+  // earlier in the week or next week, are other meetings. Same recording, not same page: one
+  // person's SharePoint recordings all share a stream.aspx path and differ only in ?id=.
   const key = linkKey(url);
   const needle = linkNeedle(url);
   const around = 24 * 3_600_000;
-  const candidates = key && needle ? await prisma.meeting.findMany({ where: { review: { not: 'DISMISSED' }, ...(exceptMeetingId ? { id: { not: exceptMeetingId } } : {}), sourceUrl: { contains: needle, mode: 'insensitive' }, occurredAt: { gte: new Date(Date.now() - around), lte: new Date(Date.now() + around) } }, orderBy: { occurredAt: 'desc' }, take: 20, select: { id: true, sourceUrl: true } }) : [];
-  const already = candidates.find((m) => linkKey(m.sourceUrl) === key);
+  const candidates = key && needle ? await prisma.meeting.findMany({ where: { review: { not: 'DISMISSED' }, ...(exceptMeetingId ? { id: { not: exceptMeetingId } } : {}), sourceUrl: { contains: needle, mode: 'insensitive' }, occurredAt: { gte: new Date(Date.now() - around), lte: new Date(Date.now() + around) } }, orderBy: { occurredAt: 'desc' }, take: 50, select: { id: true, sourceUrl: true } }) : [];
+  const already = candidates.find((m) => sameRecording(m.sourceUrl, url));
   if (already) return { ok: true, data: { ...base, title: null, date: null, existingMeetingId: already.id } };
 
   // A SharePoint page is a sign-in wall to the server; Graph names its file, and Teams names the

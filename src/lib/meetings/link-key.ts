@@ -14,6 +14,21 @@ export function linkKey(url: string): string | null {
   }
 }
 
+/** The parts of a link that name one file where the path alone does not (a player page, a watch page). */
+const NAMING_PARAMS = ['id', 'v', 'uniqueid', 'sourcedoc'];
+
+/**
+ * Two links to the same recording: the same host and path, and the same file named after the "?".
+ * Every SharePoint recording of one person plays through the same stream.aspx page, so the path
+ * alone would make all of their recordings one.
+ */
+export function sameRecording(a: string, b: string): boolean {
+  const ka = linkKey(a), kb = linkKey(b);
+  if (!ka || ka !== kb) return false;
+  const params = (raw: string) => { const q = new URL(raw.trim()).searchParams; const lower = new Map([...q.entries()].map(([k, v]) => [k.toLowerCase(), v.toLowerCase()])); return NAMING_PARAMS.map((k) => lower.get(k) ?? '').join('|'); };
+  try { return params(a) === params(b); } catch { return false; }
+}
+
 /**
  * What to search the stored links for: the link's longest run of letters and digits (a Meet code,
  * a Zoom number, a Teams meeting id), which reads the same whether the link was stored encoded or not.
