@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { linkKey, sameRecording } from '@/lib/meetings/link-key';
+import { linkKey, linkNeedle, sameRecording } from '@/lib/meetings/link-key';
 
 const stream = (file: string) =>
   `https://glynac-my.sharepoint.com/:v:/r/personal/alisa_acumen-strategy_com/_layouts/15/stream.aspx?id=${encodeURIComponent(`/personal/alisa_acumen-strategy_com/Documents/Recordings/${file}`)}&referrer=StreamWebApp.Web&referrerScenario=AddressBarCopied.view.abc`;
@@ -18,6 +18,15 @@ describe('sameRecording (22 Dec 2026: Lloyd\'s recording was "already in Cadence
     const decoded = lloyd.replace(/id=[^&]+/, 'id=/personal/alisa_acumen-strategy_com/Documents/Recordings/Alisa%20and%20Lloyd-20261221_141618-Meeting%20Recording.mp4');
     expect(sameRecording(lloyd, again)).toBe(true);
     expect(sameRecording(lloyd, decoded)).toBe(true);
+  });
+
+  it('searches by the file, not the person\'s folder, and finds the link stored either way', () => {
+    const needle = linkNeedle(lloyd)!;
+    expect(needle).toBe('lloyd-20261221_141618-meeting');
+    expect(barrett.toLowerCase()).not.toContain(needle);
+    const plain = 'https://glynac-my.sharepoint.com/:v:/r/personal/alisa_acumen-strategy_com/_layouts/15/stream.aspx?id=/personal/alisa_acumen-strategy_com/Documents/Recordings/Alisa and Lloyd-20261221_141618-Meeting Recording.mp4&nav=x';
+    for (const stored of [lloyd, plain, plain.replace(/ /g, '+'), encodeURI(plain)]) expect(stored.toLowerCase()).toContain(needle);
+    expect(linkNeedle('https://meet.google.com/abc-defg-hij?authuser=1')).toBe('abc-defg-hij');
   });
 
   it('a link that names its meeting in the path still matches without the browser extras', () => {
