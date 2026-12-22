@@ -551,14 +551,16 @@ export async function inspectMeetingLinkAction(raw: string, exceptMeetingId?: st
   if (link.provider === 'OTHER' && link.note?.includes('does not look like a URL')) return { ok: false, error: link.note };
   const base = { provider: link.provider, label: link.label, isJoinLink: link.isJoinLink, playsInline: Boolean(link.mediaUrl || link.embedUrl), mediaUrl: link.mediaUrl, embedUrl: link.embedUrl, transcriptFromTeams: false };
 
-  // Already here: this link's meeting within a few hours of now. A personal room's other meetings,
-  // earlier in the week or next week, are other meetings. Same recording, not same page: one
-  // person's SharePoint recordings all share a stream.aspx path and differ only in ?id=.
+  // Already here: a meeting with this recording, by its link or by Cadence's copy of it in the
+  // meeting recordings library, whenever it was. Same recording, not same page: one person's
+  // SharePoint recordings all share a stream.aspx path and differ only in ?id=. A join link (kept
+  // by a meeting saved before 18 Dec 2026) is a personal room: only its meeting within a day of now.
   const key = linkKey(url);
   const needle = linkNeedle(url);
   const around = 24 * 3_600_000;
-  const candidates = key && needle ? await prisma.meeting.findMany({ where: { review: { not: 'DISMISSED' }, ...(exceptMeetingId ? { id: { not: exceptMeetingId } } : {}), sourceUrl: { contains: needle, mode: 'insensitive' }, occurredAt: { gte: new Date(Date.now() - around), lte: new Date(Date.now() + around) } }, orderBy: { occurredAt: 'desc' }, take: 50, select: { id: true, sourceUrl: true } }) : [];
-  const already = candidates.find((m) => sameRecording(m.sourceUrl, url));
+  const when = link.isJoinLink ? { occurredAt: { gte: new Date(Date.now() - around), lte: new Date(Date.now() + around) } } : {};
+  const candidates = key && needle ? await prisma.meeting.findMany({ where: { review: { not: 'DISMISSED' }, ...(exceptMeetingId ? { id: { not: exceptMeetingId } } : {}), OR: [{ sourceUrl: { contains: needle, mode: 'insensitive' } }, { libraryUrl: { contains: needle, mode: 'insensitive' } }], ...when }, orderBy: { occurredAt: 'desc' }, take: 50, select: { id: true, sourceUrl: true, libraryUrl: true } }) : [];
+  const already = candidates.find((m) => sameRecording(m.sourceUrl, url) || (m.libraryUrl ? sameRecording(m.libraryUrl, url) : false));
   if (already) return { ok: true, data: { ...base, title: null, date: null, existingMeetingId: already.id } };
 
   // A SharePoint page is a sign-in wall to the server; Graph names its file, and Teams names the
