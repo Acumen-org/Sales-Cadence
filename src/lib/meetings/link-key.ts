@@ -36,7 +36,18 @@ export function sameRecording(a: string, b: string): boolean {
 export function linkNeedle(url: string): string | null {
   const key = linkKey(url);
   if (!key) return null;
-  const path = key.slice(key.indexOf('/'));
-  const runs = path.match(/[a-z0-9_-]{6,}/g) ?? [];
-  return runs.sort((a, b) => b.length - a.length)[0] ?? null;
+  const longest = (s: string) => (s.toLowerCase().match(/[a-z0-9_-]{6,}/g) ?? []).sort((a, b) => b.length - a.length)[0] ?? null;
+  // A link that names its file after the "?" is searched by the file: one person's SharePoint
+  // recordings share the whole path, so the path's longest run is their folder, which finds all of
+  // them. Letters, digits, "_" and "-" are never percent-encoded, so the run reads the same in a link
+  // stored encoded or not.
+  let named: string | null = null;
+  try {
+    for (const [k, v] of new URL(url.trim()).searchParams) {
+      if (!NAMING_PARAMS.includes(k.toLowerCase())) continue;
+      const run = longest(v);
+      if (run && (!named || run.length > named.length)) named = run;
+    }
+  } catch { /* the path below */ }
+  return named ?? longest(key.slice(key.indexOf('/')));
 }
