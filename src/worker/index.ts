@@ -4,7 +4,7 @@ import { backfillTeamsTranscripts } from '../lib/meetings/teams-transcript';
 import { backfillTeamsAttendance } from '../lib/meetings/teams-attendance';
 import { MEETINGS_CHANGED_KEY, checkMeetingsInCrm } from '../lib/meetings/crm-check';
 import { backfillSharePointPlayers } from '../lib/meetings/sharepoint-player';
-import { runLibraryCopies } from '../lib/meetings/library';
+import { removeSpareCopies, runLibraryCopies } from '../lib/meetings/library';
 import { runBaserowImport } from '../lib/baserow/import';
 import { retryFailedWrites, sweepUnwrittenSyncs } from '../lib/engine/sync-retry';
 import { pruneActivityEvents, sweepUnprocessedEvents } from '../lib/engine/ingest';
@@ -236,10 +236,12 @@ async function sharePointPlayers(now:number){
 }
 /**
  * Meeting recordings copied into the company's Meeting Recordings library (src/lib/meetings/library.ts):
- * each tick follows the copies Microsoft is making and starts the next ones.
+ * each tick follows the copies Microsoft is making and starts the next ones; once a day a spare copy of a
+ * recording a meeting plays is taken out (owner, 22 Dec 2026: no duplicates).
  */
 async function libraryCopies(now:number){
  try{const r=await runLibraryCopies(now);if(r&&(r.started||r.copied||r.failed))log('meeting recordings library',r);}catch(error){log('meeting recordings library failed',error);}
+ try{const removed=await removeSpareCopies(now);if(removed)log('meeting recordings library: spare copies removed',removed);}catch(error){log('meeting recordings library clean-up failed',error);}
 }
 /**
  * Every 5 minutes: meetings from the Baserow table an n8n workflow fills (src/lib/baserow/import.ts; owner, 2 Dec 2026).

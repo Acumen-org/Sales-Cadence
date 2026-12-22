@@ -3,7 +3,7 @@ import { prisma } from '@/lib/db';
 import type { SessionUser } from '@/lib/auth/current-user';
 import { getSettings, saveSettingsSection } from '@/lib/settings';
 import { createMeetingAction, updateMeetingAction } from '@/lib/actions/meetings';
-import { copyable, LIBRARY_KEY, libraryCounts, normaliseSiteUrl, queueExistingRecordings, runLibraryCopies, setLibrary, sourceCandidates } from '@/lib/meetings/library';
+import { copyable, copyBaseName, LIBRARY_KEY, libraryCounts, normaliseSiteUrl, queueExistingRecordings, removeSpareCopies, runLibraryCopies, setLibrary, sourceCandidates } from '@/lib/meetings/library';
 import { encodeSharingUrl, resetGraphThrottle } from '@/lib/meetings/sharepoint-player';
 import { WORKSPACE_TIMEZONE } from '@/lib/workspace';
 import { resetDb, seedBasics, type Basics } from './helpers/db';
@@ -27,7 +27,7 @@ const accessToken = (roles: string[]) => `header.${Buffer.from(JSON.stringify({ 
 
 type Call = { url: string; method: string; body: string | null; auth: string | null };
 /** Microsoft played here. `fields` is what the copy's columns say, before and after a PATCH. */
-function microsoft(opts: { roles?: string[]; source?: number; copy?: number; monitor?: unknown; fields?: Record<string, unknown>; patchClears?: boolean; put?: number } = {}) {
+function microsoft(opts: { roles?: string[]; source?: number; copy?: number; monitor?: unknown; fields?: Record<string, unknown>; patchClears?: boolean; put?: number; inLibrary?: { id: string; size: number } | null; listing?: { id: string; name: string; size: number; webUrl?: string }[] } = {}) {
   const calls: Call[] = [];
   let fields = { ...(opts.fields ?? { Title: 'x' }) };
   const json = (body: unknown, status = 200, headers: Record<string, string> = {}) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } });
@@ -41,7 +41,10 @@ function microsoft(opts: { roles?: string[]; source?: number; copy?: number; mon
     if (url.includes('/v1.0/sites/site-1/drive/root')) return json({ id: 'root-1', parentReference: { driveId: 'lib-drive' } });
     if (url.includes('/v1.0/drives/lib-drive/root:/cadence-check-')) return json({ id: 'probe' }, opts.put ?? 201);
     if (url.includes('/v1.0/drives/lib-drive/items/probe')) return new Response(null, { status: 204 });
-    if (url.includes('/v1.0/shares/')) return opts.source && opts.source >= 400 ? json({ error: { message: 'itemNotFound' } }, opts.source) : json({ id: 'src-item', name: 'Alisa and Lloyd-20260811_143012-Meeting Recording.mp4', file: { mimeType: 'video/mp4' }, parentReference: { driveId: 'onedrive-1' } });
+    if (url.includes('/v1.0/shares/')) return opts.source && opts.source >= 400 ? json({ error: { message: 'itemNotFound' } }, opts.source) : json({ id: 'src-item', name: 'Alisa and Lloyd-20260811_143012-Meeting Recording.mp4', size: 1000, file: { mimeType: 'video/mp4' }, parentReference: { driveId: 'onedrive-1' } });
+    if (url.includes('/v1.0/drives/lib-drive/root:/')) return opts.inLibrary ? json({ ...opts.inLibrary, file: { mimeType: 'video/mp4' } }) : json({ error: { code: 'itemNotFound' } }, 404);
+    if (url.includes('/v1.0/drives/lib-drive/root/children')) return json({ value: (opts.listing ?? []).map((f) => ({ ...f, file: { mimeType: 'video/mp4' } })) });
+    if (method === 'DELETE' && url.includes('/v1.0/drives/lib-drive/items/spare-')) return new Response(null, { status: 204 });
     if (url.includes('/v1.0/drives/onedrive-1/items/src-item/copy')) return opts.copy ? json({ error: { message: 'Access denied' } }, opts.copy) : new Response(null, { status: 202, headers: { location: MONITOR } });
     if (url === MONITOR) return json(opts.monitor ?? { status: 'completed', resourceId: 'copy-1' });
     if (url.endsWith('/v1.0/drives/lib-drive/items/copy-1/listItem/fields')) {
@@ -143,7 +146,7 @@ describe('copying into the library', () => {
     const m = await meetingWithLink('Kick-off');
     expect(await runLibraryCopies(Date.now(), ms.impl)).toEqual({ started: 1, copied: 0, failed: 0 });
     const copy = ms.calls.find((c) => c.url.includes('/copy?'))!;
-    expect(copy.url).toBe('https://graph.microsoft.com/v1.0/drives/onedrive-1/items/src-item/copy?@microsoft.graph.conflictBehavior=rename');
+    expect(copy.url).toBe('https://graph.microsoft.com/v1.0/drives/onedrive-1/items/src-item/copy?@microsoft.graph.conflictBehavior=fail');
     expect(JSON.parse(copy.body!)).toEqual({ parentReference: { driveId: 'lib-drive', id: 'root-1' }, name: 'Alisa and Lloyd-20260811_143012-Meeting Recording.mp4' });
     expect(ms.calls.find((c) => c.url.includes('/v1.0/shares/'))!.url).toContain(encodeSharingUrl(SHARING));
     expect(await prisma.meeting.findUniqueOrThrow({ where: { id: m.id } })).toMatchObject({ libraryStatus: 'COPYING', libraryMonitorUrl: MONITOR, libraryTries: 1 });
@@ -211,5 +214,71 @@ describe('copying into the library', () => {
     await meetingWithLink('Kick-off');
     expect(await runLibraryCopies(Date.now(), ms.impl)).toBeNull();
     expect(ms.calls).toEqual([]);
+  });
+});
+
+describe('no recording twice in the library (owner, 22 Dec 2026)', () => {
+  beforeEach(signedIn);
+
+  it('uses the copy the library has already, of the same name and size, instead of copying again', async () => {
+    const ms = microsoft({ inLibrary: { id: 'copy-1', size: 1000 } });
+    vi.stubGlobal('fetch', ms.impl);
+    await setLibrary(SITE, ms.impl);
+    const m = await meetingWithLink('Kick-off');
+    expect(await runLibraryCopies(Date.now(), ms.impl)).toEqual({ started: 0, copied: 1, failed: 0 });
+    expect(ms.calls.some((c) => c.url.includes('/copy?'))).toBe(false);
+    expect(await prisma.meeting.findUniqueOrThrow({ where: { id: m.id } })).toMatchObject({ libraryStatus: 'DONE', libraryItemId: 'copy-1' });
+  });
+
+  it('copies beside a file that only shares the name (another size), as a renamed copy', async () => {
+    const ms = microsoft({ inLibrary: { id: 'other', size: 5 } });
+    vi.stubGlobal('fetch', ms.impl);
+    await setLibrary(SITE, ms.impl);
+    await meetingWithLink('Kick-off');
+    expect(await runLibraryCopies(Date.now(), ms.impl)).toMatchObject({ started: 1 });
+    expect(ms.calls.find((c) => c.url.includes('/copy?'))!.url).toContain('conflictBehavior=rename');
+  });
+
+  it('a copy given up on as slow, finished meanwhile, is the one kept: no second copy', async () => {
+    let ms = microsoft({ monitor: { status: 'inProgress' } });
+    vi.stubGlobal('fetch', ms.impl);
+    await setLibrary(SITE, ms.impl);
+    const m = await meetingWithLink('Kick-off');
+    const t0 = Date.now();
+    await runLibraryCopies(t0, ms.impl);
+    await runLibraryCopies(t0 + 4 * 3_600_000, ms.impl);
+    expect(await prisma.meeting.findUniqueOrThrow({ where: { id: m.id } })).toMatchObject({ libraryStatus: 'PENDING', libraryError: expect.stringContaining('three hours') });
+    // Microsoft finished the first copy after all: the retry finds it.
+    ms = microsoft({ inLibrary: { id: 'copy-1', size: 1000 } });
+    vi.stubGlobal('fetch', ms.impl);
+    await prisma.meeting.update({ where: { id: m.id }, data: { libraryNextAt: null } });
+    await runLibraryCopies(t0 + 5 * 3_600_000, ms.impl);
+    expect(ms.calls.some((c) => c.url.includes('/copy?'))).toBe(false);
+    expect(await prisma.meeting.findUniqueOrThrow({ where: { id: m.id } })).toMatchObject({ libraryStatus: 'DONE', libraryItemId: 'copy-1' });
+  });
+
+  it('takes out a spare copy of a recording a meeting plays, once a day, and nothing else', async () => {
+    expect(copyBaseName('Alisa and Barrett Connect-20261221_110147-Meeting Recording 1.mp4')).toBe(copyBaseName('Alisa and Barrett Connect-20261221_110147-Meeting Recording.mp4'));
+    const ms = microsoft({ listing: [
+      { id: 'spare-a', name: 'A-Meeting Recording.mp4', size: 10 },
+      { id: 'played-a', name: 'A-Meeting Recording 1.mp4', size: 10 },
+      // Neither played: left alone.
+      { id: 'spare-b', name: 'B.mp4', size: 20 }, { id: 'spare-b1', name: 'B 1.mp4', size: 20 },
+      // Same name, another size: another recording.
+      { id: 'played-c', name: 'C.mp4', size: 30 }, { id: 'spare-c', name: 'C 1.mp4', size: 31 },
+      // Played by its address alone (copied before ids were kept): kept; its twin is the spare.
+      { id: 'by-url-d', name: 'D.mp4', size: 40, webUrl: `${SITE}/Shared%20Documents/D.mp4` }, { id: 'spare-d1', name: 'D 1.mp4', size: 40, webUrl: `${SITE}/Shared%20Documents/D%201.mp4` },
+    ] });
+    vi.stubGlobal('fetch', ms.impl);
+    await setLibrary(SITE, ms.impl);
+    await prisma.meeting.create({ data: { title: 'A', sourceUrl: SHARING, provider: 'SHAREPOINT', occurredAt: new Date('2026-12-21T15:00:00Z'), libraryStatus: 'DONE', libraryItemId: 'played-a' } });
+    await prisma.meeting.create({ data: { title: 'C', sourceUrl: SHARING, provider: 'SHAREPOINT', occurredAt: new Date('2026-12-21T15:00:00Z'), libraryStatus: 'DONE', libraryItemId: 'played-c' } });
+    await prisma.meeting.create({ data: { title: 'D', sourceUrl: SHARING, provider: 'SHAREPOINT', occurredAt: new Date('2026-12-21T15:00:00Z'), libraryStatus: 'DONE', libraryUrl: `${SITE}/Shared Documents/D.mp4` } });
+    const now = Date.now();
+    expect(await removeSpareCopies(now, ms.impl)).toBe(2);
+    expect(ms.calls.filter((c) => c.method === 'DELETE' && !c.url.includes('/items/probe')).map((c) => c.url).sort()).toEqual(['https://graph.microsoft.com/v1.0/drives/lib-drive/items/spare-a', 'https://graph.microsoft.com/v1.0/drives/lib-drive/items/spare-d1']);
+    expect(await prisma.auditLog.count({ where: { action: 'library_spare_copy_removed' } })).toBe(2);
+    // Not again the same day.
+    expect(await removeSpareCopies(now + 3_600_000, ms.impl)).toBeNull();
   });
 });
