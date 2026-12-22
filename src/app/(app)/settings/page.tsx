@@ -295,7 +295,14 @@ async function MeetingLibraryCard({ tz }: { tz: string }) {
           { k: 'Library', v: config ? <span className="font-mono text-[12.5px]">{config.siteUrl}</span> : <Badge>Not set</Badge> },
           ...(check ? [{ k: 'Check', v: check.ok ? <span className="flex flex-wrap items-center gap-2"><Badge tone="green">Cadence can copy recordings here</Badge><span className="text-[12.5px] text-ink-500">{formatInstant(new Date(check.at), tz)}</span></span> : <span className="flex flex-wrap items-center gap-2"><Badge tone="amber">Cannot copy</Badge><span className="text-[12.5px] text-ink-600">{check.why}</span></span> }] : []),
           { k: 'Recordings', v: `${counts.done} in the library · ${counts.waiting} waiting · ${counts.failed.length}${counts.failed.length === 20 ? '+' : ''} not copied` },
+          // The daily clean-up of spare copies (a recording that landed twice): when it last ran, and what it took out.
+          ...(counts.spare ? [{ k: 'Duplicates', v: <span className="flex flex-wrap items-center gap-2"><span className="text-[13px] font-semibold text-ink-900">{counts.spare.removed ? `${counts.spare.removed} spare ${counts.spare.removed === 1 ? 'copy' : 'copies'} removed` : 'None found'}</span><span className="text-[12.5px] text-ink-500">{formatInstant(new Date(counts.spare.at), tz)}</span></span> }] : []),
         ]} />
+        {counts.spare?.names.length ? (
+          <ul className="space-y-1 text-[12.5px] text-ink-700" aria-label="Spare copies removed">
+            {counts.spare.names.map((n) => <li key={n}>{n}</li>)}
+          </ul>
+        ) : null}
         {counts.failed.length ? (
           <ul className="space-y-1 text-[12.5px]">
             {counts.failed.map((f) => <li key={f.id}><Link href={`/meetings/${f.id}`} className="text-brand-700 hover:underline">{f.title}</Link><span className="text-ink-600">: {f.error ?? 'no reason given'}</span></li>)}

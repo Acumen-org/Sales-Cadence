@@ -27,6 +27,8 @@ import { linkKey } from './link-key';
  */
 
 export const LIBRARY_KEY = 'meetingLibrary';
+/** The daily spare-copy clean-up's last run: when, how many it removed, and their names. */
+const SPARE_KEY = 'meetingLibrarySpareCheck';
 const SITE_ROLE = 'Sites.Selected';
 const TIMEOUT_MS = 15_000;
 /** Copies started in one pass. Graph does the copying; Cadence follows each one. */
@@ -416,14 +418,19 @@ export async function queueExistingRecordings(): Promise<number> {
   return count;
 }
 
-export type LibraryCounts = { done: number; waiting: number; failed: { id: string; title: string; error: string | null }[] };
+export type LibraryCounts = { done: number; waiting: number; failed: { id: string; title: string; error: string | null }[]; spare: { at: string; removed: number; names: string[] } | null };
 export async function libraryCounts(): Promise<LibraryCounts> {
-  const [done, waiting, failed] = await Promise.all([
+  const [done, waiting, failed, spareRow] = await Promise.all([
     prisma.meeting.count({ where: { libraryStatus: 'DONE' } }),
     prisma.meeting.count({ where: { libraryStatus: { in: ['PENDING', 'COPYING'] } } }),
     prisma.meeting.findMany({ where: { libraryStatus: 'FAILED' }, select: { id: true, title: true, libraryError: true }, orderBy: { occurredAt: 'desc' }, take: 20 }),
+    prisma.setting.findUnique({ where: { key: SPARE_KEY } }),
   ]);
-  return { done, waiting, failed: failed.map((m) => ({ id: m.id, title: m.title, error: m.libraryError })) };
+  // The last daily clean-up: when, and the spare copies it took out.
+  const v = spareRow?.value as { at?: unknown; removed?: unknown; names?: unknown } | undefined;
+  const names = Array.isArray(v?.names) ? v.names.filter((n): n is string => typeof n === 'string') : [];
+  const spare = typeof v?.at === 'string' ? { at: v.at, removed: typeof v.removed === 'number' ? v.removed : names.length, names } : null;
+  return { done, waiting, failed: failed.map((m) => ({ id: m.id, title: m.title, error: m.libraryError })), spare };
 }
 
 /**
@@ -500,7 +507,6 @@ export async function runLibraryCopies(now = Date.now(), fetchImpl: typeof fetch
   return stats;
 }
 
-const SPARE_KEY = 'meetingLibrarySpareCheck';
 const DAY_MS = 24 * 3_600_000;
 
 /** "Call 1.mp4" and "Call.mp4" are one name: Microsoft adds " 1" to a copy that landed beside another. */
@@ -550,17 +556,18 @@ export async function removeSpareCopies(now = Date.now(), fetchImpl: typeof fetc
     const key = `${copyBaseName(f.name)}|${f.size}`;
     groups.set(key, [...(groups.get(key) ?? []), f]);
   }
-  let removed = 0;
+  const names: string[] = [];
   for (const group of groups.values()) {
     const kept = group.find(isPlayed);
     if (group.length < 2 || !kept) continue;
     for (const spare of group.filter((f) => !isPlayed(f))) {
       const a = await graph(`/v1.0/drives/${lib.driveId}/items/${encodeURIComponent(spare.id)}`, token.value, { method: 'DELETE' }, fetchImpl, base);
       if (!a || (a.status >= 400 && a.status !== 404)) continue;
-      removed++;
+      names.push(spare.name);
       await logAudit({ entityType: 'settings', entityId: LIBRARY_KEY, action: 'library_spare_copy_removed', actor: SYSTEM, details: { name: spare.name, size: spare.size, keptName: kept.name } });
     }
   }
-  await prisma.setting.upsert({ where: { key: SPARE_KEY }, create: { key: SPARE_KEY, value: { at: new Date(now).toISOString(), removed } }, update: { value: { at: new Date(now).toISOString(), removed } } });
-  return removed;
+  const value = { at: new Date(now).toISOString(), removed: names.length, names: names.slice(0, 50) };
+  await prisma.setting.upsert({ where: { key: SPARE_KEY }, create: { key: SPARE_KEY, value }, update: { value } });
+  return names.length;
 }
