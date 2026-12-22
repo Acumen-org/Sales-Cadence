@@ -4,8 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { prisma } from '@/lib/db';
 import { resetDb, seedBasics, type Basics } from './helpers/db';
 import { getSettings, invalidateSettingsCache, isExternalEmail, saveSettingsSection } from '@/lib/settings';
-import { addTeamsAttendees, attendanceForFile, backfillTeamsAttendance, isNotetaker, recordsFrom, reportFor, teamsAttendanceStatus } from '@/lib/meetings/teams-attendance';
-import { afterMeetingChange } from '@/lib/meetings/create';
+import { addTeamsAttendees, attendanceForFile, attendanceForLink, backfillTeamsAttendance, isNotetaker, recordsFrom, reportFor, teamsAttendanceStatus } from '@/lib/meetings/teams-attendance';
+import { afterMeetingChange, attendanceSkip } from '@/lib/meetings/create';
 import { resetGraphThrottle } from '@/lib/meetings/sharepoint-player';
 import { env } from '@/lib/env';
 
@@ -184,6 +184,46 @@ describe('a saved meeting gets who was there from Teams', () => {
     await prisma.meeting.update({ where: { id: m.id }, data: { sourceUrl: `${SHARING}&x=2` } });
     await prisma.meetingAttendee.deleteMany({ where: { meetingId: m.id, name: 'Nina Guest' } });
     expect(await addTeamsAttendees(m.id, null, { onlyIfNotDone: true })).toEqual({ ok: true, added: ['Nina Guest'], listed: 7 });
+  });
+
+  it('fills the form when the link is pasted: our team and the prospects, the rest named for the save', async () => {
+    vi.stubGlobal('fetch', graph(ALL).impl);
+    const r = await attendanceForLink(SHARING, { by: { id: b.users.alisa.id, name: 'Alisa' }, bookedById: null, teamIds: [] });
+    expect(r).toMatchObject({ ok: true, listed: 7 });
+    if (!r.ok) throw new Error('no list');
+    expect(r.team.map((t) => t.name).sort()).toEqual(['Alisa Marsh', 'Karson Reed']);
+    expect(r.prospects).toEqual([expect.objectContaining({ personId: 'p-lloyd', name: 'Lloyd Banks', companyName: 'Harbor Capital' })]);
+    expect(r.others.sort()).toEqual(['Dial-in Guest', 'Nina Guest', 'Sam Colleague']);
+    // Nothing is saved but the ask itself.
+    expect(await prisma.meeting.count()).toBe(0);
+    expect(await prisma.auditLog.findFirst({ where: { entityId: 'pasted-link', action: 'teams_attendance_fetch' } })).toMatchObject({ details: expect.objectContaining({ outcome: 'given', people: 8 }) });
+  });
+
+  it('says why the form gets nobody from Teams', async () => {
+    vi.stubGlobal('fetch', graph(ALL).impl);
+    // S01: Leigh was not on the call, and nobody else is named yet.
+    expect(await attendanceForLink(SHARING, { by: { id: b.users.leigh.id, name: 'Leigh' }, bookedById: null, teamIds: [] })).toEqual({ ok: false, why: expect.stringContaining('nobody named on this form so far') });
+    // Booked by Alisa, who was: the list is used.
+    expect(await attendanceForLink(SHARING, { by: { id: b.users.leigh.id, name: 'Leigh' }, bookedById: b.users.alisa.id, teamIds: [] })).toMatchObject({ ok: true });
+    vi.stubGlobal('fetch', graph(ALL, { getAllTranscripts: { body: { value: [] } } }).impl);
+    expect(await attendanceForLink(SHARING, { by: { id: b.users.alisa.id, name: 'Alisa' }, bookedById: null, teamIds: [] })).toEqual({ ok: false, why: expect.stringContaining('finds a call by its transcript') });
+    // Not allowed to ask: Settings says why, the form says nothing.
+    await signIn();
+    vi.stubGlobal('fetch', graph(['Files.Read.All', 'OnlineMeetingTranscript.Read.All']).impl);
+    expect(await attendanceForLink(SHARING, { by: { id: b.users.alisa.id, name: 'Alisa' }, bookedById: null, teamIds: [] })).toEqual({ ok: false, why: null });
+  });
+
+  it('leaves off after the save whoever the form showed from Teams and was taken off; the button adds them back', async () => {
+    vi.stubGlobal('fetch', graph(ALL).impl);
+    const m = await meeting();
+    await prisma.meeting.update({ where: { id: m.id }, data: attendanceSkip(SHARING, { userIds: [b.users.karson.id], personIds: ['p-lloyd'] }) });
+    expect(await addTeamsAttendees(m.id, null, { onlyIfNotDone: true })).toEqual({ ok: true, added: ['Sam Colleague', 'Nina Guest', 'Dial-in Guest'], listed: 7 });
+    expect(await addTeamsAttendees(m.id, { id: b.users.alisa.id, name: 'Alisa' })).toEqual({ ok: true, added: ['Karson Reed', 'Lloyd Banks'], listed: 7 });
+    // Kept for the link it was read for: a new link's list is read whole.
+    const other = await meeting({ sourceUrl: `${SHARING}&x=2` });
+    await prisma.meeting.update({ where: { id: other.id }, data: attendanceSkip(SHARING, { userIds: [b.users.karson.id], personIds: [] }) });
+    expect((await addTeamsAttendees(other.id, null, { onlyIfNotDone: true }))).toMatchObject({ ok: true, added: expect.arrayContaining(['Karson Reed']) });
+    expect(attendanceSkip(SHARING, { userIds: [], personIds: [] })).toEqual({});
   });
 
   it('runs after a meeting is saved', async () => {
