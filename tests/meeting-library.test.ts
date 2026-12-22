@@ -278,6 +278,8 @@ describe('no recording twice in the library (owner, 22 Dec 2026)', () => {
     expect(await removeSpareCopies(now, ms.impl)).toBe(2);
     expect(ms.calls.filter((c) => c.method === 'DELETE' && !c.url.includes('/items/probe')).map((c) => c.url).sort()).toEqual(['https://graph.microsoft.com/v1.0/drives/lib-drive/items/spare-a', 'https://graph.microsoft.com/v1.0/drives/lib-drive/items/spare-d1']);
     expect(await prisma.auditLog.count({ where: { action: 'library_spare_copy_removed' } })).toBe(2);
+    // Settings shows when it ran and what it took out.
+    expect((await libraryCounts()).spare).toMatchObject({ removed: 2, names: expect.arrayContaining(['A-Meeting Recording.mp4', 'D 1.mp4']) });
     // Not again the same day.
     expect(await removeSpareCopies(now + 3_600_000, ms.impl)).toBeNull();
   });
