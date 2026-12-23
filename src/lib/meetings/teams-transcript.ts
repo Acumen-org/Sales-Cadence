@@ -28,6 +28,12 @@ import { pushMeetingToCrm } from './crm';
  */
 
 const TRANSCRIPT_ROLE = 'OnlineMeetingTranscript.Read.All';
+/**
+ * Lets Cadence find a call that has no transcript, through Microsoft's list of the organizer's
+ * recordings (owner, 23 Dec 2026). Not needed for anything else: without it a call is found through
+ * its transcript only.
+ */
+const RECORDING_ROLE = 'OnlineMeetingRecording.Read.All';
 const REFUSED = 'teamsTranscriptRefused';
 const TIMEOUT_MS = 10_000;
 /**
@@ -46,6 +52,8 @@ const HOUR = 3_600_000;
 
 export const graphUrl = () => env().MICROSOFT_GRAPH_URL.replace(/\/+$/, '');
 export const mayReadTranscripts = (roles: string[]) => roles.includes(TRANSCRIPT_ROLE);
+export const mayListRecordings = (roles: string[]) => roles.includes(RECORDING_ROLE);
+export const RECORDINGS_PERMISSION = RECORDING_ROLE;
 
 /** `wide`: the refusal applies to every transcript (S04), not only to this recording or organizer. */
 type Answer = { text: string } | { refused: string; wide: boolean } | null;
@@ -92,41 +100,44 @@ export async function driveOwner(driveId: string, token: string, fetchImpl: type
   return answer?.status === 200 && typeof owner === 'string' ? owner : null;
 }
 
-type Listed = { createdDateTime?: unknown; endDateTime?: unknown; transcriptContentUrl?: unknown; meetingId?: unknown };
+type Listed = { createdDateTime?: unknown; endDateTime?: unknown; transcriptContentUrl?: unknown; recordingContentUrl?: unknown; meetingId?: unknown };
+/** Which of Microsoft's lists an entry came from: a transcript's, or (for a call with none) a recording's. */
+type Kind = 'transcripts' | 'recordings';
 
 /** The transcript that started and ended with the recording, among one organizer's. */
 export function closestTranscript(list: Listed[], file: RecordingFile): string | null {
   return closestEntry(list, file)?.url ?? null;
 }
 
-/** The online meeting a transcript belongs to: Graph says so, or its content address does. */
-const meetingIdOf = (t: { url: string; meetingId: unknown }) => (typeof t.meetingId === 'string' && t.meetingId ? t.meetingId : /\/onlineMeetings\/([^/]+)\/transcripts\//.exec(t.url)?.[1] ?? null);
+/** The online meeting a transcript or a recording belongs to: Graph says so, or its content address does. */
+const meetingIdOf = (t: { url: string; meetingId: unknown }) => (typeof t.meetingId === 'string' && t.meetingId ? t.meetingId : /\/onlineMeetings\/([^/]+)\/(?:transcripts|recordings)\//.exec(t.url)?.[1] ?? null);
 
 /**
  * What the match saw, for the audit (and so Activity): how many transcripts Microsoft listed, how many
  * fitted, and for the nearest in length how long after the file's date it started and how far its
- * length was from the video's.
+ * length was from the video's. `of`: recordings, when the list was of recordings (a call with no transcript).
  */
-export type MatchNote = { listed: number; fitted: number; nearestStartedAfterSavedS?: number; nearestLengthOffS?: number };
+export type MatchNote = { listed: number; fitted: number; nearestStartedAfterSavedS?: number; nearestLengthOffS?: number; of?: 'recordings' };
 
-function closestEntry(list: Listed[], file: RecordingFile, notes: MatchNote[] = []): { url: string; meetingId: unknown } | null {
+function closestEntry(list: Listed[], file: RecordingFile, notes: MatchNote[] = [], kind: Kind = 'transcripts'): { url: string; meetingId: unknown } | null {
   const saved = new Date(file.createdAt).getTime();
   const fits: { url: string; meetingId: unknown }[] = [];
   let nearest: { startedAfter: number; lengthOff: number } | null = null;
   for (const t of list) {
     const from = new Date(String(t.createdDateTime ?? '')).getTime();
     const to = new Date(String(t.endDateTime ?? t.createdDateTime ?? '')).getTime();
-    if (typeof t.transcriptContentUrl !== 'string' || !Number.isFinite(from) || !Number.isFinite(to)) continue;
+    const url = kind === 'recordings' ? t.recordingContentUrl : t.transcriptContentUrl;
+    if (typeof url !== 'string' || !Number.isFinite(from) || !Number.isFinite(to)) continue;
     const startedAfter = from - saved;
     const lengthOff = file.durationMs ? (to - from) - file.durationMs : Number.NaN;
     if (!nearest || (Number.isFinite(lengthOff) && Math.abs(lengthOff) < Math.abs(nearest.lengthOff))) nearest = { startedAfter, lengthOff };
     // S05: without the video's length nothing tells this call from a neighbouring one.
     if (!file.durationMs || Math.abs(lengthOff) > LENGTH_WINDOW_MS) continue;
     if (Math.abs(startedAfter) > START_WINDOW_MS) continue;
-    fits.push({ url: t.transcriptContentUrl, meetingId: t.meetingId });
+    fits.push({ url, meetingId: t.meetingId });
   }
   const sec = (ms: number) => (Number.isFinite(ms) ? Math.round(ms / 1000) : undefined);
-  notes.push({ listed: list.length, fitted: fits.length, ...(nearest ? { nearestStartedAfterSavedS: sec(nearest.startedAfter), nearestLengthOffS: sec(nearest.lengthOff) } : {}) });
+  notes.push({ listed: list.length, fitted: fits.length, ...(nearest ? { nearestStartedAfterSavedS: sec(nearest.startedAfter), nearestLengthOffS: sec(nearest.lengthOff) } : {}), ...(kind === 'recordings' ? { of: 'recordings' as const } : {}) });
   // S05: two calls of the same length around the recording: which one is it cannot be told, so neither.
   return fits.length === 1 ? fits[0] : null;
 }
@@ -153,11 +164,18 @@ async function transcriptContent(url: string, token: string, fetchImpl: typeof f
  * The Teams meeting a recording was made in, found through its transcript (S05): its organizer (the
  * one whose transcripts listed it), its online meeting id, the transcript's address, and whose
  * OneDrive the recording sits in. The attendance list is found the same way (teams-attendance.ts).
+ * `transcriptUrl` is null for a call found through its recording: it has no transcript.
  */
-export type TeamsMeeting = { organizerId: string; meetingId: string | null; transcriptUrl: string; owner: string | null };
+export type TeamsMeeting = { organizerId: string; meetingId: string | null; transcriptUrl: string | null; owner: string | null };
 
-/** Asked of the recording's OneDrive owner first, then of anyone else who may have organized it (the team on the call). */
-export async function findTeamsMeeting(file: RecordingFile, organizers: string[], token: string, fetchImpl: typeof fetch = fetch, base = graphUrl(), notes: MatchNote[] = []): Promise<TeamsMeeting | { refused: string; wide: boolean } | null> {
+/**
+ * Asked of the recording's OneDrive owner first, then of anyone else who may have organized it (the
+ * team on the call). `recordings`: when no transcript matches, the same people's recordings are
+ * asked too (the app holds OnlineMeetingRecording.Read.All), so a call recorded without a transcript
+ * is found as well. A recordings answer that is not a list is no refusal: the call is simply not
+ * found that way.
+ */
+export async function findTeamsMeeting(file: RecordingFile, organizers: string[], token: string, fetchImpl: typeof fetch = fetch, base = graphUrl(), notes: MatchNote[] = [], opts: { recordings?: boolean } = {}): Promise<TeamsMeeting | { refused: string; wide: boolean } | null> {
   const owner = await driveOwner(file.driveId, token, fetchImpl, base);
   const ids = [...new Set([owner, ...organizers].filter((id): id is string => Boolean(id)))];
   // The file is dated when the recording starts (S05): look two hours either side of the call.
@@ -182,6 +200,16 @@ export async function findTeamsMeeting(file: RecordingFile, organizers: string[]
     if (!found) continue;
     return { organizerId: id, meetingId: meetingIdOf(found), transcriptUrl: found.url, owner };
   }
+  if (opts.recordings) {
+    for (const id of ids) {
+      const user = encodeURIComponent(id);
+      const listed = await getJson(`${base}/v1.0/users/${user}/onlineMeetings/getAllRecordings(meetingOrganizerUserId='${user}',startDateTime=${from},endDateTime=${to})`, token, fetchImpl);
+      if (listed?.status !== 200) continue;
+      const found = closestEntry((listed.body.value as Listed[] | undefined) ?? [], file, notes, 'recordings');
+      const meetingId = found ? meetingIdOf(found) : null;
+      if (meetingId) return { organizerId: id, meetingId, transcriptUrl: null, owner };
+    }
+  }
   return lastRefusal;
 }
 
@@ -193,7 +221,7 @@ export async function findTeamsMeeting(file: RecordingFile, organizers: string[]
 export async function transcriptForFile(file: RecordingFile, organizers: string[], token: string, fetchImpl: typeof fetch = fetch, base = graphUrl(), notes: MatchNote[] = []): Promise<Answer> {
   const found = await findTeamsMeeting(file, organizers, token, fetchImpl, base, notes);
   if (!found || 'refused' in found) return found;
-  return transcriptContent(found.transcriptUrl, token, fetchImpl);
+  return found.transcriptUrl ? transcriptContent(found.transcriptUrl, token, fetchImpl) : null;
 }
 
 /**

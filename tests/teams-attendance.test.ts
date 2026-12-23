@@ -7,6 +7,7 @@ import { getSettings, invalidateSettingsCache, isExternalEmail, saveSettingsSect
 import { addTeamsAttendees, attendanceForFile, attendanceForLink, backfillTeamsAttendance, isNotetaker, recordsFrom, reportFor, teamsAttendanceStatus } from '@/lib/meetings/teams-attendance';
 import { afterMeetingChange, attendanceSkip } from '@/lib/meetings/create';
 import { resetGraphThrottle } from '@/lib/meetings/sharepoint-player';
+import { triedLines, type AttendanceProblem } from '@/lib/meetings/teams-attendance-tickets';
 import { env } from '@/lib/env';
 
 /**
@@ -22,6 +23,8 @@ const item = { name: 'Alisa and Lloyd-20260811_150100-Meeting Recording.mp4', fi
 const transcript = { createdDateTime: '2026-08-11T15:01:30Z', endDateTime: '2026-08-11T15:30:40Z', meetingId: 'm', transcriptContentUrl: 'https://graph.example/v1.0/users/owner-1/onlineMeetings/m/transcripts/this-call/content' };
 const accessToken = (roles: string[]) => `h.${Buffer.from(JSON.stringify({ roles })).toString('base64url')}.s`;
 const ALL = ['Files.Read.All', 'OnlineMeetingTranscript.Read.All', 'OnlineMeetingArtifact.Read.All'];
+/** A call recorded without a transcript: Microsoft lists its recording, dated as the video is. */
+const recording = { createdDateTime: '2026-08-11T15:01:05Z', endDateTime: '2026-08-11T15:31:02Z', meetingId: 'm', recordingContentUrl: 'https://graph.example/v1.0/users/owner-1/onlineMeetings/m/recordings/r1/content' };
 
 // A weekly meeting: last week's occurrence and this one share the meeting id.
 const REPORTS = { value: [
@@ -101,6 +104,26 @@ describe('reading an attendance list', () => {
 
   it('hands the list to whoever asks: who is named only helps find the call (owner, 23 Dec 2026)', async () => {
     expect(await attendanceForFile(FILE, ['outsider-3'], 'tok', microsoft(routes()).impl, 'https://graph.example')).toMatchObject({ records: expect.any(Array) });
+  });
+
+  it('finds a call with no transcript through its recording, once the app may list recordings (owner, 23 Dec 2026)', async () => {
+    const noTranscript = { getAllTranscripts: { body: { value: [] } }, getAllRecordings: { body: { value: [recording] } } };
+    const ms = microsoft(routes(noTranscript));
+    const got = await attendanceForFile(FILE, [], 'tok', ms.impl, 'https://graph.example', [], { recordings: true });
+    expect(got && 'records' in got ? got.meeting : null).toEqual({ organizerId: 'owner-1', meetingId: 'm', transcriptUrl: null, owner: 'owner-1' });
+    expect(ms.asked.find((u) => u.includes('getAllRecordings'))).toBe("https://graph.example/v1.0/users/owner-1/onlineMeetings/getAllRecordings(meetingOrganizerUserId='owner-1',startDateTime=2026-08-11T13:01:00Z,endDateTime=2026-08-11T17:31:00Z)");
+    // Without the permission recordings are not asked: not found, as before.
+    const without = microsoft(routes(noTranscript));
+    expect(await attendanceForFile(FILE, [], 'tok', without.impl, 'https://graph.example')).toEqual({ missing: expect.stringContaining('no transcript that started'), cause: 'no_match' });
+    expect(without.asked.some((u) => u.includes('getAllRecordings'))).toBe(false);
+    // A refused recordings list is no refusal of the call: it is just not found that way.
+    const refused = microsoft(routes({ ...noTranscript, getAllRecordings: { status: 403, body: { error: { message: 'No application access policy found for this app.' } } } }));
+    expect(await attendanceForFile(FILE, [], 'tok', refused.impl, 'https://graph.example', [], { recordings: true })).toEqual({ missing: expect.stringContaining('no transcript or recording'), cause: 'no_match' });
+    // A transcript found first is used, and recordings are not asked.
+    const both = microsoft(routes({ getAllRecordings: { body: { value: [recording] } } }));
+    const first = await attendanceForFile(FILE, [], 'tok', both.impl, 'https://graph.example', [], { recordings: true });
+    expect(first && 'records' in first ? first.meeting.transcriptUrl : null).toBe(transcript.transcriptContentUrl);
+    expect(both.asked.some((u) => u.includes('getAllRecordings'))).toBe(false);
   });
 
   it('says why when there is no list to take, and passes on a refusal', async () => {
@@ -241,7 +264,27 @@ describe('a saved meeting gets who was there from Teams', () => {
     expect(await teamsAttendanceStatus()).toEqual({ fills: false, why: 'The app needs the OnlineMeetingArtifact.Read.All application permission' });
     await signIn();
     vi.stubGlobal('fetch', graph(ALL).impl);
+    expect(await teamsAttendanceStatus()).toEqual({ fills: true, note: 'Calls recorded without a Teams transcript are not found until the app holds the OnlineMeetingRecording.Read.All application permission.' });
+    await signIn();
+    vi.stubGlobal('fetch', graph([...ALL, 'OnlineMeetingRecording.Read.All']).impl);
     expect(await teamsAttendanceStatus()).toEqual({ fills: true, note: null });
+  });
+
+  it('fills a saved call recorded without a transcript once the app may list recordings, and the ticket says what was listed', async () => {
+    const noTranscript = { getAllTranscripts: { body: { value: [] } }, getAllRecordings: { body: { value: [recording] } } };
+    vi.stubGlobal('fetch', graph(ALL, noTranscript).impl);
+    const m = await meeting();
+    expect(await addTeamsAttendees(m.id)).toEqual({ ok: false, why: expect.stringContaining('no transcript that started') });
+    await signIn();
+    vi.stubGlobal('fetch', graph([...ALL, 'OnlineMeetingRecording.Read.All'], noTranscript).impl);
+    expect(await addTeamsAttendees(m.id)).toMatchObject({ ok: true, added: expect.arrayContaining(['Karson Reed', 'Lloyd Banks']) });
+    // Nothing near it in either list: the ticket names both.
+    const other = await meeting({ sourceUrl: `${SHARING}&x=2` });
+    vi.stubGlobal('fetch', graph([...ALL, 'OnlineMeetingRecording.Read.All'], { getAllTranscripts: { body: { value: [] } }, getAllRecordings: { body: { value: [] } } }).impl);
+    expect(await addTeamsAttendees(other.id)).toEqual({ ok: false, why: expect.stringContaining('no transcript or recording') });
+    const problem = (await prisma.meeting.findUniqueOrThrow({ where: { id: other.id } })).teamsAttendanceProblem as { match: { of?: string }[] };
+    expect(problem.match.map((n) => n.of ?? 'transcripts')).toEqual(expect.arrayContaining(['transcripts', 'recordings']));
+    expect(triedLines(problem as unknown as AttendanceProblem, 1)).toEqual(expect.arrayContaining(['Teams listed 0 transcripts around the recording; none started and ended with it.', 'Teams listed 0 recordings around the recording; none started and ended with it.']));
   });
 
   it('fills the list though nobody the meeting names was on the call (owner, 23 Dec 2026)', async () => {

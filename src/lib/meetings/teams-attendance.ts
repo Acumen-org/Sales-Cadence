@@ -3,7 +3,7 @@ import { logAudit, type AuditActor } from '../audit';
 import { microsoftConfig } from '../auth/microsoft';
 import { externalPeopleWhere } from '../internal-organizations';
 import { currentToken, graphThrottled, mayReadFiles, tooWideRoles, needsPlayer, noteFor, sharePointRecording, standingRefusal, type AppToken, type RecordingFile } from './sharepoint-player';
-import { ASK_AGAIN_MS, findTeamsMeeting, getJson, graphUrl, mayReadTranscripts, organizerIds, refusalIsWide, refusalText, type MatchNote, type TeamsMeeting } from './teams-transcript';
+import { ASK_AGAIN_MS, findTeamsMeeting, getJson, graphUrl, mayListRecordings, mayReadTranscripts, organizerIds, RECORDINGS_PERMISSION, refusalIsWide, refusalText, type MatchNote, type TeamsMeeting } from './teams-transcript';
 import { resolveAttendees, type AttendeeSelection } from './attendees';
 import { renumberProspects } from './numbering';
 import { accountOf, meetingCompany } from './account';
@@ -112,16 +112,19 @@ export type AttendanceAnswer =
   | { missing: string; cause: 'no_match' | 'no_list' }
   | null;
 
-const NO_MATCH = 'Cadence could not find the Teams meeting this recording was made in: Teams has no transcript that started and ended with it.';
+const noMatch = (recordings: boolean) => `Cadence could not find the Teams meeting this recording was made in: Teams has no transcript${recordings ? ' or recording' : ''} that started and ended with it.`;
 
-/** The attendance list of the meeting a recording was made in. `organizers` only help find the meeting. */
-export async function attendanceForFile(file: RecordingFile, organizers: string[], token: string, fetchImpl: typeof fetch = fetch, base = graphUrl(), notes: MatchNote[] = []): Promise<AttendanceAnswer> {
+/**
+ * The attendance list of the meeting a recording was made in. `organizers` only help find the meeting.
+ * `recordings`: a call with no transcript is looked for among the same people's recordings too.
+ */
+export async function attendanceForFile(file: RecordingFile, organizers: string[], token: string, fetchImpl: typeof fetch = fetch, base = graphUrl(), notes: MatchNote[] = [], opts: { recordings?: boolean } = {}): Promise<AttendanceAnswer> {
   const before = notes.length;
-  const found = await findTeamsMeeting(file, organizers, token, fetchImpl, base, notes);
+  const found = await findTeamsMeeting(file, organizers, token, fetchImpl, base, notes, opts);
   if (found && 'refused' in found) return found;
   // No organizer's list answered (an outage, timeouts): no answer, not "no meeting matches".
-  if (!found) return graphThrottled() || notes.length === before ? null : { missing: NO_MATCH, cause: 'no_match' };
-  if (!found.meetingId) return { missing: NO_MATCH, cause: 'no_match' };
+  if (!found) return graphThrottled() || notes.length === before ? null : { missing: noMatch(Boolean(opts.recordings)), cause: 'no_match' };
+  if (!found.meetingId) return { missing: noMatch(Boolean(opts.recordings)), cause: 'no_match' };
   const meeting = `${base}/v1.0/users/${encodeURIComponent(found.organizerId)}/onlineMeetings/${encodeURIComponent(found.meetingId)}`;
   const listed = await getJson(`${meeting}/attendanceReports`, token, fetchImpl);
   if (!listed) return null;
@@ -171,11 +174,13 @@ export async function teamsAttendanceStatus(): Promise<AttendanceStatus | null> 
   if (wider.length) return { fills: false, why: `The app holds ${wider.join(', ')}, which can change every file in the company, so Cadence reads no recording with it. An admin of Microsoft 365 removes it and grants Files.Read.All only` };
   if (!mayReadFiles(token.roles)) return { fills: false, why: 'The app needs the Files.Read.All application permission too, to read the recording' };
   const refused = await standingRefusal(token.roles, REFUSED);
-  if (refused === null) return { fills: true, note: null };
+  // Calls recorded without a transcript are found once the app may list recordings (owner, 23 Dec 2026).
+  const noRecordings = mayListRecordings(token.roles) ? null : `Calls recorded without a Teams transcript are not found until the app holds the ${RECORDINGS_PERMISSION} application permission.`;
+  if (refused === null) return { fills: true, note: noRecordings };
   // Only a refusal for every meeting stops it; one for a single organizer (one the Teams access policy
   // does not cover) is that call's answer, and the others are filled.
   const wide = (await standingRefusal(token.roles, REFUSED, true)) !== null;
-  return wide ? { fills: false, why: `Microsoft refused: ${refused}. Cadence asks again every hour.` } : { fills: true, note: `Microsoft refused the last call it was asked about: ${refused}. Other calls are filled in.` };
+  return wide ? { fills: false, why: `Microsoft refused: ${refused}. Cadence asks again every hour.` } : { fills: true, note: [`Microsoft refused the last call it was asked about: ${refused}. Other calls are filled in.`, noRecordings].filter(Boolean).join(' ') };
 }
 
 /** For Settings > Sign-in: how Who was there from Teams is going over the last thirty days. */
@@ -225,7 +230,8 @@ async function lookUp(meeting: { id: string; sourceUrl: string; bookedById: stri
   const team = [...new Set([meeting.bookedById, ...meeting.attendees.map((a) => a.userId)].filter((id): id is string => Boolean(id)))];
   const viewerIds = [...new Set([...team, meeting.createdById, by?.id].filter((id): id is string => Boolean(id)))];
   const notes: MatchNote[] = [];
-  let answer: AttendanceAnswer = await attendanceForFile(file, await organizerIds(team), token.value, fetch, graphUrl(), notes);
+  const recordings = { recordings: mayListRecordings(token.roles) };
+  let answer: AttendanceAnswer = await attendanceForFile(file, await organizerIds(team), token.value, fetch, graphUrl(), notes, recordings);
   // Fixing it first (owner, 17 Dec 2026): a recording not found among its own people's meetings may
   // have been organized by a pod colleague not named on it.
   // Only Microsoft's answer to the meeting's own people speaks for Settings (a pod colleague outside
@@ -244,7 +250,7 @@ async function lookUp(meeting: { id: string; sourceUrl: string; bookedById: stri
       if (more.length) {
         podAsked = true;
         const podNotes: MatchNote[] = [];
-        const fromPod = await attendanceForFile(file, await organizerIds(more), token.value, fetch, graphUrl(), podNotes);
+        const fromPod = await attendanceForFile(file, await organizerIds(more), token.value, fetch, graphUrl(), podNotes, recordings);
         // The pod found the call: its answer (the list, or why not) is the meeting's. Asked and not
         // there: noted, so the pod is not asked again for this link. No answer: asked again next time.
         if (fromPod && ('records' in fromPod || ('missing' in fromPod && fromPod.cause === 'no_list'))) answer = fromPod;
@@ -379,7 +385,8 @@ export async function attendanceForLink(raw: string, ask: { by: { id: string; na
   if (!file) return { ok: false, why: null };
   const team = [...new Set([ask.bookedById, ...ask.teamIds, ask.by.id].filter((id): id is string => Boolean(id)))];
   const notes: MatchNote[] = [];
-  let answer: AttendanceAnswer = await attendanceForFile(file, await organizerIds(team), token.value, fetch, graphUrl(), notes);
+  const recordings = { recordings: mayListRecordings(token.roles) };
+  let answer: AttendanceAnswer = await attendanceForFile(file, await organizerIds(team), token.value, fetch, graphUrl(), notes, recordings);
   await noteFor(REFUSED, answer, token.roles);
   // As after a save: a call not found among these people's meetings may be a pod colleague's.
   let podAsked = false;
@@ -387,7 +394,7 @@ export async function attendanceForLink(raw: string, ask: { by: { id: string; na
     const more = await podColleagues(ask.bookedById ?? ask.by.id, team);
     if (more.length) {
       podAsked = true;
-      const fromPod = await attendanceForFile(file, await organizerIds(more), token.value, fetch, graphUrl(), []);
+      const fromPod = await attendanceForFile(file, await organizerIds(more), token.value, fetch, graphUrl(), [], recordings);
       if (fromPod && ('records' in fromPod || ('missing' in fromPod && fromPod.cause === 'no_list'))) answer = fromPod;
     }
   }

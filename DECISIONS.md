@@ -1896,3 +1896,12 @@ The owner, asked why the list and the transcript were used only when someone the
 - **What stays:** every ask is in the audit log with who asked (`teams_transcript_fetch`, `teams_attendance_fetch`), the recording itself still plays only with the viewer's own access to the file, and the people a meeting names still help find the call (one of them may have organized it).
 - **Asked again when Booked by or the team changes:** when Teams has not found the call for a pasted link (or Microsoft did not answer), the form asks again once Booked by or our team on the call changes, after the picking settles. The call is looked for among the meetings of the recording's owner and of whoever the form names, so a recording kept in a shared library is found once its organizer is named.
 - **Held back before:** meetings whose transcript the old rule held back are asked once more by the hourly pass, whatever their age; attendance lists of the last thirty days are asked again on their usual schedule. Tickets raised for "nobody named was on the call" close themselves once the list is added.
+
+## Calls recorded without a Teams transcript (owner, 23 December 2026)
+
+Cadence found a Teams call only through its transcript, so a call recorded without transcription got no attendance list. The owner: "We can do that, just tell me what to do."
+
+- **The recordings list:** when no transcript matches, Cadence asks Microsoft for the same people's recordings (`getAllRecordings`, Graph v1.0) and matches one the way it matches a transcript (S05: the video's length within a minute, its start within five minutes of the file's date, exactly one). The call's meeting id then leads to its attendance list. Such a call has no transcript, so none is fetched.
+- **Needs one more permission:** `OnlineMeetingRecording.Read.All` (application), granted by a Microsoft 365 admin on the app Cadence signs in with. The Teams application access policy already in place for transcripts covers it (the policy is per app, not per API). Until it is granted Cadence never asks for recordings, and Settings > Sign-in > Teams attendance says what is missing; the line goes once it is granted.
+- **A refused recordings list is not a refusal:** it only means the call is not found that way. It never stops attendance lists or transcripts.
+- **Tickets** for a call not found say how many transcripts and recordings Teams listed around it.
