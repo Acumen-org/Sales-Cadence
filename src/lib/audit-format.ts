@@ -198,6 +198,34 @@ const TITLES: Record<string, string> = {
   enriched: 'Details enriched',
 };
 
+const teamsMins = (s: number) => `${s < 0 ? '-' : ''}${Math.floor(Math.abs(s) / 60)}:${String(Math.abs(s) % 60).padStart(2, '0')}`;
+
+/**
+ * S05: what a search for a recording's Teams call saw (teams-transcript.ts MatchNote), one field per
+ * list asked: how many transcripts or recordings Microsoft listed, how many fitted, and the nearest.
+ */
+function teamsMatchFields(raw: unknown): AuditField[] {
+  const match = Array.isArray(raw) ? (raw as Record<string, unknown>[]) : [];
+  const recordings = match.filter((m) => m.of === 'recordings').length;
+  const transcripts = match.length - recordings;
+  const seen = { transcripts: 0, recordings: 0 };
+  return match.map((m) => {
+    const kind = m.of === 'recordings' ? 'recordings' : 'transcripts';
+    const of = kind === 'recordings' ? recordings : transcripts;
+    seen[kind] += 1;
+    const label = kind === 'transcripts' && !recordings ? (of > 1 ? `Organizer ${seen[kind]}` : 'Teams listed') : `${kind === 'recordings' ? 'Recordings' : 'Transcripts'}${of > 1 ? `, organizer ${seen[kind]}` : ''}`;
+    const refused = num(m.refused);
+    if (Number.isFinite(refused)) return { label, value: `Microsoft would not list them (${refused})` };
+    const started = num(m.nearestStartedAfterSavedS);
+    const ended = num(m.nearestEndedBeforeSavedS);
+    const off = num(m.nearestLengthOffS);
+    const when = Number.isFinite(started) ? `, started ${teamsMins(Math.abs(started))} ${started < 0 ? 'before' : 'after'} the recording` : Number.isFinite(ended) ? `, ended ${teamsMins(ended)} before the file was saved` : '';
+    const near = Number.isFinite(off) ? `; nearest ${teamsMins(Math.abs(off))} ${off < 0 ? 'shorter' : 'longer'}${when}` : '';
+    const noun = kind === 'recordings' ? ['recording', 'recordings'] : ['transcript', 'transcripts'];
+    return { label, value: `${plural(num(m.listed) || 0, noun[0], noun[1])}, ${num(m.fitted) || 0} fitted${near}` };
+  });
+}
+
 export function describeAudit(action: string, details: Details, actorLabel: string | null, entityType?: string | null): AuditWords {
   const r = describe(action, details, actorLabel, entityType ?? null);
   return { ...r, known: r.known ?? true };
@@ -411,16 +439,7 @@ function describe(action: string, details: Details, actorLabel: string | null, e
       if (str(d.outcome)) fields.push({ label: 'Result', value: OUTCOMES[str(d.outcome)!] ?? words(str(d.outcome)!) });
       const video = num(d.videoS);
       if (Number.isFinite(video)) fields.push({ label: 'Video', value: mins(video) });
-      const match = Array.isArray(d.match) ? (d.match as Record<string, unknown>[]) : [];
-      match.forEach((m, i) => {
-        const label = match.length > 1 ? `Organizer ${i + 1}` : 'Teams listed';
-        const started = num(m.nearestStartedAfterSavedS);
-        const ended = num(m.nearestEndedBeforeSavedS);
-        const off = num(m.nearestLengthOffS);
-        const when = Number.isFinite(started) ? `, started ${mins(Math.abs(started))} ${started < 0 ? 'before' : 'after'} the recording` : Number.isFinite(ended) ? `, ended ${mins(ended)} before the file was saved` : '';
-        const near = Number.isFinite(off) ? `; nearest ${mins(Math.abs(off))} ${off < 0 ? 'shorter' : 'longer'}${when}` : '';
-        fields.push({ label, value: `${plural(num(m.listed) || 0, 'transcript', 'transcripts')}, ${num(m.fitted) || 0} fitted${near}` });
-      });
+      fields.push(...teamsMatchFields(d.match));
       return { title: `${titled ?? 'Teams transcript asked of Microsoft'}${by}`, fields };
     }
     case 'teams_attendance_fetch': {
@@ -429,6 +448,8 @@ function describe(action: string, details: Details, actorLabel: string | null, e
       if (str(d.outcome)) fields.push({ label: 'Result', value: OUTCOMES[str(d.outcome)!] ?? words(str(d.outcome)!) });
       const people = num(d.people);
       if (Number.isFinite(people)) fields.push({ label: 'On the list', value: plural(people, 'person', 'people') });
+      // What the search for the call saw, as for a transcript (24 Dec 2026).
+      fields.push(...teamsMatchFields(d.match));
       return { title: `${titled ?? 'Teams attendance list asked of Microsoft'}${by}`, fields };
     }
     case 'teams_attendees_added': {

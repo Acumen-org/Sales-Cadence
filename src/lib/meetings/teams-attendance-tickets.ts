@@ -87,8 +87,12 @@ export function triedLines(p: AttendanceProblem, tries: number, tz = workspaceTi
     const seen = p.cause === 'no_match' ? p.match.filter((m) => (what === 'recording') === (m.of === 'recordings')) : [];
     // Recordings are asked only when the app may list them: no line when they were not.
     if (!seen.length) continue;
-    const listed = seen.reduce((n, m) => n + (m.listed ?? 0), 0);
-    const offs = seen.map((m) => m.nearestLengthOffS).filter((s): s is number => typeof s === 'number' && Number.isFinite(s));
+    const refused = seen.filter((m) => m.refused);
+    if (refused.length) lines.push(`Microsoft would not list the ${what}s of ${refused.length} of the people asked (${[...new Set(refused.map((m) => m.refused))].join(', ')}).`);
+    const answered = seen.filter((m) => !m.refused);
+    if (!answered.length) continue;
+    const listed = answered.reduce((n, m) => n + (m.listed ?? 0), 0);
+    const offs = answered.map((m) => m.nearestLengthOffS).filter((s): s is number => typeof s === 'number' && Number.isFinite(s));
     const near = offs.length ? offs.reduce((a, b) => (Math.abs(b) < Math.abs(a) ? b : a)) : null;
     lines.push(`Teams listed ${listed} ${listed === 1 ? what : `${what}s`} around the recording; none started and ended with it${near !== null ? ` (the nearest was ${mins(near)} ${near < 0 ? 'shorter' : 'longer'} than the video)` : ''}.`);
   }

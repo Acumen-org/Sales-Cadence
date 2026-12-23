@@ -76,10 +76,24 @@ export function recordsFrom(value: unknown): AttendanceRecord[] {
 const NOTETAKER = /(note[\s-]?taker|read\.ai|fireflies|otter\.ai|fathom|tl;?dv|meetgeek|bluedot|meeting notes|recorder\b|\bbot\b)/i;
 /** The same apps when they join with an address of their own. */
 const NOTETAKER_DOMAINS = ['fireflies.ai', 'read.ai', 'otter.ai', 'fathom.video', 'tldv.io', 'meetgeek.ai', 'bluedothq.com', 'avoma.com', 'notta.ai', 'sembly.ai', 'supernormal.com', 'krisp.ai'];
+/**
+ * Letters from other alphabets that look like Latin ones, as Latin. Some note-taking apps join under
+ * a name spelled with them ("B\u0430rry'\u0455 N\u043et\u0435t\u0430k\u0435r", Cyrillic a, s, o, e), which reads as Notetaker
+ * but is not the word (24 Dec 2026). The migration 20261224120000 uses the same table.
+ */
+const LOOKALIKES: Record<string, string> = {
+  '\u0430': 'a', '\u0435': 'e', '\u043e': 'o', '\u0440': 'p', '\u0441': 'c', '\u0443': 'y', '\u0445': 'x', '\u0455': 's', '\u0456': 'i', '\u0458': 'j', '\u0501': 'd', '\u04bb': 'h', '\u04cf': 'l', '\u051b': 'q', '\u051d': 'w',
+  '\u0410': 'A', '\u0412': 'B', '\u0415': 'E', '\u041a': 'K', '\u041c': 'M', '\u041d': 'H', '\u041e': 'O', '\u0420': 'P', '\u0421': 'C', '\u0422': 'T', '\u0425': 'X', '\u0405': 'S', '\u0406': 'I', '\u0408': 'J',
+  '\u03b1': 'a', '\u03bf': 'o', '\u03c1': 'p', '\u03b9': 'i',
+  '\u0391': 'A', '\u0392': 'B', '\u0395': 'E', '\u0396': 'Z', '\u0397': 'H', '\u0399': 'I', '\u039a': 'K', '\u039c': 'M', '\u039d': 'N', '\u039f': 'O', '\u03a1': 'P', '\u03a4': 'T', '\u03a5': 'Y', '\u03a7': 'X',
+};
+const LOOKALIKE = new RegExp(`[${Object.keys(LOOKALIKES).join('')}]`, 'gu');
+/** A name as it reads: compatibility forms (bold or full-width letters) and look-alikes as plain Latin, hidden characters gone. */
+export const asItReads = (name: string) => name.normalize('NFKC').replace(/[\u200b-\u200f\u2060\ufeff\u00ad]/g, '').replace(LOOKALIKE, (c) => LOOKALIKES[c] ?? c);
 export const isNotetaker = (r: AttendanceRecord) => {
   const domain = r.email?.split('@')[1] ?? '';
   if (domain && NOTETAKER_DOMAINS.some((d) => domain === d || domain.endsWith(`.${d}`))) return true;
-  return !r.email && Boolean(r.name && NOTETAKER.test(r.name));
+  return !r.email && Boolean(r.name && NOTETAKER.test(asItReads(r.name)));
 };
 
 type Report = { id?: unknown; meetingStartDateTime?: unknown; meetingEndDateTime?: unknown };

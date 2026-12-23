@@ -8,6 +8,7 @@ import { addTeamsAttendees, attendanceForFile, attendanceForLink, backfillTeamsA
 import { afterMeetingChange, attendanceSkip } from '@/lib/meetings/create';
 import { resetGraphThrottle } from '@/lib/meetings/sharepoint-player';
 import { triedLines, type AttendanceProblem } from '@/lib/meetings/teams-attendance-tickets';
+import type { MatchNote } from '@/lib/meetings/teams-transcript';
 import { env } from '@/lib/env';
 
 /**
@@ -91,6 +92,17 @@ describe('reading an attendance list', () => {
     expect(rows.find((r) => r.name === 'Nina Guest') && isNotetaker(rows.find((r) => r.name === 'Nina Guest')!)).toBe(false);
   });
 
+  it('knows a note-taking app that spells its name with look-alike letters', () => {
+    const bot = (name: string) => isNotetaker({ name, email: null, microsoftId: null });
+    // Seen on production, 24 Dec 2026: Cyrillic a, s, o and e.
+    expect(bot("B\u0430rry'\u0455 N\u043et\u0435t\u0430k\u0435r")).toBe(true);
+    expect(bot('\u{1d40d}\u{1d428}\u{1d42d}\u{1d41e}\u{1d42d}\u{1d41a}\u{1d424}\u{1d41e}\u{1d42b}')).toBe(true);
+    expect(bot('Note\u200btaker')).toBe(true);
+    expect(bot('\u0424\u0438\u0440\u0435\u0444\u043b\u0430\u0439')).toBe(false);
+    expect(bot('\u0410\u043d\u043d\u0430 \u041f\u0435\u0442\u0440\u043e\u0432\u0430')).toBe(false);
+    expect(bot('Ren\u00e9e Nakamura')).toBe(false);
+  });
+
   it('follows the pages of a long list, and only to Graph', async () => {
     const ms = microsoft(routes());
     const got = await attendanceForFile(FILE, [], 'tok', ms.impl, 'https://graph.example');
@@ -118,7 +130,19 @@ describe('reading an attendance list', () => {
     expect(without.asked.some((u) => u.includes('getAllRecordings'))).toBe(false);
     // A refused recordings list is no refusal of the call: it is just not found that way.
     const refused = microsoft(routes({ ...noTranscript, getAllRecordings: { status: 403, body: { error: { message: 'No application access policy found for this app.' } } } }));
-    expect(await attendanceForFile(FILE, [], 'tok', refused.impl, 'https://graph.example', [], { recordings: true })).toEqual({ missing: expect.stringContaining('no transcript or recording'), cause: 'no_match' });
+    const refusedNotes: MatchNote[] = [];
+    expect(await attendanceForFile(FILE, [], 'tok', refused.impl, 'https://graph.example', refusedNotes, { recordings: true })).toEqual({ missing: expect.stringContaining('no transcript or recording'), cause: 'no_match' });
+    // But said, for Activity and the ticket (24 Dec 2026).
+    expect(refusedNotes).toContainEqual({ listed: 0, fitted: 0, of: 'recordings', refused: 403 });
+    expect(triedLines({ cause: 'no_match', why: 'x', url: SHARING, since: FILE.createdAt, at: FILE.createdAt, organizers: [], widened: false, match: refusedNotes }, 1)).toEqual(expect.arrayContaining(['Microsoft would not list the recordings of 1 of the people asked (403).']));
+    expect(triedLines({ cause: 'no_match', why: 'x', url: SHARING, since: FILE.createdAt, at: FILE.createdAt, organizers: [], widened: false, match: refusedNotes }, 1).some((l) => l.startsWith('Teams listed 0 recordings'))).toBe(false);
+    const { describeAudit } = await import('@/lib/audit-format');
+    expect(describeAudit('teams_attendance_fetch', { outcome: 'missing', match: [{ listed: 2, fitted: 0, nearestStartedAfterSavedS: 90, nearestLengthOffS: -75 }, { listed: 1, fitted: 0, of: 'recordings', nearestStartedAfterSavedS: -30, nearestLengthOffS: 400 }, { listed: 0, fitted: 0, of: 'recordings', refused: 403 }] }, 'Rahul', 'meeting').fields).toEqual([
+      { label: 'Result', value: 'No attendance list' },
+      { label: 'Transcripts', value: '2 transcripts, 0 fitted; nearest 1:15 shorter, started 1:30 after the recording' },
+      { label: 'Recordings, organizer 1', value: '1 recording, 0 fitted; nearest 6:40 longer, started 0:30 before the recording' },
+      { label: 'Recordings, organizer 2', value: 'Microsoft would not list them (403)' },
+    ]);
     // A transcript found first is used, and recordings are not asked.
     const both = microsoft(routes({ getAllRecordings: { body: { value: [recording] } } }));
     const first = await attendanceForFile(FILE, [], 'tok', both.impl, 'https://graph.example', [], { recordings: true });
@@ -162,6 +186,19 @@ describe('a saved meeting gets who was there from Teams', () => {
     attendees: data.withAlisa === false ? undefined : { create: [{ userId: b.users.alisa.id, name: 'Alisa Senior', email: b.users.alisa.email, external: false }] },
   } });
   const people = async (id: string) => (await prisma.meetingAttendee.findMany({ where: { meetingId: id }, orderBy: { name: 'asc' } })).map((a) => ({ name: a.name, user: a.userId, person: a.personId, prospect: a.prospect, external: a.external }));
+
+  it('takes off guests the look-alike note-taker got onto (migration 20261224120000)', async () => {
+    const m = await meeting();
+    const guest = (name: string, more: { email?: string; prospect?: boolean } = {}) => prisma.meetingAttendee.create({ data: { meetingId: m.id, name, external: true, ...more } });
+    await guest("Bаrry'ѕ Nоtеtаkеr");
+    await guest('Анна Петрова');
+    // Plain Latin is left alone: typed by someone, or from before; the fill already keeps such apps out.
+    await guest('Fireflies.ai Notetaker');
+    await guest('Nоtetaker with an address', { email: 'x@harborcap.com' });
+    const dir = fs.readdirSync(path.join(process.cwd(), 'prisma/migrations')).find((d) => d.startsWith('20261224120000_'))!;
+    await prisma.$executeRawUnsafe(fs.readFileSync(path.join(process.cwd(), 'prisma/migrations', dir, 'migration.sql'), 'utf8'));
+    expect((await people(m.id)).map((p) => p.name ?? '').sort()).toEqual(['Alisa Senior', 'Fireflies.ai Notetaker', 'Nоtetaker with an address', 'Анна Петрова'].sort());
+  });
 
   it('adds the team, the prospects and the guests it lacks, keeps whoever is there, and leaves out note-takers', async () => {
     const ms = graph(ALL);
