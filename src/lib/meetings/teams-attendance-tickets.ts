@@ -83,14 +83,14 @@ export function triedLines(p: AttendanceProblem, tries: number, tz = workspaceTi
     else lines.push('Looked for the call among the Teams meetings of the recording\'s owner.');
     if (p.widened && p.cause === 'no_match') lines.push('Also looked among the meetings of the booker\'s pod colleagues, in case one of them organized the call; it was not there either.');
   }
-  for (const of of ['transcript', 'recording'] as const) {
-    const seen = p.cause === 'no_match' ? p.match.filter((m) => (of === 'recording') === (m.of === 'recordings')) : [];
+  for (const what of ['transcript', 'recording'] as const) {
+    const seen = p.cause === 'no_match' ? p.match.filter((m) => (what === 'recording') === (m.of === 'recordings')) : [];
     // Recordings are asked only when the app may list them: no line when they were not.
     if (!seen.length) continue;
     const listed = seen.reduce((n, m) => n + (m.listed ?? 0), 0);
     const offs = seen.map((m) => m.nearestLengthOffS).filter((s): s is number => typeof s === 'number' && Number.isFinite(s));
     const near = offs.length ? offs.reduce((a, b) => (Math.abs(b) < Math.abs(a) ? b : a)) : null;
-    lines.push(`Teams listed ${listed} ${listed === 1 ? of : `${of}s`} around the recording; none started and ended with it${near !== null ? ` (the nearest was ${mins(near)} ${near < 0 ? 'shorter' : 'longer'} than the video)` : ''}.`);
+    lines.push(`Teams listed ${listed} ${listed === 1 ? what : `${what}s`} around the recording; none started and ended with it${near !== null ? ` (the nearest was ${mins(near)} ${near < 0 ? 'shorter' : 'longer'} than the video)` : ''}.`);
   }
   lines.push(`Last answer: ${p.why}`);
   return lines;
