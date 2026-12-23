@@ -35,9 +35,10 @@ import { closeGoneMeetingTickets, closeMeetingTickets, closeOtherLinkTickets, me
  *
  * Microsoft asks for the OnlineMeetingArtifact.Read.All application permission on the app the
  * sign-in uses, beside what transcripts already need (the meeting is found through its transcript).
- * S01 as for transcripts: the list is used only when someone from our side the meeting names (its
- * booker, its team, whoever added it or is asking) organized the meeting or is on the list. Every
- * ask is in the audit log.
+ * As for transcripts (owner, 23 December 2026: "anyone with Cadence can do it"), the list is used
+ * whoever the meeting names; that replaces Audit S01, which needed one of them on the call. The
+ * people it names still help find the call: one of them may have organized it. Every ask is in the
+ * audit log with who asked.
  */
 
 const ATTENDANCE_ROLE = 'OnlineMeetingArtifact.Read.All';
@@ -101,24 +102,20 @@ export function reportFor(reports: unknown, recordedAt: string): string | null {
   return fits[0]?.id ?? null;
 }
 
-/** Who will see the list: by Microsoft id and every address they use. */
-export type AttendanceViewer = { microsoftId: string | null; emails: string[] };
-
 type GraphError = { error?: { code?: unknown; message?: unknown; innerError?: { code?: unknown } } };
 const refusal = (body: unknown, status: number) => ({ refused: refusalText(body as GraphError, status), wide: refusalIsWide(body as GraphError, status) });
 
 export type AttendanceAnswer =
   | { records: AttendanceRecord[]; meeting: TeamsMeeting }
   | { refused: string; wide: boolean }
-  | { denied: string }
   /** Microsoft answered, and there is no list to take: said to whoever asked, asked again later. */
   | { missing: string; cause: 'no_match' | 'no_list' }
   | null;
 
 const NO_MATCH = 'Cadence could not find the Teams meeting this recording was made in: Teams has no transcript that started and ended with it.';
 
-/** The attendance list of the meeting a recording was made in, for these viewers (S01). */
-export async function attendanceForFile(file: RecordingFile, organizers: string[], token: string, viewers: AttendanceViewer[], fetchImpl: typeof fetch = fetch, base = graphUrl(), notes: MatchNote[] = []): Promise<AttendanceAnswer> {
+/** The attendance list of the meeting a recording was made in. `organizers` only help find the meeting. */
+export async function attendanceForFile(file: RecordingFile, organizers: string[], token: string, fetchImpl: typeof fetch = fetch, base = graphUrl(), notes: MatchNote[] = []): Promise<AttendanceAnswer> {
   const before = notes.length;
   const found = await findTeamsMeeting(file, organizers, token, fetchImpl, base, notes);
   if (found && 'refused' in found) return found;
@@ -145,11 +142,6 @@ export async function attendanceForFile(file: RecordingFile, organizers: string[
     // The token goes to Graph only: a next page anywhere else is not followed.
     next = typeof link === 'string' && link.startsWith(`${base}/`) ? link : null;
   }
-  // S01: only for someone on the meeting: its organizer, the recording's owner, or someone it lists.
-  const ids = new Set(records.map((r) => r.microsoftId).filter((id): id is string => Boolean(id)));
-  const addresses = new Set(records.map((r) => r.email).filter((e): e is string => Boolean(e)));
-  const onIt = viewers.some((v) => (v.microsoftId !== null && (v.microsoftId === found.organizerId || v.microsoftId === found.owner || ids.has(v.microsoftId))) || v.emails.some((e) => addresses.has(e)));
-  if (!onIt) return { denied: 'Nobody from our side on this meeting in Cadence (who booked it, the team on the call, who added it or is asking) was on its Teams attendance list.' };
   return { records, meeting: found };
 }
 
@@ -196,13 +188,6 @@ export async function teamsAttendanceCounts(now = new Date()): Promise<{ filled:
   return { filled, waiting: teams.length - filled, tickets };
 }
 
-/** The users who will see the list, by Microsoft id and every address they use. */
-async function viewersOf(userIds: string[]): Promise<AttendanceViewer[]> {
-  if (!userIds.length) return [];
-  const users = await prisma.user.findMany({ where: { id: { in: userIds } }, select: { microsoftId: true, email: true, aliases: true } });
-  return users.map((u) => ({ microsoftId: u.microsoftId, emails: [u.email, ...u.aliases].map((e) => e.trim().toLowerCase()).filter((e) => e.includes('@')) }));
-}
-
 type Who = { id: string; name?: string | null } | null;
 const actorOf = (by: Who): AuditActor => (by ? { type: 'USER', id: by.id, label: by.name ?? by.id } : { type: 'SYSTEM', label: 'Cadence' });
 
@@ -239,15 +224,13 @@ async function lookUp(meeting: { id: string; sourceUrl: string; bookedById: stri
   if (!file) return { cause: 'no_recording', why: 'Cadence could not read this recording in SharePoint, so it cannot tell which Teams meeting it is.', asked: !graphThrottled(), ...none };
   const team = [...new Set([meeting.bookedById, ...meeting.attendees.map((a) => a.userId)].filter((id): id is string => Boolean(id)))];
   const viewerIds = [...new Set([...team, meeting.createdById, by?.id].filter((id): id is string => Boolean(id)))];
-  const viewers = await viewersOf(viewerIds);
   const notes: MatchNote[] = [];
-  let answer: AttendanceAnswer = viewers.length ? await attendanceForFile(file, await organizerIds(team), token.value, viewers, fetch, graphUrl(), notes) : { denied: 'Nobody is named to see this attendance list.' };
+  let answer: AttendanceAnswer = await attendanceForFile(file, await organizerIds(team), token.value, fetch, graphUrl(), notes);
   // Fixing it first (owner, 17 Dec 2026): a recording not found among its own people's meetings may
-  // have been organized by a pod colleague not named on it. S01 still asks that someone named on the
-  // meeting be on the list.
+  // have been organized by a pod colleague not named on it.
   // Only Microsoft's answer to the meeting's own people speaks for Settings (a pod colleague outside
   // the access policy is no refusal of the app).
-  if (answer && !('denied' in answer)) await noteFor(REFUSED, answer, token.roles);
+  await noteFor(REFUSED, answer, token.roles);
   // Once per recording link (the pod can be twenty-odd asks), and the pod's answer is used only when
   // it is the list itself: otherwise the meeting's own answer says what is wrong.
   const was = (meeting.teamsAttendanceProblem ?? null) as Partial<AttendanceProblem> | null;
@@ -261,15 +244,15 @@ async function lookUp(meeting: { id: string; sourceUrl: string; bookedById: stri
       if (more.length) {
         podAsked = true;
         const podNotes: MatchNote[] = [];
-        const fromPod = await attendanceForFile(file, await organizerIds(more), token.value, viewers, fetch, graphUrl(), podNotes);
+        const fromPod = await attendanceForFile(file, await organizerIds(more), token.value, fetch, graphUrl(), podNotes);
         // The pod found the call: its answer (the list, or why not) is the meeting's. Asked and not
         // there: noted, so the pod is not asked again for this link. No answer: asked again next time.
-        if (fromPod && ('records' in fromPod || 'denied' in fromPod || ('missing' in fromPod && fromPod.cause === 'no_list'))) answer = fromPod;
+        if (fromPod && ('records' in fromPod || ('missing' in fromPod && fromPod.cause === 'no_list'))) answer = fromPod;
         else if (fromPod && 'missing' in fromPod && fromPod.cause === 'no_match') widened = true;
       }
     }
   }
-  const outcome = !answer ? 'none' : 'records' in answer ? 'given' : 'denied' in answer ? 'denied' : 'missing' in answer ? 'missing' : 'refused';
+  const outcome = !answer ? 'none' : 'records' in answer ? 'given' : 'missing' in answer ? 'missing' : 'refused';
   await logAudit({ entityType: 'meeting', entityId: meeting.id, action: 'teams_attendance_fetch', actor: actorOf(by), details: { outcome, viewers: viewerIds, driveId: file.driveId, recordedAt: file.createdAt, people: answer && 'records' in answer ? answer.records.length : null, podAsked, widened, match: notes } });
   if (answer && 'records' in answer) return { records: answer.records };
   const tried = { organizers: await namesOf(team), widened, match: notes };
@@ -279,7 +262,6 @@ async function lookUp(meeting: { id: string; sourceUrl: string; bookedById: stri
   // A refusal for every meeting is not this meeting's problem: not a try (Teams attendance as a whole gets the ticket).
   if ('refused' in answer && answer.wide) return { cause: null, why: `Microsoft refused: ${answer.refused}.`, asked: false, ...tried };
   if ('refused' in answer) return { cause: 'refused', why: `Microsoft refused: ${answer.refused}.`, asked: true, ...tried };
-  if ('denied' in answer) return { cause: 'denied', why: answer.denied, asked: true, ...tried };
   return { cause: answer.cause, why: answer.missing, asked: true, ...tried };
 }
 
@@ -378,14 +360,15 @@ function skipped(value: Prisma.JsonValue | null, url: string): { userIds: Set<st
 /** What the form takes from a pasted recording's attendance list, or why it takes nothing (null: nothing worth saying). */
 export type PastedAttendance =
   | { ok: true; team: TeamOption[]; prospects: ProspectOption[]; /** On the list, neither: added when the meeting is saved. */ others: string[]; listed: number }
-  | { ok: false; why: string | null };
+  /** `again`: someone named on the form later may find the call (one of them may have organized it), so the form asks again when Booked by or the team changes. */
+  | { ok: false; why: string | null; again?: true };
 
 /**
  * Who was there, from Teams, while the meeting is being added (owner, 23 Dec 2026): the colleagues
  * and the prospects the list names go into the form at once, to check before saving; guests are added
- * by the save. Nothing is written but the audit entry. S01 as after a save: the list is used only when
- * someone the form names (who adds it, who booked it, the team chosen so far) organized the call or
- * is on the list.
+ * by the save. Nothing is written but the audit entry. The call is looked for among the meetings of
+ * the recording's owner and of whoever the form names so far (who adds it, who booked it, the team
+ * chosen so far), then of the booker's pod; whoever asks gets the list.
  */
 export async function attendanceForLink(raw: string, ask: { by: { id: string; name?: string | null }; bookedById: string | null; teamIds: string[] }): Promise<PastedAttendance> {
   const token = await attendanceToken();
@@ -395,26 +378,25 @@ export async function attendanceForLink(raw: string, ask: { by: { id: string; na
   const file = found?.recording.file ?? null;
   if (!file) return { ok: false, why: null };
   const team = [...new Set([ask.bookedById, ...ask.teamIds, ask.by.id].filter((id): id is string => Boolean(id)))];
-  const viewers = await viewersOf(team);
   const notes: MatchNote[] = [];
-  let answer: AttendanceAnswer = await attendanceForFile(file, await organizerIds(team), token.value, viewers, fetch, graphUrl(), notes);
-  if (answer && !('denied' in answer)) await noteFor(REFUSED, answer, token.roles);
+  let answer: AttendanceAnswer = await attendanceForFile(file, await organizerIds(team), token.value, fetch, graphUrl(), notes);
+  await noteFor(REFUSED, answer, token.roles);
   // As after a save: a call not found among these people's meetings may be a pod colleague's.
   let podAsked = false;
   if (answer && 'missing' in answer && answer.cause === 'no_match') {
     const more = await podColleagues(ask.bookedById ?? ask.by.id, team);
     if (more.length) {
       podAsked = true;
-      const fromPod = await attendanceForFile(file, await organizerIds(more), token.value, viewers, fetch, graphUrl(), []);
-      if (fromPod && ('records' in fromPod || 'denied' in fromPod || ('missing' in fromPod && fromPod.cause === 'no_list'))) answer = fromPod;
+      const fromPod = await attendanceForFile(file, await organizerIds(more), token.value, fetch, graphUrl(), []);
+      if (fromPod && ('records' in fromPod || ('missing' in fromPod && fromPod.cause === 'no_list'))) answer = fromPod;
     }
   }
-  const outcome = !answer ? 'none' : 'records' in answer ? 'given' : 'denied' in answer ? 'denied' : 'missing' in answer ? 'missing' : 'refused';
+  const outcome = !answer ? 'none' : 'records' in answer ? 'given' : 'missing' in answer ? 'missing' : 'refused';
   await logAudit({ entityType: 'meeting', entityId: 'pasted-link', action: 'teams_attendance_fetch', actor: actorOf(ask.by), details: { outcome, viewers: team, driveId: file.driveId, recordedAt: file.createdAt, people: answer && 'records' in answer ? answer.records.length : null, podAsked, widened: false, match: notes } });
-  if (!answer) return { ok: false, why: 'Microsoft did not answer. Cadence asks again after you save.' };
+  if (!answer) return { ok: false, why: 'Microsoft did not answer. Cadence asks again after you save.', again: true };
   if ('refused' in answer) return { ok: false, why: null };
-  if ('denied' in answer) return { ok: false, why: 'Teams shows who was there only to someone on the call, and nobody named on this form so far was. Cadence asks again after you save, with who booked it and our team on the call.' };
-  if ('missing' in answer) return { ok: false, why: answer.cause === 'no_match' ? 'Cadence could not find this call in Teams: it finds a call by its transcript, and Teams has none that matches this recording. Add who was there yourself.' : `${answer.missing} Cadence asks again after you save.` };
+  if ('missing' in answer && answer.cause === 'no_match') return { ok: false, why: 'Cadence has not found this call in Teams yet. It looks again when you pick who booked it or our team on the call, and after you save.', again: true };
+  if ('missing' in answer) return { ok: false, why: `${answer.missing} Cadence asks again after you save.` };
 
   const listed = answer.records.filter((r) => !isNotetaker(r));
   const rows = await peopleOnList(listed, ask.by.id);

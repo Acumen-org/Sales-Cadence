@@ -39,6 +39,8 @@ export type MeetingFormValues = {
 type Filled = { title?: string; occurredAt?: string; transcript?: string; /** Who Teams' attendance list added to the form. */ people?: { userIds: string[]; personIds: string[] } };
 /** Who Teams' attendance list named for the link url, as the form showed them. */
 type Shown = { url: string; userIds: string[]; personIds: string[] };
+/** Who the form names from our side (Booked by and the team), as one key: Teams looks for the call among their meetings. */
+const namedOf = (p: PeopleValue) => [p.bookedById, ...p.team.map((t) => t.userId).sort()].join(',');
 
 /** Where a link that cannot play here opens. */
 const OPENS_IN: Record<string, string> = { TEAMS: 'Teams', ZOOM: 'Zoom', GOOGLE_MEET: 'Google Meet', SHAREPOINT: 'SharePoint', DRIVE: 'Google Drive' };
@@ -86,6 +88,9 @@ export function MeetingForm({ fos, initial, mode }: { fos: { id: string; name: s
   // What Teams' attendance list said, when it filled nothing or left people for the save.
   const [teamsNote, setTeamsNote] = useState<string | null>(null);
   const [shown, setShown] = useState<Shown | null>(null);
+  // Teams has not found the call yet for this link, asked with these people named: asked again once others are.
+  const [retry, setRetry] = useState<{ url: string; named: string } | null>(null);
+  const peopleAsk = useRef(0);
   // What the last link put in the form, so a later link can take back exactly that and nothing typed.
   const filled = useRef<Filled>({});
   const lastRead = useRef(initial.sourceUrl.trim());
@@ -127,15 +132,21 @@ export function MeetingForm({ fos, initial, mode }: { fos: { id: string; name: s
   /**
    * Who was there from the call's Teams attendance list (owner, 23 Dec 2026): our team and the prospects
    * go into the form at once, never removing anyone; guests are added when the meeting is saved. Says
-   * what happened either way.
+   * what happened either way. A call not found yet is asked again once Booked by or the team changes:
+   * one of them may have organized it.
    */
   const addAttendance = async (target: string, ticket: number) => {
+    const mine = ++peopleAsk.current;
+    const asked = namedOf(state.current.people);
+    setRetry(null);
+    setTeamsNote(null);
     setFetchingPeople(true);
     const a = await linkAttendanceAction(target, state.current.people.bookedById || null, state.current.people.team.map((x) => x.userId)).catch(() => null);
-    if (ticket !== latest.current) return;
+    // A new link, or a later ask for this one, answers instead.
+    if (ticket !== latest.current || mine !== peopleAsk.current) return;
     setFetchingPeople(false);
-    if (!a) { setTeamsNote('Cadence could not ask Teams who was there. It asks again after you save.'); return; }
-    if (!a.ok) { setTeamsNote(a.why); return; }
+    if (!a) { setRetry({ url: target, named: asked }); setTeamsNote('Cadence could not ask Teams who was there. It asks again after you save.'); return; }
+    if (!a.ok) { if (a.again) setRetry({ url: target, named: asked }); setTeamsNote(a.why); return; }
     const { team, prospects } = state.current.people;
     const newTeam = a.team.filter((t) => !team.some((x) => x.userId === t.userId));
     const newProspects = a.prospects.filter((p) => !prospects.some((x) => x.personId === p.personId));
@@ -169,6 +180,7 @@ export function MeetingForm({ fos, initial, mode }: { fos: { id: string; name: s
       takeBack(was.people);
       setShown(null);
       setTeamsNote(null);
+      setRetry(null);
       setFetchingPeople(false);
       filled.current = {};
       if (r.data.existingMeetingId) { setExisting(r.data.existingMeetingId); setSuggestion(null); setFilledNote([]); return; }
@@ -211,12 +223,20 @@ export function MeetingForm({ fos, initial, mode }: { fos: { id: string; name: s
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [url]);
 
+  // Booked by or the team changed after Teams did not find the call: asked again with them, once the picking settles.
+  const named = namedOf(people);
+  useEffect(() => {
+    if (!retry || retry.named === named || retry.url !== url.trim() || retry.url !== lastRead.current) return;
+    const timer = window.setTimeout(() => { void addAttendance(retry.url, latest.current); }, 800);
+    return () => window.clearTimeout(timer);
+  }, [named, retry, url]);
+
   const pasted = (text: string) => {
     const next = extractRecordingUrl(text);
     setUrl(next);
     if (looksLikeUrl(next)) read(next);
   };
-  const clearLink = () => { setUrl(''); setSuggestion(null); setError(null); setExisting(null); setFilledNote([]); takeBack(filled.current.people); filled.current = { ...filled.current, people: undefined }; setShown(null); setTeamsNote(null); setFetchingPeople(false); setFetchingTranscript(false); lastRead.current = ''; latest.current++; };
+  const clearLink = () => { setUrl(''); setSuggestion(null); setError(null); setExisting(null); setFilledNote([]); takeBack(filled.current.people); filled.current = { ...filled.current, people: undefined }; setShown(null); setTeamsNote(null); setRetry(null); setFetchingPeople(false); setFetchingTranscript(false); lastRead.current = ''; latest.current++; };
 
   const missing = [
     !notRecorded && !url.trim() && 'recording link',
