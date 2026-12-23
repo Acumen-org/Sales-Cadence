@@ -11,12 +11,12 @@ import { isAdmin, isPodLeader, canApproveMeeting, canCreateMeeting, canDeleteAny
 import { logAudit, userActor } from '../audit';
 import { inspectLink } from '../meetings/resolve-media';
 import { ATTENDEES_CHANGED, AttendeesChanged, attendeesKey, holdAttendees, type AttendeeSelection } from '../meetings/attendees';
-import { afterMeetingChange, createMeeting, meetingPeople as peopleOnMeeting, MeetingSchema } from '../meetings/create';
+import { afterMeetingChange, attendanceSkip, createMeeting, meetingPeople as peopleOnMeeting, MeetingSchema } from '../meetings/create';
 import { findProspects, findTeam, type ProspectOption, type TeamOption } from '../meetings/people-search';
 import { upcomingNumbers, type ProspectNumber } from '../meetings/numbering';
 import { meetingCompany } from '../meetings/account';
 import { transcriptForRecording, mayReadTranscripts } from '../meetings/teams-transcript';
-import { addTeamsAttendees } from '../meetings/teams-attendance';
+import { addTeamsAttendees, attendanceForLink, mayReadAttendance, type PastedAttendance } from '../meetings/teams-attendance';
 import { linkKey, linkNeedle, sameRecording } from '../meetings/link-key';
 import { pushMeetingToCrm, removeMeetingFromCrm } from '../meetings/crm';
 import { afterResponse } from '../engine/sync-out';
@@ -166,6 +166,8 @@ function attendeesMoved(formData: FormData, attendees: Parameters<typeof attende
   const opened = formData.get('attendeesKey');
   return typeof opened === 'string' && opened !== '' && opened !== attendeesKey(attendees);
 }
+/** Who the form filled in from Teams and was taken off before saving (teams-attendance.ts). */
+const teamsSkipOf = (formData: FormData) => ({ userIds: idList(formData, 'teamsSkipUsersJson'), personIds: idList(formData, 'teamsSkipPeopleJson') });
 const prospectsOf = (attendees: { personId: string | null; prospect: boolean }[]) => attendees.flatMap((a) => (a.prospect && a.personId ? [a.personId] : []));
 
 export async function createMeetingAction(formData: FormData): Promise<ActionResult> {
@@ -174,7 +176,7 @@ export async function createMeetingAction(formData: FormData): Promise<ActionRes
   const parsed = readForm(formData);
   if (!parsed.success) return { ok: false, error: issueText(parsed.error.issues) };
   // Saved by the one writer the Baserow import uses too (meetings/create.ts).
-  const saved = await createMeeting(parsed.data, { teamIds: idList(formData, 'teamJson'), prospectIds: idList(formData, 'prospectsJson') }, { user }, { numberCheckIds: idList(formData, 'numberChecksJson') });
+  const saved = await createMeeting(parsed.data, { teamIds: idList(formData, 'teamJson'), prospectIds: idList(formData, 'prospectsJson') }, { user }, { numberCheckIds: idList(formData, 'numberChecksJson'), teamsSkip: teamsSkipOf(formData) });
   if (!saved.ok) return saved;
   const { meeting, asked } = saved;
   revalidatePath('/meetings');
@@ -274,6 +276,8 @@ export async function updateMeetingAction(formData: FormData): Promise<ActionRes
         // A changed one invalidates any analysis.
         ...(transcriptChanged ? { transcript, transcriptFormat: transcript ? detectTranscriptFormat(transcript) : null, analysis: Prisma.DbNull, analysisStatus: 'NONE' as const, analysedAt: null, analysisModel: null, analysisError: null } : {}),
         ...approval.data,
+        // A new link: who the form filled in from its Teams list and was taken off stays off.
+        ...(sameLink ? {} : attendanceSkip(d.sourceUrl, teamsSkipOf(formData))),
         attendees: { create: attendees },
       },
     });
@@ -529,6 +533,8 @@ export type LinkSuggestion = {
   embedUrl: string | null;
   /** A Teams recording whose transcript Microsoft may hand over: the form asks for it next. */
   transcriptFromTeams: boolean;
+  /** Who was there can be read from the call's Teams attendance list (linkAttendanceAction). */
+  attendanceFromTeams: boolean;
   /** The link belongs to a meeting Cadence already has. */
   existingMeetingId?: string | null;
 };
@@ -549,7 +555,7 @@ export async function inspectMeetingLinkAction(raw: string, exceptMeetingId?: st
   const url = extractRecordingUrl(String(raw ?? ''));
   const link = parseMeetingLink(url);
   if (link.provider === 'OTHER' && link.note?.includes('does not look like a URL')) return { ok: false, error: link.note };
-  const base = { provider: link.provider, label: link.label, isJoinLink: link.isJoinLink, playsInline: Boolean(link.mediaUrl || link.embedUrl), mediaUrl: link.mediaUrl, embedUrl: link.embedUrl, transcriptFromTeams: false };
+  const base = { provider: link.provider, label: link.label, isJoinLink: link.isJoinLink, playsInline: Boolean(link.mediaUrl || link.embedUrl), mediaUrl: link.mediaUrl, embedUrl: link.embedUrl, transcriptFromTeams: false, attendanceFromTeams: false };
 
   // Already here: a meeting with this recording, by its link or by Cadence's copy of it in the
   // meeting recordings library, whenever it was. Same recording, not same page: one person's
@@ -577,7 +583,8 @@ export async function inspectMeetingLinkAction(raw: string, exceptMeetingId?: st
   const date = named ? page.date : recording?.date ?? page.date ?? null;
   const mediaUrl = page.mediaUrl ?? link.mediaUrl;
   const transcriptFromTeams = Boolean(!page.transcript && recording?.file && found && mayReadTranscripts(found.token.roles));
-  return { ok: true, data: { ...base, embedUrl, playsInline: Boolean(mediaUrl || embedUrl), title, date, mediaUrl, transcript: page.transcript, transcriptFromTeams } };
+  const attendanceFromTeams = Boolean(recording?.file && found && mayReadTranscripts(found.token.roles) && mayReadAttendance(found.token.roles));
+  return { ok: true, data: { ...base, embedUrl, playsInline: Boolean(mediaUrl || embedUrl), title, date, mediaUrl, transcript: page.transcript, transcriptFromTeams, attendanceFromTeams } };
 }
 
 /**
@@ -591,6 +598,19 @@ export async function linkTranscriptAction(raw: string, teamUserIds: string[] = 
   const found = await sharePointRecording(extractRecordingUrl(String(raw ?? '')));
   // S01: the transcript is for the user asking, and only when they were on that meeting; logged.
   return { ok: true, transcript: await transcriptForRecording(found?.recording.file ?? null, ids.success ? ids.data : [], { actor: userActor(user), viewerIds: [user.id] }) };
+}
+
+/**
+ * Who was there, from the Teams attendance list of a pasted recording (owner, 23 Dec 2026): the team
+ * and the prospects for the form to fill in, the rest named. Asked for the user and who the form names
+ * so far (S01, teams-attendance.ts).
+ */
+export async function linkAttendanceAction(raw: string, bookedById: string | null, teamUserIds: string[] = []): Promise<PastedAttendance> {
+  const user = await requireUser();
+  if (!canCreateMeeting(user)) return { ok: false, why: 'You cannot add meetings.' };
+  const ids = IdList.safeParse(teamUserIds);
+  const booker = typeof bookedById === 'string' && bookedById.trim() ? bookedById.trim().slice(0, 200) : null;
+  return attendanceForLink(extractRecordingUrl(String(raw ?? '')), { by: { id: user.id, name: user.name }, bookedById: booker, teamIds: ids.success ? ids.data : [] });
 }
 
 /**

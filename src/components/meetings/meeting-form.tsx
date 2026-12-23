@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import clsx from 'clsx';
 import { optionLabel } from '@/lib/twenty/labels';
 import { PRODUCTS } from '@/lib/workspace';
-import { createMeetingAction, inspectMeetingLinkAction, linkTranscriptAction, peopleFromTranscriptAction, updateMeetingAction, type LinkSuggestion, type ProspectOption, type TeamOption } from '@/lib/actions/meetings';
+import { createMeetingAction, inspectMeetingLinkAction, linkAttendanceAction, linkTranscriptAction, peopleFromTranscriptAction, updateMeetingAction, type LinkSuggestion, type ProspectOption, type TeamOption } from '@/lib/actions/meetings';
 import { extractRecordingUrl, parseMeetingLink, recordingLinkProblem } from '@/lib/meetings/providers';
 import { ActionForm } from '@/components/action-form';
 import { IconCheck, IconClose, IconExternal } from '@/components/icons';
@@ -36,7 +36,9 @@ export type MeetingFormValues = {
   attendeesKey?: string;
 };
 
-type Filled = { title?: string; occurredAt?: string; transcript?: string };
+type Filled = { title?: string; occurredAt?: string; transcript?: string; /** Who Teams' attendance list added to the form. */ people?: { userIds: string[]; personIds: string[] } };
+/** Who Teams' attendance list named for the link url, as the form showed them. */
+type Shown = { url: string; userIds: string[]; personIds: string[] };
 
 /** Where a link that cannot play here opens. */
 const OPENS_IN: Record<string, string> = { TEAMS: 'Teams', ZOOM: 'Zoom', GOOGLE_MEET: 'Google Meet', SHAREPOINT: 'SharePoint', DRIVE: 'Google Drive' };
@@ -80,6 +82,10 @@ export function MeetingForm({ fos, initial, mode }: { fos: { id: string; name: s
   const [existing, setExisting] = useState<string | null>(null);
   const [filledNote, setFilledNote] = useState<string[]>([]);
   const [fetchingTranscript, setFetchingTranscript] = useState(false);
+  const [fetchingPeople, setFetchingPeople] = useState(false);
+  // What Teams' attendance list said, when it filled nothing or left people for the save.
+  const [teamsNote, setTeamsNote] = useState<string | null>(null);
+  const [shown, setShown] = useState<Shown | null>(null);
   // What the last link put in the form, so a later link can take back exactly that and nothing typed.
   const filled = useRef<Filled>({});
   const lastRead = useRef(initial.sourceUrl.trim());
@@ -108,8 +114,36 @@ export function MeetingForm({ fos, initial, mode }: { fos: { id: string; name: s
     const { team, prospects } = state.current.people;
     const newTeam = found.team.filter((t) => !team.some((x) => x.userId === t.userId));
     const newProspects = found.prospects.filter((p) => !prospects.some((x) => x.personId === p.personId));
-    if (newTeam.length || newProspects.length) setPeople({ ...state.current.people, team: [...team, ...newTeam], prospects: [...prospects, ...newProspects] });
+    if (newTeam.length || newProspects.length) setPeople((p) => ({ ...p, team: [...p.team, ...newTeam.filter((t) => !p.team.some((x) => x.userId === t.userId))], prospects: [...p.prospects, ...newProspects.filter((n) => !p.prospects.some((x) => x.personId === n.personId))] }));
     return [...newTeam, ...newProspects].map((x) => x.name);
+  };
+
+  /** Takes out of Who was there whoever a link's attendance list put in, and nobody else. */
+  const takeBack = (was: Filled['people']) => {
+    if (!was || (!was.userIds.length && !was.personIds.length)) return;
+    setPeople((p) => ({ ...p, team: p.team.filter((t) => !was.userIds.includes(t.userId)), prospects: p.prospects.filter((x) => !was.personIds.includes(x.personId)) }));
+  };
+
+  /**
+   * Who was there from the call's Teams attendance list (owner, 23 Dec 2026): our team and the prospects
+   * go into the form at once, never removing anyone; guests are added when the meeting is saved. Says
+   * what happened either way.
+   */
+  const addAttendance = async (target: string, ticket: number) => {
+    setFetchingPeople(true);
+    const a = await linkAttendanceAction(target, state.current.people.bookedById || null, state.current.people.team.map((x) => x.userId)).catch(() => null);
+    if (ticket !== latest.current) return;
+    setFetchingPeople(false);
+    if (!a) { setTeamsNote('Cadence could not ask Teams who was there. It asks again after you save.'); return; }
+    if (!a.ok) { setTeamsNote(a.why); return; }
+    const { team, prospects } = state.current.people;
+    const newTeam = a.team.filter((t) => !team.some((x) => x.userId === t.userId));
+    const newProspects = a.prospects.filter((p) => !prospects.some((x) => x.personId === p.personId));
+    if (newTeam.length || newProspects.length) setPeople((p) => ({ ...p, team: [...p.team, ...newTeam.filter((t) => !p.team.some((x) => x.userId === t.userId))], prospects: [...p.prospects, ...newProspects.filter((n) => !p.prospects.some((x) => x.personId === n.personId))] }));
+    filled.current = { ...filled.current, people: { userIds: newTeam.map((t) => t.userId), personIds: newProspects.map((p) => p.personId) } };
+    setShown({ url: target, userIds: a.team.map((t) => t.userId), personIds: a.prospects.map((p) => p.personId) });
+    if (newTeam.length || newProspects.length) setFilledNote((n) => [...n, ...[...newTeam, ...newProspects].map((x) => x.name)]);
+    setTeamsNote(a.others.length ? `Also on the call, added when you save: ${a.others.join(', ')}.` : !a.team.length && !a.prospects.length ? 'Teams lists nobody Cadence can add for this call.' : null);
   };
 
   const read = (link: string) => {
@@ -132,6 +166,10 @@ export function MeetingForm({ fos, initial, mode }: { fos: { id: string; name: s
       if (was.title !== undefined && now.title === was.title) setTitle(initial.title);
       if (was.occurredAt !== undefined && now.occurredAt === was.occurredAt) setOccurredAt(initial.occurredAt);
       if (was.transcript !== undefined && now.transcript === was.transcript) setTranscript(initial.transcript);
+      takeBack(was.people);
+      setShown(null);
+      setTeamsNote(null);
+      setFetchingPeople(false);
       filled.current = {};
       if (r.data.existingMeetingId) { setExisting(r.data.existingMeetingId); setSuggestion(null); setFilledNote([]); return; }
       setSuggestion(r.data);
@@ -144,6 +182,8 @@ export function MeetingForm({ fos, initial, mode }: { fos: { id: string; name: s
       if (r.data.transcript && !transcriptNow.trim()) { setTranscript(put.transcript = r.data.transcript); note.push('transcript'); }
       filled.current = put;
       setFilledNote(note);
+      // Asked beside the transcript: both look for the same call in Teams.
+      const people = r.data.attendanceFromTeams ? addAttendance(target, ticket) : null;
       if (put.transcript) { const names = await addSpeakers(put.transcript); if (names.length && ticket === latest.current) setFilledNote((n) => [...n, ...names]); }
       if (r.data.transcriptFromTeams && !transcriptNow.trim()) {
         setFetchingTranscript(true);
@@ -158,6 +198,7 @@ export function MeetingForm({ fos, initial, mode }: { fos: { id: string; name: s
           if (names.length && ticket === latest.current) setFilledNote((n) => [...n, ...names]);
         }
       }
+      await people;
     });
   };
 
@@ -175,7 +216,7 @@ export function MeetingForm({ fos, initial, mode }: { fos: { id: string; name: s
     setUrl(next);
     if (looksLikeUrl(next)) read(next);
   };
-  const clearLink = () => { setUrl(''); setSuggestion(null); setError(null); setExisting(null); setFilledNote([]); lastRead.current = ''; latest.current++; };
+  const clearLink = () => { setUrl(''); setSuggestion(null); setError(null); setExisting(null); setFilledNote([]); takeBack(filled.current.people); filled.current = { ...filled.current, people: undefined }; setShown(null); setTeamsNote(null); setFetchingPeople(false); setFetchingTranscript(false); lastRead.current = ''; latest.current++; };
 
   const missing = [
     !notRecorded && !url.trim() && 'recording link',
@@ -254,6 +295,8 @@ export function MeetingForm({ fos, initial, mode }: { fos: { id: string; name: s
               {sharePointWithoutPlayer ? <div className="text-[13px] text-ink-600">Paste its embed code to play it here</div> : null}
               {filledNote.length ? <div className="text-[13px] text-ink-600">Filled in: {filledNote.join(', ')}</div> : null}
               {fetchingTranscript ? <div className="text-[13px] text-ink-600">Finding the transcript in Teams…</div> : null}
+              {fetchingPeople ? <div className="text-[13px] text-ink-600">Finding who was there in Teams…</div> : null}
+              {teamsNote ? <div className="text-[13px] text-ink-700">{teamsNote}</div> : null}
             </div>
           </div>
         ) : null}
@@ -296,6 +339,9 @@ export function MeetingForm({ fos, initial, mode }: { fos: { id: string; name: s
         <input type="hidden" name="transcript" value={transcript} />
         {initial.transcriptKey ? <input type="hidden" name="transcriptKey" value={initial.transcriptKey} /> : null}
         {initial.attendeesKey ? <input type="hidden" name="attendeesKey" value={initial.attendeesKey} /> : null}
+        {/* Who Teams named for this link and was taken off here: not added back after the save. */}
+        {shown && shown.url === url.trim() ? <input type="hidden" name="teamsSkipUsersJson" value={JSON.stringify(shown.userIds.filter((id) => !people.team.some((t) => t.userId === id)))} /> : null}
+        {shown && shown.url === url.trim() ? <input type="hidden" name="teamsSkipPeopleJson" value={JSON.stringify(shown.personIds.filter((id) => !people.prospects.some((p) => p.personId === id)))} /> : null}
         <button type="submit" className="btn-primary" disabled={(mode === 'create' && Boolean(existing)) || missing.length > 0 || invalid || Boolean(linkProblem)}>
           {mode === 'create' ? 'Add meeting' : 'Save changes'}
         </button>

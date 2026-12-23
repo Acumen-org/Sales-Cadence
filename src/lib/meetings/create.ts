@@ -101,6 +101,12 @@ export async function afterMeetingChange(meetingId: string | null, personIds: It
   });
 }
 
+/** Who the form filled in from this recording's Teams list and was taken off, kept with the link it was read for. */
+export function attendanceSkip(sourceUrl: string, skip: { userIds: string[]; personIds: string[] } | undefined): { teamsAttendanceSkip?: Prisma.InputJsonValue } {
+  if (!sourceUrl.trim() || !skip || (!skip.userIds.length && !skip.personIds.length)) return {};
+  return { teamsAttendanceSkip: { url: sourceUrl.trim(), userIds: skip.userIds, personIds: skip.personIds } };
+}
+
 /** Who adds the meeting: someone signed in, or a system (an import), which has no user. */
 export type MeetingAuthor =
   | { user: { id: string; name?: string | null; email?: string | null; role: Role; podIds: string[] } }
@@ -118,7 +124,7 @@ export async function createMeeting(
   d: MeetingFields,
   chosen: { teamIds: string[]; prospectIds: string[]; guests?: AttendeeSelection[] },
   by: MeetingAuthor,
-  opts: { numberCheckIds?: string[]; withMeeting?: (tx: Prisma.TransactionClient, meeting: Meeting) => Promise<void> } = {},
+  opts: { numberCheckIds?: string[]; withMeeting?: (tx: Prisma.TransactionClient, meeting: Meeting) => Promise<void>; /** Who the form filled in from Teams and was taken off (teams-attendance.ts). */ teamsSkip?: { userIds: string[]; personIds: string[] } } = {},
 ): Promise<CreateMeetingResult> {
   const user = 'user' in by ? by.user : null;
   if (!(await prisma.user.findFirst({ where: { id: d.bookedById, active: true, role: { in: ROLES_NEEDING_POD } }, select: { id: true } }))) return { ok: false, error: 'Choose who booked the meeting.' };
@@ -173,6 +179,7 @@ export async function createMeeting(
         transcriptFormat: transcript ? detectTranscriptFormat(transcript) : null,
         createdById: user?.id ?? null,
         ...approval.data,
+        ...attendanceSkip(d.sourceUrl, opts.teamsSkip),
         attendees: { create: attendees },
       },
     });

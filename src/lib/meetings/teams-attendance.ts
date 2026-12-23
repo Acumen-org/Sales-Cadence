@@ -10,6 +10,8 @@ import { accountOf, meetingCompany } from './account';
 import { declinedTwin } from './approval';
 import { pushMeetingToCrm } from './crm';
 import { Prisma } from '@prisma/client';
+import { ROLE_LABELS } from '../auth/rbac';
+import type { ProspectOption, TeamOption } from './people-search';
 import { closeGoneMeetingTickets, closeMeetingTickets, closeOtherLinkTickets, meetingTicket, teamsDownTicket, TICKET_AFTER_MS, TICKET_AFTER_TRIES, type AttendanceCause, type AttendanceProblem } from './teams-attendance-tickets';
 
 /**
@@ -329,6 +331,110 @@ export type AttendanceResult = { ok: true; added: string[]; listed: number } | {
 const lower = (s: string | null | undefined) => (s ? s.trim().toLowerCase() : '');
 
 /**
+ * Who on an attendance list is who in Cadence: a colleague (by Microsoft id, address or alias, then
+ * by exact name), a prospect (in the CRM and outside the team, S13), or a guest. `hostUserId` is
+ * whoever adds the meeting. Used after a save and by the form when a link is pasted, so both read a
+ * list the same way.
+ */
+async function peopleOnList(listed: AttendanceRecord[], hostUserId: string | null) {
+  // A colleague is found by their Microsoft id too, whatever address Teams shows for them.
+  const msIds = [...new Set(listed.map((r) => r.microsoftId).filter((id): id is string => Boolean(id)))];
+  const byMicrosoft = new Map(msIds.length ? (await prisma.user.findMany({ where: { microsoftId: { in: msIds }, active: true }, select: { id: true, microsoftId: true } })).map((u) => [u.microsoftId!, u.id]) : []);
+  const selections: AttendeeSelection[] = listed.map((r) => ({ userId: (r.microsoftId && byMicrosoft.get(r.microsoftId)) || null, name: r.name, email: r.email }));
+  // Only people with access to Cadence are found by address (attendees.ts); a colleague without it
+  // stays on our side by name and address.
+  const resolved = (await resolveAttendees(selections, hostUserId))
+    // Someone who joined without an address or a record in Cadence is from outside.
+    .map((a) => (!a.userId && !a.personId && !a.email ? { ...a, external: true } : a));
+  // A colleague whose Teams address is neither their login nor an alias is the one active user of
+  // exactly that name, as a transcript's speakers are matched; never guessed beyond that.
+  const unmatched = [...new Set(resolved.flatMap((a) => (!a.userId && !a.external && a.name ? [a.name] : [])))];
+  const named = unmatched.length ? await prisma.user.findMany({ where: { active: true, OR: unmatched.map((n) => ({ name: { equals: n, mode: 'insensitive' as const } })) }, select: { id: true, name: true, email: true } }) : [];
+  // `teamsEmail`: the address Teams gave, kept to find someone already on the meeting under it.
+  const entries = resolved.map((a) => {
+    const base = { ...a, teamsEmail: a.email };
+    if (a.userId || a.external || !a.name) return base;
+    const same = named.filter((u) => lower(u.name) === lower(a.name));
+    return same.length === 1 ? { ...base, userId: same[0].id, name: same[0].name, email: same[0].email, personId: null, host: same[0].id === hostUserId } : base;
+  });
+
+  // S13: a prospect is someone outside the team, as the picker offers them, not any CRM record.
+  const candidates = entries.flatMap((a) => (a.personId && !a.userId && a.external ? [a.personId] : []));
+  const notTeam = candidates.length ? await externalPeopleWhere({ keepBlocked: true }) : null;
+  const eligible = new Set(notTeam ? (await prisma.personCache.findMany({ where: { AND: [{ id: { in: candidates }, deletedAt: null }, notTeam] }, select: { id: true } })).map((p) => p.id) : []);
+  return entries.map((a) => ({ ...a, prospect: Boolean(a.personId && !a.userId && a.external && eligible.has(a.personId)) }));
+}
+
+/** Who the form showed from Teams for this recording link and was taken off before saving. */
+export type AttendanceSkip = { url: string; userIds: string[]; personIds: string[] };
+
+function skipped(value: Prisma.JsonValue | null, url: string): { userIds: Set<string>; personIds: Set<string> } | null {
+  const s = (value ?? null) as Partial<AttendanceSkip> | null;
+  if (!s || s.url !== url) return null;
+  const ids = (v: unknown) => new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
+  return { userIds: ids(s.userIds), personIds: ids(s.personIds) };
+}
+
+/** What the form takes from a pasted recording's attendance list, or why it takes nothing (null: nothing worth saying). */
+export type PastedAttendance =
+  | { ok: true; team: TeamOption[]; prospects: ProspectOption[]; /** On the list, neither: added when the meeting is saved. */ others: string[]; listed: number }
+  | { ok: false; why: string | null };
+
+/**
+ * Who was there, from Teams, while the meeting is being added (owner, 23 Dec 2026): the colleagues
+ * and the prospects the list names go into the form at once, to check before saving; guests are added
+ * by the save. Nothing is written but the audit entry. S01 as after a save: the list is used only when
+ * someone the form names (who adds it, who booked it, the team chosen so far) organized the call or
+ * is on the list.
+ */
+export async function attendanceForLink(raw: string, ask: { by: { id: string; name?: string | null }; bookedById: string | null; teamIds: string[] }): Promise<PastedAttendance> {
+  const token = await attendanceToken();
+  // Not allowed to ask: Settings > Sign-in says why, and the form says nothing.
+  if (!token) return { ok: false, why: null };
+  const found = await sharePointRecording(raw);
+  const file = found?.recording.file ?? null;
+  if (!file) return { ok: false, why: null };
+  const team = [...new Set([ask.bookedById, ...ask.teamIds, ask.by.id].filter((id): id is string => Boolean(id)))];
+  const viewers = await viewersOf(team);
+  const notes: MatchNote[] = [];
+  let answer: AttendanceAnswer = await attendanceForFile(file, await organizerIds(team), token.value, viewers, fetch, graphUrl(), notes);
+  if (answer && !('denied' in answer)) await noteFor(REFUSED, answer, token.roles);
+  // As after a save: a call not found among these people's meetings may be a pod colleague's.
+  let podAsked = false;
+  if (answer && 'missing' in answer && answer.cause === 'no_match') {
+    const more = await podColleagues(ask.bookedById ?? ask.by.id, team);
+    if (more.length) {
+      podAsked = true;
+      const fromPod = await attendanceForFile(file, await organizerIds(more), token.value, viewers, fetch, graphUrl(), []);
+      if (fromPod && ('records' in fromPod || 'denied' in fromPod || ('missing' in fromPod && fromPod.cause === 'no_list'))) answer = fromPod;
+    }
+  }
+  const outcome = !answer ? 'none' : 'records' in answer ? 'given' : 'denied' in answer ? 'denied' : 'missing' in answer ? 'missing' : 'refused';
+  await logAudit({ entityType: 'meeting', entityId: 'pasted-link', action: 'teams_attendance_fetch', actor: actorOf(ask.by), details: { outcome, viewers: team, driveId: file.driveId, recordedAt: file.createdAt, people: answer && 'records' in answer ? answer.records.length : null, podAsked, widened: false, match: notes } });
+  if (!answer) return { ok: false, why: 'Microsoft did not answer. Cadence asks again after you save.' };
+  if ('refused' in answer) return { ok: false, why: null };
+  if ('denied' in answer) return { ok: false, why: 'Teams shows who was there only to someone on the call, and nobody named on this form so far was. Cadence asks again after you save, with who booked it and our team on the call.' };
+  if ('missing' in answer) return { ok: false, why: answer.cause === 'no_match' ? 'Cadence could not find this call in Teams: it finds a call by its transcript, and Teams has none that matches this recording. Add who was there yourself.' : `${answer.missing} Cadence asks again after you save.` };
+
+  const listed = answer.records.filter((r) => !isNotetaker(r));
+  const rows = await peopleOnList(listed, ask.by.id);
+  const userIds = [...new Set(rows.flatMap((a) => (a.userId ? [a.userId] : [])))];
+  const personIds = [...new Set(rows.flatMap((a) => (a.prospect && a.personId ? [a.personId] : [])))];
+  const [users, people] = await Promise.all([
+    userIds.length ? prisma.user.findMany({ where: { id: { in: userIds }, active: true }, select: { id: true, name: true, email: true, role: true, roleAssigned: true }, orderBy: { name: 'asc' } }) : [],
+    personIds.length ? prisma.personCache.findMany({ where: { id: { in: personIds }, deletedAt: null }, select: { id: true, firstName: true, lastName: true, email: true, companyName: true, jobTitle: true } }) : [],
+  ]);
+  const others = [...new Set(rows.filter((a) => !a.userId && !a.prospect).map((a) => a.name ?? a.email ?? '').filter(Boolean))];
+  return {
+    ok: true,
+    team: users.map((u) => ({ userId: u.id, name: u.name, email: u.email, title: u.roleAssigned ? ROLE_LABELS[u.role] : null })),
+    prospects: people.map((p) => ({ personId: p.id, name: `${p.firstName} ${p.lastName}`.trim(), email: p.email, companyName: p.companyName, jobTitle: p.jobTitle })),
+    others,
+    listed: listed.length,
+  };
+}
+
+/**
  * Add whoever the Teams attendance list names and the meeting lacks. `onlyIfNotDone`: not when the
  * list of this recording link was added before (after a save, and the worker's pass); the meeting's
  * button asks again whatever happened before.
@@ -355,7 +461,7 @@ const note = (meetingId: string, url: string, f: Failure & { cause: AttendanceCa
 async function fillFromTeams(meetingId: string, by: Who, opts: { onlyIfNotDone?: boolean }): Promise<AttendanceResult> {
   const meeting = await prisma.meeting.findUnique({
     where: { id: meetingId },
-    select: { id: true, sourceUrl: true, review: true, approval: true, occurredAt: true, companyId: true, companyName: true, createdById: true, bookedById: true, teamsAttendanceAt: true, teamsAttendanceUrl: true, teamsAttendanceProblem: true, attendees: { select: { userId: true, personId: true, email: true, name: true, prospect: true } } },
+    select: { id: true, sourceUrl: true, review: true, approval: true, occurredAt: true, companyId: true, companyName: true, createdById: true, bookedById: true, teamsAttendanceAt: true, teamsAttendanceUrl: true, teamsAttendanceProblem: true, teamsAttendanceSkip: true, attendees: { select: { userId: true, personId: true, email: true, name: true, prospect: true } } },
   });
   if (!meeting || meeting.review === 'DISMISSED') return { ok: false, why: 'Meeting not found.' };
   if (meeting.approval === 'DECLINED') return { ok: false, why: 'This meeting was declined. Add it back before changing who was there.' };
@@ -376,32 +482,11 @@ async function fillFromTeams(meetingId: string, by: Who, opts: { onlyIfNotDone?:
     await note(meetingId, meeting.sourceUrl, { cause: 'empty', why, asked: true, organizers: [], widened: false, match: [] });
     return { ok: false, why };
   }
-  // A colleague is found by their Microsoft id too, whatever address Teams shows for them.
-  const msIds = [...new Set(listed.map((r) => r.microsoftId).filter((id): id is string => Boolean(id)))];
-  const byMicrosoft = new Map(msIds.length ? (await prisma.user.findMany({ where: { microsoftId: { in: msIds }, active: true }, select: { id: true, microsoftId: true } })).map((u) => [u.microsoftId!, u.id]) : []);
-  const selections: AttendeeSelection[] = listed.map((r) => ({ userId: (r.microsoftId && byMicrosoft.get(r.microsoftId)) || null, name: r.name, email: r.email }));
-  // Only people with access to Cadence are found by address (attendees.ts); a colleague without it
-  // stays on our side by name and address.
-  const resolved = (await resolveAttendees(selections, meeting.createdById))
-    // Someone who joined without an address or a record in Cadence is from outside.
-    .map((a) => (!a.userId && !a.personId && !a.email ? { ...a, external: true } : a));
-  // A colleague whose Teams address is neither their login nor an alias is the one active user of
-  // exactly that name, as a transcript's speakers are matched; never guessed beyond that.
-  const unmatched = [...new Set(resolved.flatMap((a) => (!a.userId && !a.external && a.name ? [a.name] : [])))];
-  const named = unmatched.length ? await prisma.user.findMany({ where: { active: true, OR: unmatched.map((n) => ({ name: { equals: n, mode: 'insensitive' as const } })) }, select: { id: true, name: true, email: true } }) : [];
-  // `teamsEmail`: the address Teams gave, kept to find someone already on the meeting under it.
-  const entries = resolved.map((a) => {
-    const base = { ...a, teamsEmail: a.email };
-    if (a.userId || a.external || !a.name) return base;
-    const same = named.filter((u) => lower(u.name) === lower(a.name));
-    return same.length === 1 ? { ...base, userId: same[0].id, name: same[0].name, email: same[0].email, personId: null, host: same[0].id === meeting.createdById } : base;
-  });
-
-  // S13: a prospect is someone outside the team, as the picker offers them, not any CRM record.
-  const candidates = entries.flatMap((a) => (a.personId && !a.userId && a.external ? [a.personId] : []));
-  const notTeam = candidates.length ? await externalPeopleWhere({ keepBlocked: true }) : null;
-  const eligible = new Set(notTeam ? (await prisma.personCache.findMany({ where: { AND: [{ id: { in: candidates }, deletedAt: null }, notTeam] }, select: { id: true } })).map((p) => p.id) : []);
-  let rows = entries.map((a) => ({ ...a, prospect: Boolean(a.personId && !a.userId && a.external && eligible.has(a.personId)) }));
+  let rows = await peopleOnList(listed, meeting.createdById);
+  // People the form showed from this list and whoever saved it took off stay off (teamsAttendanceSkip):
+  // only the meeting's button, asked on purpose, adds them back.
+  const skip = opts.onlyIfNotDone ? skipped(meeting.teamsAttendanceSkip, meeting.sourceUrl) : null;
+  if (skip) rows = rows.filter((a) => !(a.userId && skip.userIds.has(a.userId)) && !(a.personId && skip.personIds.has(a.personId)));
 
   type Who = { userId: string | null; personId: string | null; email: string | null; name: string | null };
   const missing = (have: Who[]) => {

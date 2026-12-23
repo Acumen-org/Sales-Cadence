@@ -1877,3 +1877,12 @@ The owner: "we can't have duplicates." A copy Microsoft had not finished in thre
 - **Before copying:** the library is asked for a file of the recording's name; with the same size it is the copy, and the meeting plays it. A file of that name with another size is another recording: the copy lands beside it renamed.
 - **Copying:** with `conflictBehavior=fail`, so a slow first copy and a retry cannot both land; the next pass finds whichever did.
 - **Clean-up, once a day:** a file whose name (less Microsoft's " 1") and size match a file a meeting plays (by id, or by address for older meetings), and that no meeting plays, is deleted. It goes to the site's recycle bin, and each removal is in the audit log (`library_spare_copy_removed`). A group no meeting plays is left alone.
+
+## Who was there from Teams, when the link is pasted (owner, 23 December 2026)
+
+The owner tested the attendance fill by pasting a link and saw nothing happen: the list was only read after the save, and a meeting cannot be saved without a prospect.
+
+- **On paste:** the form reads the call's Teams attendance list beside its transcript and fills in our team and the prospects (the same matching as after a save, `peopleOnList`). Guests and colleagues without Cadence access are named in the form and added by the save. Nothing is written but the audit entry (`teams_attendance_fetch`, entity `pasted-link`).
+- **S01:** asked for whoever adds it, who booked it and the team chosen so far, as after a save.
+- **Always says what happened:** filled, not on the call (asked again after the save), no attendance list yet, or the call not found in Teams. A call is found through its transcript, so a call with no Teams transcript gets no list; the form says so.
+- **Taken off stays off:** whoever the form filled in from the list and was taken off before saving is kept with the link (`teamsAttendanceSkip`) and not added back by the save or the hourly pass; only the meeting's "Check Teams attendance" button adds them back. A new link takes back the people the previous link filled.

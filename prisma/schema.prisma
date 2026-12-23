@@ -755,6 +755,10 @@ model Meeting {
   /// ({ cause, why, at, asked, match }); a ticket for Biz Ops opens after a few (teams-attendance.ts).
   teamsAttendanceTries   Int       @default(0)
   teamsAttendanceProblem Json?
+  /// Who the form filled in from that list and was taken off before the meeting was saved
+  /// ({ url, userIds, personIds }): not added back after the save or by the worker, only by the
+  /// meeting's "Check Teams attendance" button.
+  teamsAttendanceSkip    Json?
   /// Which meeting this is with its prospects: the highest of their numbers, so 1 only when
   /// everyone on it is meeting us for the first time. See src/lib/meetings/numbering.ts.
   meetingNumber    Int?
