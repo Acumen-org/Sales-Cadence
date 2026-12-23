@@ -1886,3 +1886,13 @@ The owner tested the attendance fill by pasting a link and saw nothing happen: t
 - **S01:** asked for whoever adds it, who booked it and the team chosen so far, as after a save.
 - **Always says what happened:** filled, not on the call (asked again after the save), no attendance list yet, or the call not found in Teams. A call is found through its transcript, so a call with no Teams transcript gets no list; the form says so.
 - **Taken off stays off:** whoever the form filled in from the list and was taken off before saving is kept with the link (`teamsAttendanceSkip`) and not added back by the save or the hourly pass; only the meeting's "Check Teams attendance" button adds them back. A new link takes back the people the previous link filled.
+
+## Anyone with Cadence reads a call's attendance and transcript (owner, 23 December 2026)
+
+The owner, asked why the list and the transcript were used only when someone the meeting named was on the call: "the rule should be that anyone with cadence can do it." Those adding meetings are rarely on the call.
+
+- **S01 is replaced** for Teams transcripts and attendance lists. Anyone who may add or edit meetings gets the transcript and the attendance list of any Teams recording they paste or save, whoever the meeting names. Before, Cadence used them only when someone named on the meeting (booker, team on the call, whoever added it or asked) organized the call, owned the recording or was on the list.
+- **What is given up:** someone with Cadence access can paste the link to any company recording and read who attended and what was said, even a call they could not open themselves. That was the reason for S01.
+- **What stays:** every ask is in the audit log with who asked (`teams_transcript_fetch`, `teams_attendance_fetch`), the recording itself still plays only with the viewer's own access to the file, and the people a meeting names still help find the call (one of them may have organized it).
+- **Asked again when Booked by or the team changes:** when Teams has not found the call for a pasted link (or Microsoft did not answer), the form asks again once Booked by or our team on the call changes, after the picking settles. The call is looked for among the meetings of the recording's owner and of whoever the form names, so a recording kept in a shared library is found once its organizer is named.
+- **Held back before:** meetings whose transcript the old rule held back are asked once more by the hourly pass, whatever their age; attendance lists of the last thirty days are asked again on their usual schedule. Tickets raised for "nobody named was on the call" close themselves once the list is added.

@@ -90,29 +90,25 @@ describe('reading an attendance list', () => {
 
   it('follows the pages of a long list, and only to Graph', async () => {
     const ms = microsoft(routes());
-    const got = await attendanceForFile(FILE, [], 'tok', [{ microsoftId: 'owner-1', emails: [] }], ms.impl, 'https://graph.example');
+    const got = await attendanceForFile(FILE, [], 'tok', ms.impl, 'https://graph.example');
     expect(got && 'records' in got ? got.records.length : null).toBe(8);
     expect(ms.asked.some((u) => u.includes('/attendanceReports/last-week'))).toBe(false);
     const elsewhere = microsoft(routes({ '/attendanceReports/this-week/attendanceRecords': { body: { ...PAGE_ONE, '@odata.nextLink': 'https://evil.example/steal?$skiptoken=2' } } }));
-    const one = await attendanceForFile(FILE, [], 'tok', [{ microsoftId: 'owner-1', emails: [] }], elsewhere.impl, 'https://graph.example');
+    const one = await attendanceForFile(FILE, [], 'tok', elsewhere.impl, 'https://graph.example');
     expect(one && 'records' in one ? one.records.length : null).toBe(4);
     expect(elsewhere.asked.some((u) => u.startsWith('https://evil.example'))).toBe(false);
   });
 
-  it('S01: hands the list only to someone on the meeting: its organizer or someone it lists', async () => {
-    const ask = (viewer: { microsoftId: string | null; emails: string[] }) => attendanceForFile(FILE, [], 'tok', [viewer], microsoft(routes()).impl, 'https://graph.example');
-    expect(await ask({ microsoftId: 'owner-1', emails: [] })).toMatchObject({ records: expect.any(Array) });
-    expect(await ask({ microsoftId: null, emails: ['nina@otherfirm.com'] })).toMatchObject({ records: expect.any(Array) });
-    expect(await ask({ microsoftId: 'k-ms', emails: [] })).toMatchObject({ records: expect.any(Array) });
-    expect(await ask({ microsoftId: 'outsider-3', emails: ['eve@cadence.local'] })).toEqual({ denied: expect.any(String) });
+  it('hands the list to whoever asks: who is named only helps find the call (owner, 23 Dec 2026)', async () => {
+    expect(await attendanceForFile(FILE, ['outsider-3'], 'tok', microsoft(routes()).impl, 'https://graph.example')).toMatchObject({ records: expect.any(Array) });
   });
 
   it('says why when there is no list to take, and passes on a refusal', async () => {
-    const none = await attendanceForFile(FILE, [], 'tok', [{ microsoftId: 'owner-1', emails: [] }], microsoft(routes({ getAllTranscripts: { body: { value: [] } } })).impl, 'https://graph.example');
+    const none = await attendanceForFile(FILE, [], 'tok', microsoft(routes({ getAllTranscripts: { body: { value: [] } } })).impl, 'https://graph.example');
     expect(none).toEqual({ missing: expect.stringContaining('could not find the Teams meeting'), cause: 'no_match' });
-    const notYet = await attendanceForFile(FILE, [], 'tok', [{ microsoftId: 'owner-1', emails: [] }], microsoft(routes({ '/onlineMeetings/m/attendanceReports': { body: { value: [REPORTS.value[0]] } } })).impl, 'https://graph.example');
+    const notYet = await attendanceForFile(FILE, [], 'tok', microsoft(routes({ '/onlineMeetings/m/attendanceReports': { body: { value: [REPORTS.value[0]] } } })).impl, 'https://graph.example');
     expect(notYet).toEqual({ missing: expect.stringContaining('no attendance list for this meeting yet'), cause: 'no_list' });
-    const refused = await attendanceForFile(FILE, [], 'tok', [{ microsoftId: 'owner-1', emails: [] }], microsoft(routes({ '/onlineMeetings/m/attendanceReports': { status: 403, body: { error: { message: 'No application access policy found for this app.' } } } })).impl, 'https://graph.example');
+    const refused = await attendanceForFile(FILE, [], 'tok', microsoft(routes({ '/onlineMeetings/m/attendanceReports': { status: 403, body: { error: { message: 'No application access policy found for this app.' } } } })).impl, 'https://graph.example');
     expect(refused).toEqual({ refused: 'No Teams application access policy lets the app read meetings', wide: false });
   });
 });
@@ -201,12 +197,14 @@ describe('a saved meeting gets who was there from Teams', () => {
 
   it('says why the form gets nobody from Teams', async () => {
     vi.stubGlobal('fetch', graph(ALL).impl);
-    // S01: Leigh was not on the call, and nobody else is named yet.
-    expect(await attendanceForLink(SHARING, { by: { id: b.users.leigh.id, name: 'Leigh' }, bookedById: null, teamIds: [] })).toEqual({ ok: false, why: expect.stringContaining('nobody named on this form so far') });
-    // Booked by Alisa, who was: the list is used.
-    expect(await attendanceForLink(SHARING, { by: { id: b.users.leigh.id, name: 'Leigh' }, bookedById: b.users.alisa.id, teamIds: [] })).toMatchObject({ ok: true });
+    // Leigh was not on the call and nobody else is named yet: the list is hers all the same (owner, 23 Dec 2026).
+    expect(await attendanceForLink(SHARING, { by: { id: b.users.leigh.id, name: 'Leigh' }, bookedById: null, teamIds: [] })).toMatchObject({ ok: true, prospects: [expect.objectContaining({ personId: 'p-lloyd' })] });
+    // Not found among the meetings of whoever is named so far: the form asks again when Booked by or the team changes.
     vi.stubGlobal('fetch', graph(ALL, { getAllTranscripts: { body: { value: [] } } }).impl);
-    expect(await attendanceForLink(SHARING, { by: { id: b.users.alisa.id, name: 'Alisa' }, bookedById: null, teamIds: [] })).toEqual({ ok: false, why: expect.stringContaining('finds a call by its transcript') });
+    expect(await attendanceForLink(SHARING, { by: { id: b.users.alisa.id, name: 'Alisa' }, bookedById: null, teamIds: [] })).toEqual({ ok: false, why: expect.stringContaining('looks again when you pick who booked it'), again: true });
+    // No list yet is not about who is named: nothing to ask again for.
+    vi.stubGlobal('fetch', graph(ALL, { '/onlineMeetings/m/attendanceReports': { body: { value: [REPORTS.value[0]] } } }).impl);
+    expect(await attendanceForLink(SHARING, { by: { id: b.users.alisa.id, name: 'Alisa' }, bookedById: null, teamIds: [] })).toEqual({ ok: false, why: expect.stringContaining('asks again after you save') });
     // Not allowed to ask: Settings says why, the form says nothing.
     await signIn();
     vi.stubGlobal('fetch', graph(['Files.Read.All', 'OnlineMeetingTranscript.Read.All']).impl);
@@ -246,15 +244,12 @@ describe('a saved meeting gets who was there from Teams', () => {
     expect(await teamsAttendanceStatus()).toEqual({ fills: true, note: null });
   });
 
-  it('S01: nobody from our side on the list is no list, and the meeting is marked as asked', async () => {
+  it('fills the list though nobody the meeting names was on the call (owner, 23 Dec 2026)', async () => {
     vi.stubGlobal('fetch', graph(ALL).impl);
     // Booked by Leigh, who was not on the call; Alisa (the organizer) is not on this meeting in Cadence.
     const m = await meeting({ bookedById: b.users.leigh.id, withAlisa: false });
-    expect(await addTeamsAttendees(m.id)).toEqual({ ok: false, why: expect.stringContaining('Nobody from our side') });
-    expect(await prisma.meetingAttendee.count({ where: { meetingId: m.id } })).toBe(0);
-    expect((await prisma.meeting.findUniqueOrThrow({ where: { id: m.id } })).teamsAttendanceTriedAt).not.toBeNull();
-    // Leigh asking from the meeting's page changes nothing: she was not on it either.
-    expect(await addTeamsAttendees(m.id, { id: b.users.leigh.id, name: 'Leigh' })).toMatchObject({ ok: false });
+    expect(await addTeamsAttendees(m.id)).toMatchObject({ ok: true, added: expect.arrayContaining(['Alisa Marsh', 'Lloyd Banks']) });
+    expect(await prisma.auditLog.findFirst({ where: { entityId: m.id, action: 'teams_attendance_fetch' } })).toMatchObject({ details: expect.objectContaining({ outcome: 'given', viewers: [b.users.leigh.id] }) });
   });
 
   it("keeps the meeting's account: someone in the CRM at another firm comes in as a person, not a prospect", async () => {

@@ -105,7 +105,7 @@ describe('finding the transcript that goes with a recording', () => {
         ? { status: 403, body: { error: { message: 'No speakers', innerError: { code: 'SpeakerAttributionNotAllowed' } } } }
         : { body: null, text: '0:00:01 Thanks for joining.' },
     });
-    expect(await transcriptForFile(FILE, [], 'tok', [{ microsoftId: 'owner-1', name: 'Alisa Senior' }], ms.impl, 'https://graph.example')).toEqual({ text: '0:00:01 Thanks for joining.' });
+    expect(await transcriptForFile(FILE, [], 'tok', ms.impl, 'https://graph.example')).toEqual({ text: '0:00:01 Thanks for joining.' });
     const list = ms.asked.find((a) => a.url.includes('getAllTranscripts'))!.url;
     expect(list).toBe("https://graph.example/v1.0/users/owner-1/onlineMeetings/getAllTranscripts(meetingOrganizerUserId='owner-1',startDateTime=2026-08-11T13:01:00Z,endDateTime=2026-08-11T17:31:00Z)");
     expect(ms.asked.filter((a) => a.url.includes('/content')).map((a) => a.accept)).toEqual(['text/vtt', 'application/vnd.microsoft.graph.transcript+text']);
@@ -118,23 +118,18 @@ describe('finding the transcript that goes with a recording', () => {
       "users/team-9/onlineMeetings/getAllTranscripts": { body: { value: [listed('2026-08-11T15:01:30Z', '2026-08-11T15:30:40Z', 'this-call')] } },
       '/this-call/content': { body: null, text: VTT },
     });
-    expect(await transcriptForFile(FILE, ['team-9'], 'tok', [{ microsoftId: 'team-9', name: 'Team Nine' }], ms.impl, 'https://graph.example')).toEqual({ text: VTT.trim() });
+    expect(await transcriptForFile(FILE, ['team-9'], 'tok', ms.impl, 'https://graph.example')).toEqual({ text: VTT.trim() });
   });
 
-  it('S01: hands a transcript only to someone on the meeting: organizer, invitee Graph lists, or a named speaker', async () => {
-    const routes = {
+  it('hands the transcript to whoever asks: who is named only helps find the call (owner, 23 Dec 2026)', async () => {
+    const ms = microsoft({
       '/drives/': { body: { owner: { user: { id: 'owner-1' } } } },
       'getAllTranscripts': { body: { value: [listed('2026-08-11T15:01:30Z', '2026-08-11T15:30:40Z', 'this-call')] } },
-      'onlineMeetings/m?': { body: { participants: { organizer: { identity: { user: { id: 'owner-1' } } }, attendees: [{ identity: { user: { id: 'invitee-2' } } }] } } },
       '/this-call/content': { body: null, text: VTT },
-    };
-    const ask = (viewer: { microsoftId: string | null; name: string }) => transcriptForFile(FILE, ['stranger-7'], 'tok', [viewer], microsoft(routes).impl, 'https://graph.example');
-    // Naming yourself among the possible organizers does not make you one: the owner's meeting answered.
-    expect(await ask({ microsoftId: 'stranger-7', name: 'Eve Stranger' })).toEqual({ denied: expect.any(String) });
-    expect(await ask({ microsoftId: 'owner-1', name: 'Alisa Senior' })).toEqual({ text: VTT.trim() });
-    expect(await ask({ microsoftId: 'invitee-2', name: 'Ivy Invitee' })).toEqual({ text: VTT.trim() });
-    expect(await ask({ microsoftId: null, name: 'Alisa Senior' })).toEqual({ text: VTT.trim() });
-    expect(await ask({ microsoftId: 'outsider-3', name: 'Oscar Outsider' })).toEqual({ denied: expect.any(String) });
+    });
+    expect(await transcriptForFile(FILE, ['stranger-7'], 'tok', ms.impl, 'https://graph.example')).toEqual({ text: VTT.trim() });
+    // Nobody's place on the meeting is looked up any more.
+    expect(ms.asked.some((a) => a.url.includes('participants'))).toBe(false);
   });
 });
 
@@ -230,17 +225,16 @@ describe('a saved meeting gets its Teams transcript once Microsoft allows it', (
     expect(await backfillTeamsTranscripts(now)).toBe(2);
   });
 
-  it('S01: a meeting whose recording belongs to a meeting of someone else gets no transcript, and the refusal is logged', async () => {
+  it('a meeting gets its transcript though nobody it names was on the call, and the fetch is logged (owner, 23 Dec 2026)', async () => {
     // Neither the booker nor whoever saves it was on that meeting, and the transcript names neither.
     vi.stubGlobal('fetch', graph(['Files.Read.All', 'OnlineMeetingTranscript.Read.All'], { '/this-call/content': { body: null, text: 'WEBVTT\n\n00:00:01.000 --> 00:00:04.000\n<v Someone Else>Thanks for joining.\n' } }).impl);
     const m = await meeting();
-    expect(await fetchMeetingTranscript(m.id, { id: b.users.karson.id, name: 'Karson' })).toBe(false);
-    expect((await prisma.meeting.findUniqueOrThrow({ where: { id: m.id } })).transcript).toBeNull();
-    expect(await prisma.auditLog.findFirst({ where: { entityId: m.id, action: 'teams_transcript_fetch' } })).toEqual(expect.objectContaining({ details: expect.objectContaining({ outcome: 'denied' }) }));
+    expect(await fetchMeetingTranscript(m.id, { id: b.users.karson.id, name: 'Karson' })).toBe(true);
+    expect((await prisma.meeting.findUniqueOrThrow({ where: { id: m.id } })).transcript).toContain('Thanks for joining.');
+    expect(await prisma.auditLog.findFirst({ where: { entityId: m.id, action: 'teams_transcript_fetch' } })).toEqual(expect.objectContaining({ details: expect.objectContaining({ outcome: 'given', viewers: expect.arrayContaining([b.users.karson.id]) }) }));
   });
 
-  it('S01: every meeting is asked for its booker and its team on the call, however it was added', async () => {
-    // Nobody seeded is named as a speaker, so only Microsoft's own list of who was there counts.
+  it('every meeting is asked for its booker and its team on the call, however it was added', async () => {
     const quiet = 'WEBVTT\n\n00:00:01.000 --> 00:00:04.000\n<v Someone Else>Thanks for joining.\n';
     vi.stubGlobal('fetch', graph(['Files.Read.All', 'OnlineMeetingTranscript.Read.All'], { '/this-call/content': { body: null, text: quiet } }).impl);
     // Alisa booked it and was not there; Karson held it, and the recording is in his OneDrive.
@@ -264,10 +258,10 @@ describe('a saved meeting gets its Teams transcript once Microsoft allows it', (
     await prisma.meeting.update({ where: { id: byHand.id }, data: { transcript: null, transcriptFormat: null } });
     expect(await fetchMeetingTranscript(byHand.id, { id: b.users.leigh.id, name: 'Leigh' })).toBe(true);
 
-    // Nobody listed was on that meeting: nothing is handed over, as before.
+    // Nobody listed was on that meeting: it arrives all the same (owner, 23 Dec 2026: anyone with Cadence).
     const strangers = await prisma.meeting.create({ data: { title: 'Call 3', provider: 'SHAREPOINT', sourceUrl: `${SHARING}&x=3`, occurredAt: new Date('2026-08-11T17:00:00Z'), bookedById: b.users.alisa.id, createdById: b.users.alisa.id, attendees: { create: [{ userId: b.users.leigh.id, name: 'Leigh' }] } } });
-    expect(await fetchMeetingTranscript(strangers.id)).toBe(false);
-    expect(await outcome(strangers.id)).toEqual(expect.objectContaining({ outcome: 'denied' }));
+    expect(await fetchMeetingTranscript(strangers.id)).toBe(true);
+    expect(await outcome(strangers.id)).toEqual(expect.objectContaining({ outcome: 'given' }));
   });
 
   it('S04: Microsoft refusing one organizer does not stop transcripts for the other meetings', async () => {
@@ -302,12 +296,13 @@ describe('a saved meeting gets its Teams transcript once Microsoft allows it', (
     expect((await prisma.meeting.findUniqueOrThrow({ where: { id: older.id } })).transcriptTriedAt?.getTime()).toBe(now.getTime() - 7 * 3_600_000);
   });
 
-  it('never replaces a transcript someone already added', async () => {
+  it('never replaces a timed transcript someone already added', async () => {
     vi.stubGlobal('fetch', graph(['Files.Read.All', 'OnlineMeetingTranscript.Read.All']).impl);
     const m = await meeting();
-    await prisma.meeting.update({ where: { id: m.id }, data: { transcript: 'Pasted by hand' } });
+    const byHand = 'WEBVTT\n\n00:00:01.000 --> 00:00:04.000\n<v Alisa Senior>Pasted by hand.\n';
+    await prisma.meeting.update({ where: { id: m.id }, data: { transcript: byHand, transcriptFormat: 'vtt' } });
     expect(await fetchMeetingTranscript(m.id)).toBe(false);
-    expect((await prisma.meeting.findUniqueOrThrow({ where: { id: m.id } })).transcript).toBe('Pasted by hand');
+    expect((await prisma.meeting.findUniqueOrThrow({ where: { id: m.id } })).transcript).toBe(byHand);
   });
 });
 

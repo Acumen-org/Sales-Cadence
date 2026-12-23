@@ -32,6 +32,7 @@ export const DOWN_GRACE_MS = 2 * 3_600_000;
 const DOWN_KEY = 'teamsAttendanceDown';
 
 /** Why a meeting's list was not added. */
+/** `denied` (nobody named on the meeting was on the call) is raised no more since 23 Dec 2026; meetings and tickets from before still hold it. */
 export type AttendanceCause = 'no_recording' | 'no_match' | 'no_list' | 'denied' | 'refused' | 'no_answer' | 'empty' | 'error';
 
 /** What the last ask that failed saw, kept on the meeting (teamsAttendanceProblem). */

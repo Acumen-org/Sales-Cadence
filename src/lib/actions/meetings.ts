@@ -596,14 +596,14 @@ export async function linkTranscriptAction(raw: string, teamUserIds: string[] = 
   if (!canCreateMeeting(user)) return { ok: false, error: 'You cannot add meetings.' };
   const ids = IdList.safeParse(teamUserIds);
   const found = await sharePointRecording(extractRecordingUrl(String(raw ?? '')));
-  // S01: the transcript is for the user asking, and only when they were on that meeting; logged.
+  // For whoever asks (owner, 23 Dec 2026: anyone with Cadence); the team only helps find the call. Logged.
   return { ok: true, transcript: await transcriptForRecording(found?.recording.file ?? null, ids.success ? ids.data : [], { actor: userActor(user), viewerIds: [user.id] }) };
 }
 
 /**
  * Who was there, from the Teams attendance list of a pasted recording (owner, 23 Dec 2026): the team
- * and the prospects for the form to fill in, the rest named. Asked for the user and who the form names
- * so far (S01, teams-attendance.ts).
+ * and the prospects for the form to fill in, the rest named. The call is looked for among the meetings
+ * of the user and whoever the form names so far (teams-attendance.ts).
  */
 export async function linkAttendanceAction(raw: string, bookedById: string | null, teamUserIds: string[] = []): Promise<PastedAttendance> {
   const user = await requireUser();

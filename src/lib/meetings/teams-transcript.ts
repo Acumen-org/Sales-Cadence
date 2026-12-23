@@ -21,10 +21,10 @@ import { pushMeetingToCrm } from './crm';
  * policy for the app, and "Microsoft Graph access" to transcripts turned on in the Teams admin
  * center. Until then Cadence asks nothing; Settings > Sign-in says which is missing.
  *
- * Audit S01: the app may read every meeting's transcript, so Cadence hands one over only when someone
- * the meeting names from our side was on it: its organizer (the recording's OneDrive owner), an
- * invitee Graph lists, or a speaker the transcript names. Every fetch, given or refused, is in the
- * audit log.
+ * Who gets it (owner, 23 December 2026: "anyone with Cadence can do it"): anyone who may add or edit
+ * meetings, for any recording they paste. This replaces Audit S01, which handed a transcript over only
+ * when someone the meeting named from our side was on the call. Every fetch, given or refused, is in
+ * the audit log with who asked.
  */
 
 const TRANSCRIPT_ROLE = 'OnlineMeetingTranscript.Read.All';
@@ -48,9 +48,7 @@ export const graphUrl = () => env().MICROSOFT_GRAPH_URL.replace(/\/+$/, '');
 export const mayReadTranscripts = (roles: string[]) => roles.includes(TRANSCRIPT_ROLE);
 
 /** `wide`: the refusal applies to every transcript (S04), not only to this recording or organizer. */
-type Answer = { text: string } | { refused: string; wide: boolean } | { denied: string } | null;
-/** Who will see the transcript: their Microsoft id and their name as Teams writes it. */
-export type TranscriptViewer = { microsoftId: string | null; name: string };
+type Answer = { text: string } | { refused: string; wide: boolean } | null;
 type GraphError = { error?: { code?: unknown; message?: unknown; innerError?: { code?: unknown } } };
 
 /** Microsoft's reason, in the words an admin acts on. */
@@ -133,19 +131,6 @@ function closestEntry(list: Listed[], file: RecordingFile, notes: MatchNote[] = 
   return fits.length === 1 ? fits[0] : null;
 }
 
-/** The Microsoft ids Graph lists on an online meeting: its organizer and invitees. Empty when Graph will not say. */
-async function meetingParticipants(organizer: string, meetingId: string, token: string, fetchImpl: typeof fetch, base: string): Promise<string[]> {
-  const answer = await getJson(`${base}/v1.0/users/${encodeURIComponent(organizer)}/onlineMeetings/${encodeURIComponent(meetingId)}?$select=participants`, token, fetchImpl);
-  if (answer?.status !== 200) return [];
-  type Who = { identity?: { user?: { id?: unknown } } };
-  const p = answer.body.participants as { organizer?: Who; attendees?: Who[] } | undefined;
-  return [p?.organizer, ...(p?.attendees ?? [])].map((w) => w?.identity?.user?.id).filter((id): id is string => typeof id === 'string');
-}
-
-const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-/** A speaker the transcript names: "<v Alisa Senior>" in WebVTT, or "Alisa Senior:" at a line's start. */
-const spokeIn = (text: string, name: string) => Boolean(name.trim()) && new RegExp(`(<v\\s+${escapeRe(name.trim())}[\\s>(]|^\\s*${escapeRe(name.trim())}\\s*:)`, 'im').test(text);
-
 /** The transcript's text: WebVTT with speakers, or without them when the tenant withholds names. */
 async function transcriptContent(url: string, token: string, fetchImpl: typeof fetch): Promise<Answer> {
   for (const accept of ['text/vtt', 'application/vnd.microsoft.graph.transcript+text']) {
@@ -202,19 +187,13 @@ export async function findTeamsMeeting(file: RecordingFile, organizers: string[]
 
 /**
  * The meeting's transcript, for a recording file: asked of its OneDrive's owner first, then of
- * anyone else who may have organized it (the team on the call).
+ * anyone else who may have organized it (the team on the call). Who they are only finds the call:
+ * the transcript is for whoever asked (owner, 23 Dec 2026).
  */
-export async function transcriptForFile(file: RecordingFile, organizers: string[], token: string, viewers: TranscriptViewer[], fetchImpl: typeof fetch = fetch, base = graphUrl(), notes: MatchNote[] = []): Promise<Answer> {
+export async function transcriptForFile(file: RecordingFile, organizers: string[], token: string, fetchImpl: typeof fetch = fetch, base = graphUrl(), notes: MatchNote[] = []): Promise<Answer> {
   const found = await findTeamsMeeting(file, organizers, token, fetchImpl, base, notes);
   if (!found || 'refused' in found) return found;
-  const { organizerId: id, owner, meetingId } = found;
-  // S01: only for someone on the meeting. Its organizer, or an invitee Graph lists, is asked first.
-  const ms = new Set(viewers.map((v) => v.microsoftId).filter((x): x is string => Boolean(x)));
-  const onIt = ms.has(id) || (owner !== null && ms.has(owner)) || (ms.size > 0 && meetingId !== null && (await meetingParticipants(id, meetingId, token, fetchImpl, base)).some((p) => ms.has(p)));
-  const answer = await transcriptContent(found.transcriptUrl, token, fetchImpl);
-  if (onIt || !answer || !('text' in answer)) return answer;
-  // Else only a speaker the transcript itself names; nothing is handed over otherwise.
-  return viewers.some((v) => spokeIn(answer.text, v.name)) ? answer : { denied: 'Nobody who will see this transcript was on the meeting.' };
+  return transcriptContent(found.transcriptUrl, token, fetchImpl);
 }
 
 /**
@@ -241,14 +220,7 @@ export async function organizerIds(userIds: string[]): Promise<string[]> {
   return users.map((u) => u.microsoftId!);
 }
 
-/** Who the transcript is for (S01): these users, by their Microsoft id and name. */
-export async function viewersOf(userIds: (string | null | undefined)[]): Promise<TranscriptViewer[]> {
-  const ids = [...new Set(userIds.filter((id): id is string => Boolean(id)))];
-  if (!ids.length) return [];
-  return (await prisma.user.findMany({ where: { id: { in: ids } }, select: { microsoftId: true, name: true } })).map((u) => ({ microsoftId: u.microsoftId, name: u.name }));
-}
-
-export type TranscriptAsk = { actor: AuditActor; /** The users who will see it. */ viewerIds: string[]; meetingId?: string | null };
+export type TranscriptAsk = { actor: AuditActor; /** The users the meeting names, for the audit log. */ viewerIds: string[]; meetingId?: string | null };
 
 /**
  * The transcript of the recording behind a pasted SharePoint link, or null. `teamUserIds` are the
@@ -260,7 +232,7 @@ export async function teamsTranscript(raw: string, teamUserIds: string[], ask: T
   return transcriptForRecording(found?.recording.file ?? null, teamUserIds, ask);
 }
 
-/** The transcript for a recording already looked up (the link was read for its player too). Logged, given or refused (S01). */
+/** The transcript for a recording already looked up (the link was read for its player too). Logged, given or refused. */
 export async function transcriptForRecording(file: RecordingFile | null, teamUserIds: string[], ask: TranscriptAsk): Promise<string | null> {
   return (await askForRecording(file, teamUserIds, ask)).text;
 }
@@ -270,11 +242,10 @@ async function askForRecording(file: RecordingFile | null, teamUserIds: string[]
   if (!file) return { text: null, refused: false };
   const token = await transcriptToken();
   if (!token) return { text: null, refused: false };
-  const viewers = await viewersOf(ask.viewerIds);
   const notes: MatchNote[] = [];
-  const answer: Answer = viewers.length ? await transcriptForFile(file, await organizerIds(teamUserIds), token.value, viewers, fetch, graphUrl(), notes) : { denied: 'Nobody is named to see this transcript.' };
-  if (!(answer && 'denied' in answer)) await noteFor(REFUSED, answer, token.roles);
-  const outcome = !answer ? 'none' : 'text' in answer ? 'given' : 'denied' in answer ? 'denied' : 'refused';
+  const answer = await transcriptForFile(file, await organizerIds(teamUserIds), token.value, fetch, graphUrl(), notes);
+  await noteFor(REFUSED, answer, token.roles);
+  const outcome = !answer ? 'none' : 'text' in answer ? 'given' : 'refused';
   await logAudit({ entityType: 'meeting', entityId: ask.meetingId ?? 'pasted-link', action: 'teams_transcript_fetch', actor: ask.actor, details: { outcome, viewers: ask.viewerIds, driveId: file.driveId, recordedAt: file.createdAt, videoS: file.durationMs ? Math.round(file.durationMs / 1000) : null, match: notes } });
   return { text: answer && 'text' in answer ? answer.text : null, refused: outcome === 'refused' };
 }
@@ -298,11 +269,9 @@ export async function teamsTranscriptStatus(): Promise<TranscriptStatus | null> 
 /**
  * Fetch one saved meeting's transcript, when it has none yet. True when one arrived.
  *
- * It is asked for everyone the meeting names from our side: whoever booked it, the team listed on
- * the call, whoever added it and whoever is saving it now (owner, 3 Dec 2026: "it should be
- * automatic"; most meetings are added by someone who was not on the call, and asking only for that
- * person refused 19 recordings in 24). S01 is unchanged where it matters: Microsoft must list one of
- * them on that meeting, or the transcript must name one as a speaker, or nothing is handed over.
+ * The call is looked for among the meetings of the recording's owner, whoever booked it and the team
+ * listed on the call (owner, 3 Dec 2026: "it should be automatic"). Since 23 Dec 2026 nobody named
+ * has to have been on the call for the transcript to be kept: anyone with Cadence may have it.
  */
 export async function fetchMeetingTranscript(meetingId: string, by: { id: string; name?: string | null } | null = null): Promise<boolean> {
   const meeting = await prisma.meeting.findUnique({ where: { id: meetingId }, select: { id: true, sourceUrl: true, transcript: true, transcriptFormat: true, bookedById: true, createdById: true, attendees: { where: { userId: { not: null } }, select: { userId: true } } } });
