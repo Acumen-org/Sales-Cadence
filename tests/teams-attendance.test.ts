@@ -8,6 +8,7 @@ import { addTeamsAttendees, attendanceForFile, attendanceForLink, backfillTeamsA
 import { afterMeetingChange, attendanceSkip } from '@/lib/meetings/create';
 import { resetGraphThrottle } from '@/lib/meetings/sharepoint-player';
 import { triedLines, type AttendanceProblem } from '@/lib/meetings/teams-attendance-tickets';
+import type { MatchNote } from '@/lib/meetings/teams-transcript';
 import { env } from '@/lib/env';
 
 /**
@@ -129,7 +130,19 @@ describe('reading an attendance list', () => {
     expect(without.asked.some((u) => u.includes('getAllRecordings'))).toBe(false);
     // A refused recordings list is no refusal of the call: it is just not found that way.
     const refused = microsoft(routes({ ...noTranscript, getAllRecordings: { status: 403, body: { error: { message: 'No application access policy found for this app.' } } } }));
-    expect(await attendanceForFile(FILE, [], 'tok', refused.impl, 'https://graph.example', [], { recordings: true })).toEqual({ missing: expect.stringContaining('no transcript or recording'), cause: 'no_match' });
+    const refusedNotes: MatchNote[] = [];
+    expect(await attendanceForFile(FILE, [], 'tok', refused.impl, 'https://graph.example', refusedNotes, { recordings: true })).toEqual({ missing: expect.stringContaining('no transcript or recording'), cause: 'no_match' });
+    // But said, for Activity and the ticket (24 Dec 2026).
+    expect(refusedNotes).toContainEqual({ listed: 0, fitted: 0, of: 'recordings', refused: 403 });
+    expect(triedLines({ cause: 'no_match', why: 'x', url: SHARING, since: FILE.createdAt, at: FILE.createdAt, organizers: [], widened: false, match: refusedNotes }, 1)).toEqual(expect.arrayContaining(['Microsoft would not list the recordings of 1 of the people asked (403).']));
+    expect(triedLines({ cause: 'no_match', why: 'x', url: SHARING, since: FILE.createdAt, at: FILE.createdAt, organizers: [], widened: false, match: refusedNotes }, 1).some((l) => l.startsWith('Teams listed 0 recordings'))).toBe(false);
+    const { describeAudit } = await import('@/lib/audit-format');
+    expect(describeAudit('teams_attendance_fetch', { outcome: 'missing', match: [{ listed: 2, fitted: 0, nearestStartedAfterSavedS: 90, nearestLengthOffS: -75 }, { listed: 1, fitted: 0, of: 'recordings', nearestStartedAfterSavedS: -30, nearestLengthOffS: 400 }, { listed: 0, fitted: 0, of: 'recordings', refused: 403 }] }, 'Rahul', 'meeting').fields).toEqual([
+      { label: 'Result', value: 'No attendance list' },
+      { label: 'Transcripts', value: '2 transcripts, 0 fitted; nearest 1:15 shorter, started 1:30 after the recording' },
+      { label: 'Recordings, organizer 1', value: '1 recording, 0 fitted; nearest 6:40 longer, started 0:30 before the recording' },
+      { label: 'Recordings, organizer 2', value: 'Microsoft would not list them (403)' },
+    ]);
     // A transcript found first is used, and recordings are not asked.
     const both = microsoft(routes({ getAllRecordings: { body: { value: [recording] } } }));
     const first = await attendanceForFile(FILE, [], 'tok', both.impl, 'https://graph.example', [], { recordings: true });

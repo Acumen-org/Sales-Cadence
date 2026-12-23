@@ -116,8 +116,9 @@ const meetingIdOf = (t: { url: string; meetingId: unknown }) => (typeof t.meetin
  * What the match saw, for the audit (and so Activity): how many transcripts Microsoft listed, how many
  * fitted, and for the nearest in length how long after the file's date it started and how far its
  * length was from the video's. `of`: recordings, when the list was of recordings (a call with no transcript).
+ * `refused`: Microsoft's status when it would not list them (recordings only: a transcript refusal is the answer).
  */
-export type MatchNote = { listed: number; fitted: number; nearestStartedAfterSavedS?: number; nearestLengthOffS?: number; of?: 'recordings' };
+export type MatchNote = { listed: number; fitted: number; nearestStartedAfterSavedS?: number; nearestLengthOffS?: number; of?: 'recordings'; refused?: number };
 
 function closestEntry(list: Listed[], file: RecordingFile, notes: MatchNote[] = [], kind: Kind = 'transcripts'): { url: string; meetingId: unknown } | null {
   const saved = new Date(file.createdAt).getTime();
@@ -204,7 +205,9 @@ export async function findTeamsMeeting(file: RecordingFile, organizers: string[]
     for (const id of ids) {
       const user = encodeURIComponent(id);
       const listed = await getJson(`${base}/v1.0/users/${user}/onlineMeetings/getAllRecordings(meetingOrganizerUserId='${user}',startDateTime=${from},endDateTime=${to})`, token, fetchImpl);
-      if (listed?.status !== 200) continue;
+      if (!listed) continue;
+      // Not a refusal of the call, but said in Activity and on the ticket (24 Dec 2026: it was silent).
+      if (listed.status !== 200) { notes.push({ listed: 0, fitted: 0, of: 'recordings', refused: listed.status }); continue; }
       const found = closestEntry((listed.body.value as Listed[] | undefined) ?? [], file, notes, 'recordings');
       const meetingId = found ? meetingIdOf(found) : null;
       if (meetingId) return { organizerId: id, meetingId, transcriptUrl: null, owner };
