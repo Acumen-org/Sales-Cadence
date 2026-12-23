@@ -55,7 +55,7 @@ export type TeamsDownDetails = { scope: 'teams-connection'; problem: string; fix
 export function attendanceFix(cause: AttendanceCause): string {
   switch (cause) {
     case 'no_recording': return 'Open the meeting and check its recording link opens the recording. If the file was moved or the link changed, paste the current link (Edit meeting): Cadence then looks again by itself. If there is no Teams recording, add who was there by hand with Edit who was there, then close this ticket.';
-    case 'no_match': return 'Teams finds a meeting\'s attendance list through its transcript, and none matches this recording: the call was probably not transcribed, or the recording is a cut of a longer call. Add who was there by hand with Edit who was there on the meeting, then close this ticket. For later calls, the organizer turns on transcription when recording.';
+    case 'no_match': return 'Cadence finds a call in Teams through its transcript, or through its recording once the app holds OnlineMeetingRecording.Read.All, and nothing matches this recording: the call may not have been transcribed, the recording may be a cut of a longer call, or whoever organized it is not named on the meeting. Check Booked by and Our team on the call, then press Check Teams attendance on the meeting; otherwise add who was there by hand with Edit who was there, then close this ticket.';
     case 'no_list': return 'Teams made no attendance list for this call. The organizer may have attendance reports turned off (Meeting options in Teams, or the Teams meeting policy an admin sets). Add who was there by hand with Edit who was there, then close this ticket. If it keeps happening for the same organizer, ask an admin of Microsoft 365 to turn attendance reports on.';
     case 'denied': return 'Nobody this meeting names in Cadence (Booked by, Our team, Added by) is on its Teams attendance list, so Cadence does not use the list. Check Booked by and Our team are the people who were on the call (Edit meeting). Once someone who was on the call is named, press Check Teams attendance on the meeting: this ticket closes itself when it works.';
     case 'refused': return 'Microsoft refused to give this call\'s list, most likely because the Teams application access policy does not cover its organizer. An admin of Microsoft 365 checks the policy. Meanwhile add who was there by hand with Edit who was there, then close this ticket.';
@@ -83,11 +83,14 @@ export function triedLines(p: AttendanceProblem, tries: number, tz = workspaceTi
     else lines.push('Looked for the call among the Teams meetings of the recording\'s owner.');
     if (p.widened && p.cause === 'no_match') lines.push('Also looked among the meetings of the booker\'s pod colleagues, in case one of them organized the call; it was not there either.');
   }
-  if (p.cause === 'no_match' && p.match.length) {
-    const listed = p.match.reduce((n, m) => n + (m.listed ?? 0), 0);
-    const offs = p.match.map((m) => m.nearestLengthOffS).filter((s): s is number => typeof s === 'number' && Number.isFinite(s));
+  for (const what of ['transcript', 'recording'] as const) {
+    const seen = p.cause === 'no_match' ? p.match.filter((m) => (what === 'recording') === (m.of === 'recordings')) : [];
+    // Recordings are asked only when the app may list them: no line when they were not.
+    if (!seen.length) continue;
+    const listed = seen.reduce((n, m) => n + (m.listed ?? 0), 0);
+    const offs = seen.map((m) => m.nearestLengthOffS).filter((s): s is number => typeof s === 'number' && Number.isFinite(s));
     const near = offs.length ? offs.reduce((a, b) => (Math.abs(b) < Math.abs(a) ? b : a)) : null;
-    lines.push(`Teams listed ${listed} ${listed === 1 ? 'transcript' : 'transcripts'} around the recording; none started and ended with it${near !== null ? ` (the nearest was ${mins(near)} ${near < 0 ? 'shorter' : 'longer'} than the video)` : ''}.`);
+    lines.push(`Teams listed ${listed} ${listed === 1 ? what : `${what}s`} around the recording; none started and ended with it${near !== null ? ` (the nearest was ${mins(near)} ${near < 0 ? 'shorter' : 'longer'} than the video)` : ''}.`);
   }
   lines.push(`Last answer: ${p.why}`);
   return lines;
