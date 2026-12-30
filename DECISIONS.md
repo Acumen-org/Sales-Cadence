@@ -1905,3 +1905,12 @@ Cadence found a Teams call only through its transcript, so a call recorded witho
 - **Needs one more permission:** `OnlineMeetingRecording.Read.All` (application), granted by a Microsoft 365 admin on the app Cadence signs in with. The Teams application access policy already in place for transcripts covers it (the policy is per app, not per API). Until it is granted Cadence never asks for recordings, and Settings > Sign-in > Teams attendance says what is missing; the line goes once it is granted.
 - **A refused recordings list is not a refusal:** it only means the call is not found that way. It never stops attendance lists or transcripts.
 - **Tickets** for a call not found say how many transcripts and recordings Teams listed around it.
+
+## Undo of a bulk Do not contact (owner, 30 December 2026)
+
+The SEO Pod's automation sent Bellwether a list with the reason "do not email", and Cadence opted out 1,099 CRM people, 38 clients among them: a Do not contact from Bellwether covers every channel (contract 1.1), so the CRM got Do Not Disturb and lost each Next Action. The owner had the automation's key revoked and asked for an undo.
+
+- **One incident, not a new rule.** Cadence still lifts only post-call-form opt-outs (D4). `POST /api/admin/undo-bulk-opt-out` (admins; no screen) takes back one sender's opt-outs from one stretch of time, a day at most, for the people named in the request, 25 at a time. Without `apply` it only shows who and what.
+- **Put back:** Cadence's flag, the suppression rows that request wrote (found by the request, as most carry no person), what Bellwether reads about the person, and the next action it cancelled. In the CRM: Do Not Disturb, only where Cadence set it, and a Next Action only the CRM had, read from its timeline.
+- **Never undone:** someone who asked on a call, or whom anyone else marked in Bellwether; an older entry on the list; a Next Action set since.
+- **Bellwether's own list** is lifted there: a lift here does not reach it.

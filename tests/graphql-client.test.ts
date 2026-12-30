@@ -317,6 +317,21 @@ describe('TwentyGraphqlClient', () => {
     expect(writes.map((c) => c.variables)).toEqual([{ id: 'p-1', data: { dnd: 'DO_NOT_DISTURB' } }, { id: 'p-1', data: { dnd: null } }]);
   });
 
+  it('nextActionBeforeCleared reads the old value from the timeline, by either name of the link', async () => {
+    const entry = (diff: object, asText = false) => ({ node: { id: 't', happensAt: '2026-12-30T10:36:36Z', properties: asText ? JSON.stringify({ diff }) : { diff } } });
+    for (const link of ['targetPersonId', 'personId']) {
+      const { client, calls } = fakeClient(() => ({ data: { timelineActivities: { edges: [
+        entry({ dnd: { before: null, after: 'DO_NOT_DISTURB' } }),
+        entry({ nextAction: { before: 'Older', after: 'Call them' } }),
+        entry({ nextAction: { before: 'Call them', after: '' }, nextActionDueDate: { before: '2027-01-08T00:00:00.000Z', after: null } }, link === 'personId'),
+      ] } } }), { fieldsWith: ['happensAt', 'properties', link], fieldsWithout: ['targetPersonId', 'personId'].filter((n) => n !== link) });
+      expect(await client.nextActionBeforeCleared('p-1', new Date('2026-12-30T10:20:00Z'))).toEqual({ nextAction: 'Call them', nextActionDueDate: '2027-01-08' });
+      expect(calls.at(-1)!.variables.filter).toEqual({ and: [{ [link]: { eq: 'p-1' } }, { happensAt: { gte: '2026-12-30T10:05:00.000Z' } }] });
+    }
+    const none = fakeClient(() => ({ data: {} }), { fieldsWithout: ['properties'] });
+    await expect(none.client.nextActionBeforeCleared('p-1', new Date())).rejects.toThrow('timeline');
+  });
+
   it('uses the default schema object names', () => {
     expect(defaultTwentySchema.objects.person.plural).toBe('people');
     expect(defaultTwentySchema.objects.noteTarget.typeName).toBe('NoteTarget');

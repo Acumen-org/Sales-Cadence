@@ -190,6 +190,8 @@ export class MockTwentyClient implements TwentyClient {
   opportunities: TwentyOpportunity[] = [];
   views: TwentyView[] = [];
   writes: MockWrite[] = [];
+  /** The timeline's answer to nextActionBeforeCleared, by person. */
+  clearedNextActions = new Map<string, PersonNextActionInput>();
   /** Simulate an unreachable Twenty. */
   failNext: Error | null = null;
 
@@ -212,6 +214,7 @@ export class MockTwentyClient implements TwentyClient {
     this.messages = clone(d.messages);
     this.meetingObject = MOCK_MEETING_SCHEMA();
     this.meetingRecords = new Map();
+    this.clearedNextActions = new Map();
     this.calendarEvents = kind === 'demo' ? demoCalendarEvents() : [];
     this.tasks = clone(d.tasks);
     this.opportunities = clone(d.opportunities);
@@ -619,6 +622,11 @@ export class MockTwentyClient implements TwentyClient {
     if (!person) throw new Error('This contact no longer exists in the CRM.');
     Object.assign(person, patch, { updatedAt: new Date().toISOString() });
     this.writes.push({ op: 'setPersonNextAction', id, patch: clone(patch) });
+  }
+
+  async nextActionBeforeCleared(id: string) {
+    this.maybeFail();
+    return this.clearedNextActions.get(id) ?? null;
   }
 
   async setPersonDnd(id: string, patch: PersonDndInput) {

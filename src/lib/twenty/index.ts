@@ -50,6 +50,7 @@ export class DryRunTwentyClient implements TwentyClient {
   listCalendarEvents: TwentyClient['listCalendarEvents'] = (o) => this.inner.listCalendarEvents(o);
   getCalendarEvent: TwentyClient['getCalendarEvent'] = (id) => this.inner.getCalendarEvent(id);
   introspect: TwentyClient['introspect'] = () => this.inner.introspect();
+  nextActionBeforeCleared: TwentyClient['nextActionBeforeCleared'] = (id, since) => this.inner.nextActionBeforeCleared(id, since);
   ping: TwentyClient['ping'] = async () => {
     const r = await this.inner.ping();
     return { ...r, ok: true as const, detail: `${r.detail} (dry run: writes disabled)` };

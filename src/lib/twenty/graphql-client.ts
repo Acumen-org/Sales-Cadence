@@ -940,6 +940,35 @@ export class TwentyGraphqlClient implements TwentyClient {
     if (!result[`update${type}`]) throw new TwentyApiError('The CRM did not update the contact.');
   }
 
+  /**
+   * From the person's timeline, which keeps each change as { diff: { field: { before, after } } }. The link
+   * to the person is targetPersonId in newer versions of Twenty and personId in older ones. Twenty adds a
+   * change to an entry up to ten minutes old, so the reading starts a little before `since`.
+   */
+  async nextActionBeforeCleared(id: string, since: Date): Promise<PersonNextActionInput | null> {
+    const names = new Set(await this.availableFields('TimelineActivity') ?? []);
+    const link = ['targetPersonId', 'personId'].find((n) => names.has(n));
+    if (!link || !names.has('properties') || !names.has('happensAt')) throw new TwentyApiError('The CRM does not show Cadence its timeline.');
+    const data = await this.request<Record<string, Connection>>(
+      `query PersonTimeline($filter: TimelineActivityFilterInput, $first: Int) {
+        timelineActivities(filter: $filter, first: $first, orderBy: [{ happensAt: AscNullsLast }]) { edges { node { id happensAt properties } } }
+      }`,
+      { filter: { and: [{ [link]: { eq: id } }, { happensAt: { gte: new Date(since.getTime() - 15 * 60_000).toISOString() } }] }, first: PAGE_SIZE },
+    );
+    type Change = { before?: unknown; after?: unknown } | undefined;
+    const text = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
+    for (const { node } of data.timelineActivities?.edges ?? []) {
+      const raw = (node as Raw | undefined)?.properties;
+      let properties: { diff?: Record<string, Change> } | null;
+      try { properties = (typeof raw === 'string' ? JSON.parse(raw) : raw) as { diff?: Record<string, Change> } | null; } catch { continue; }
+      const action = properties?.diff?.[this.s.person.nextAction];
+      const due = properties?.diff?.[this.s.person.nextActionDueDate];
+      if (![action, due].some((c) => c && text(c.before) && !text(c.after))) continue;
+      return { nextAction: text(action?.before), nextActionDueDate: text(due?.before)?.slice(0, 10) ?? null };
+    }
+    return null;
+  }
+
   async enrichCompany(id: string, patch: EnrichCompanyInput, current?: TwentyCompany): Promise<TwentyCompany> {
     const company = current ?? (await this.listCompanies({ ids: [id], limit: 1 })).items[0];
     if (!company || company.deletedAt) throw new TwentyApiError('This account no longer exists in the CRM.');
