@@ -3,7 +3,8 @@ import { NextRequest } from 'next/server';
 import { prisma } from '@/lib/db';
 import { getMockTwentyClient } from '@/lib/twenty/mock-client';
 import { handleSuppress } from '@/lib/sandbox/bellwether-http';
-import { suppressionHash } from '@/lib/sandbox/suppression';
+import { personKeys, suppressionHash } from '@/lib/sandbox/suppression';
+import { optOutIfSuppressed } from '@/lib/person-cache';
 import { bulkOptOuts, clearedCrmNextAction, undoBulkOptOuts, type BulkScope } from '@/lib/outreach/undo-bulk-opt-out';
 import { resetDb, seedBasics, type Basics } from './helpers/db';
 import { disableBellwether, enableBellwether, KEY, status } from './helpers/sandbox';
@@ -108,6 +109,85 @@ describe('Undo of a bulk Do not contact', () => {
     expect((await person(q.id)).optedOut).toBe(true);
     await undoBulkOptOuts(scope, [q.id], ACTOR);
     expect(await prisma.suppression.count()).toBe(0);
+  });
+
+  describe('two CRM records of one person, sharing a LinkedIn link', () => {
+    const link = 'https://www.linkedin.com/in/the-same-person';
+    async function twins() {
+      const two = [];
+      for (const id of ['person-02', 'person-03']) {
+        await clean(id);
+        await prisma.personCache.update({ where: { id }, data: { linkedinUrl: link } });
+        Object.assign(crm(id), { linkedinUrl: link });
+        two.push(await person(id));
+      }
+      await mark(two[0], { emails: two.map((p) => p.email!) });
+      return two;
+    }
+    /** What a refresh from the CRM does: the list is checked, and a hit opts them out again. */
+    const refresh = async (id: string) => optOutIfSuppressed(await person(id));
+
+    it('released together, neither is blocked again', async () => {
+      const [p, q] = await twins();
+      expect(await undoBulkOptOuts(scope, [p.id, q.id], ACTOR)).toEqual([expect.objectContaining({ ok: true, stillOnList: false }), expect.objectContaining({ ok: true, stillOnList: false })]);
+      expect([await refresh(p.id), await refresh(q.id), await prisma.suppression.count()]).toEqual([false, false, 0]);
+      expect(await bulkOptOuts(scope)).toEqual([]);
+    });
+
+    it('blocked again after a release one at a time, both are still listed and can be released', async () => {
+      const [p, q] = await twins();
+      expect(await undoBulkOptOuts(scope, [p.id], ACTOR)).toEqual([expect.objectContaining({ ok: true, stillOnList: true })]);
+      expect(await bulkOptOuts(scope)).toEqual(expect.arrayContaining([expect.objectContaining({ id: p.id, state: 'listed' }), expect.objectContaining({ id: q.id, state: 'held' })]));
+      expect(await refresh(p.id)).toBe(true);
+      expect(await undoBulkOptOuts(scope, [q.id], ACTOR)).toEqual([expect.objectContaining({ ok: true, stillOnList: true })]);
+      expect(await refresh(q.id)).toBe(true);
+      expect([crm(p.id).dnd, crm(q.id).dnd]).toEqual([true, true]);
+
+      expect((await bulkOptOuts(scope)).map((x) => [x.id, x.state, x.crmFlagIsOurs]).sort()).toEqual([[p.id, 'again', true], [q.id, 'again', true]]);
+      expect(await undoBulkOptOuts(scope, [p.id, q.id], ACTOR)).toEqual([expect.objectContaining({ ok: true, crmFlag: 'cleared', stillOnList: false }), expect.objectContaining({ ok: true, crmFlag: 'cleared', stillOnList: false })]);
+      expect([await refresh(p.id), await refresh(q.id), crm(p.id).dnd, crm(q.id).dnd, await prisma.suppression.count()]).toEqual([false, false, false, false, 0]);
+      expect(await bulkOptOuts(scope)).toEqual([]);
+    });
+
+    it('one who asked on their own stays blocked, and keeps the shared key on the list', async () => {
+      const [p, q] = await twins();
+      await mark(q, { by: 'leigh@acumen-strategy.com' });
+      expect((await undoBulkOptOuts(scope, [p.id, q.id], ACTOR)).map((x) => x.ok)).toEqual([true, false]);
+      const linkedin = personKeys(await person(q.id)).find((k) => k.kind === 'linkedin')!;
+      expect(await prisma.suppression.count({ where: { valueHash: suppressionHash('linkedin', linkedin.value) } })).toBe(1);
+      expect((await person(q.id)).optedOut).toBe(true);
+    });
+
+    it('blocked again by an older entry, they stay blocked', async () => {
+      const p = await clean('person-02');
+      await prisma.suppression.create({ data: { kind: 'email', valueHash: suppressionHash('email', p.email!.toLowerCase()), reason: 'opted_out', source: 'call_form', createdAt: new Date(Date.now() - 86_400_000) } });
+      await mark(p);
+      await undoBulkOptOuts(scope, [p.id], ACTOR);
+      expect(await refresh(p.id)).toBe(true);
+      expect(await undoBulkOptOuts(scope, [p.id], ACTOR)).toEqual([{ id: p.id, ok: false, error: expect.stringContaining('another reason') }]);
+      expect([(await person(p.id)).optedOut, await onList(p.email!)]).toEqual([true, 1]);
+    });
+  });
+
+  it('someone sent twice comes off the list for both', async () => {
+    const p = await clean('person-02');
+    await prisma.personCache.update({ where: { id: p.id }, data: { phoneE164: '+12125550142' } });
+    await mark(p, { id: 'bw:1' });
+    await prisma.suppression.deleteMany({ where: { kind: 'phone_subject' } });
+    await mark(p, { id: 'bw:2', crd: '4455667', phones: ['+12125550142'] });
+    expect(await undoBulkOptOuts(scope, [p.id], ACTOR)).toEqual([expect.objectContaining({ ok: true, stillOnList: false })]);
+    expect(await prisma.suppression.count()).toBe(0);
+  });
+
+  it('finishes someone undone earlier with an entry left behind', async () => {
+    const p = await clean('person-02');
+    await mark(p);
+    const row = await prisma.suppression.findFirstOrThrow({ where: { kind: 'email' } });
+    await undoBulkOptOuts(scope, [p.id], ACTOR);
+    await prisma.suppression.create({ data: row });
+    expect(await bulkOptOuts(scope)).toEqual([expect.objectContaining({ id: p.id, state: 'listed', crmFlagIsOurs: false })]);
+    expect(await undoBulkOptOuts(scope, [p.id], ACTOR)).toEqual([{ id: p.id, ok: true, nextAction: 'none', crmFlag: 'kept', stillOnList: false }]);
+    expect([await bulkOptOuts(scope), await prisma.suppression.count()]).toEqual([[], 0]);
   });
 
   it('reopens the next action it cancelled, in the CRM too', async () => {
