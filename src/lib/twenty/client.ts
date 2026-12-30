@@ -106,6 +106,8 @@ export interface TwentyClient {
   setPersonNextAction(id: string, patch: PersonNextActionInput): Promise<void>;
   /** The person's Do not contact field (D6): every opt-out of a CRM person sets it. */
   setPersonDnd(id: string, patch: PersonDndInput): Promise<void>;
+  /** The Next Action and its date a person had before they were cleared, since then; null when the CRM's timeline does not say. */
+  nextActionBeforeCleared(id: string, since: Date): Promise<PersonNextActionInput | null>;
 
   // ---- Move to CRM: the only records Cadence creates, and the only ones undo may delete ----
   /** Live people matching any email, phone (E.164), LinkedIn profile or sandbox id given. */
