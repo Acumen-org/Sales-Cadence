@@ -132,7 +132,9 @@ async function replay(client: TwentyClient, row: TwentyWrite): Promise<string | 
     }
     case 'setPersonNextAction': {
       const { id, nextAction, nextActionDueDate } = payload as { id: string; nextAction: string | null; nextActionDueDate: string | null };
-      // An opt-out clears it, an undo puts it back: neither once the other has happened, or over a newer step.
+      // Only an opt-out (clears it) and its undo (puts it back) wait here: neither is made once the other has
+      // happened, or over a newer step. Everyday next steps never come this way: they stay pending on the
+      // next step itself and are sent again from there (pushNextAction).
       const clears = !nextAction && !nextActionDueDate;
       if ((await blockedNow(id)) !== clears || (!clears && (await prisma.nextAction.count({ where: { personId: id, state: 'OPEN' } })))) return id;
       await client.setPersonNextAction(id, { nextAction, nextActionDueDate });

@@ -6,6 +6,7 @@ import { userActor } from '@/lib/audit';
 import type { SessionUser } from '@/lib/auth/current-user';
 import { undoDoNotContactAction } from '@/lib/actions/tickets';
 import { retryFailedWrites } from '@/lib/engine/sync-retry';
+import { pushNextAction, syncNextActions } from '@/lib/next-actions';
 import { optOutContact, optOutPerson, type OptOutSource } from '@/lib/outreach/transitions';
 import { undoEffects, undoOptOut } from '@/lib/outreach/undo-opt-out';
 import { optOutIfSuppressed } from '@/lib/person-cache';
@@ -228,6 +229,23 @@ describe('an admin undoes a Do not contact', () => {
     await retryFailedWrites({ now: new Date(Date.now() + 86_400_000), ignoreBackoff: true });
     expect(crm(p.id)).toEqual(expect.objectContaining({ dnd: false, ...old }));
     expect(await prisma.twentyWrite.count({ where: { status: { not: 'OK' } } })).toBe(0);
+  });
+
+  it('an everyday next step the CRM refuses is still sent later, set or cleared: the check above never sees it', async () => {
+    const p = await clean('person-02');
+    const na = await prisma.nextAction.create({ data: { personId: p.id, foUserId: b.users.alisa.id, label: 'Send the deck', dueDate: '2027-01-11', audience: 'CRM', crmPending: true } });
+    const later = () => prisma.nextAction.update({ where: { id: na.id }, data: { crmRetryAt: null } });
+    mock().failNext = new Error('CRM is down');
+    expect(await pushNextAction(na.id)).toBe(false);
+    expect(await prisma.twentyWrite.count({ where: { status: 'FAILED' } })).toBe(0);
+    await later(); await syncNextActions();
+    expect(crm(p.id).nextAction).toBe('Send the deck');
+    await prisma.nextAction.update({ where: { id: na.id }, data: { state: 'DONE', closedAt: new Date(), crmPending: true } });
+    mock().failNext = new Error('CRM is down');
+    expect(await pushNextAction(na.id)).toBe(false);
+    expect(await prisma.twentyWrite.count({ where: { status: 'FAILED' } })).toBe(0);
+    await later(); await syncNextActions();
+    expect(crm(p.id).nextAction).toBeNull();
   });
 
   it('an undo the CRM refuses waits and is made later, unless they were blocked again', async () => {
