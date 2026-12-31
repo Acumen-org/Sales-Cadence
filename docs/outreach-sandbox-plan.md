@@ -1219,7 +1219,7 @@ The rules that decide who is refused, deduped or owned apply to every caller.
 | POST | `/api/integrations/bellwether/v1/contacts` | Push 1 to 500 contacts into the sandbox. |
 | POST | `/api/integrations/bellwether/v1/contacts/status` | Status of pushed contacts, by id or by change time. |
 | POST | `/api/integrations/bellwether/v1/contacts/check` | The per-contact results a push would give, without writing anything (14.14). |
-| POST | `/api/integrations/bellwether/v1/contacts/suppress` | A Do not contact set in Bellwether opts the person out in Cadence (14.15). Contract 1.1. |
+| POST | `/api/integrations/bellwether/v1/contacts/suppress` | Closed: answers 410 (14.15). |
 | GET | `/api/integrations/bellwether/v1/owners` | Who can own contacts, with their pods (14.16). Contract 1.1. |
 
 **Ping**, 200. `contracts` is in every answer, so a caller learns of 1.1 before it sends the header:
@@ -1510,7 +1510,7 @@ Body: `{ "error": { "code": string, "message": string, "fields": [ { "path": str
 ### 14.11 Limits and timing
 
 - 500 contacts per push. 500 ids per status request. 2 MB body.
-- 30 push requests and 60 status requests per minute per key. Check (14.14) and suppress (14.15)
+- 30 push requests and 60 status requests per minute per key. Check (14.14)
   requests count as push requests; owners (14.16) requests count as status requests. The counts
   are kept in Cadence's database over a sliding minute, the same for every server process and
   across restarts.
@@ -1570,7 +1570,7 @@ Response 200:
 | `emailBounced`, `emailBouncedAt` | string or null | The address that bounced in Cadence, and when. Bellwether marks that address invalid. |
 | `possibleCrmPersonId` | string or null | A CRM person the push thought might be this contact. |
 | `lastOutcome`, `lastOutcomeAt` | string or null | The latest post-call outcome and when it was filed: the form's outcome key, one of `connected`, `gatekeeper`, `voicemail`, `no_answer`, `busy`, `wrong_number`, `not_interested`, `meeting_booked`, `do_not_contact`, `no_conversation`, or a key an admin added in Settings, Rules. |
-| `optOutLiftedAt` | string or null | When Cadence last lifted an opt-out of this contact (only an opt-out from the post-call form can be lifted), sent once the status is no longer `opted_out`. Bellwether then lifts only the suppression that opt-out wrote there. A Cadence lift never removes a Do not contact set in Bellwether, and a Bellwether lift never lifts a Cadence opt-out. |
+| `optOutLiftedAt` | string or null | When Cadence last lifted an opt-out of this contact (an admin may lift any but an erasure; Biz Ops one from the post-call form), sent once the status is no longer `opted_out`. Bellwether then lifts only the suppression that opt-out wrote there. A Cadence lift never removes a Do not contact set in Bellwether, and a Bellwether lift never lifts a Cadence opt-out. |
 | `reason` | string or null | `refused`: the push's reason (`invalid_field`, `do_not_contact`, `blocked_account`, `internal_contact`, `duplicate_in_request`, `owner_not_found`). |
 
 ```json
@@ -1675,43 +1675,17 @@ is no `Idempotency-Key`; one that is sent is ignored.
   `already_in_crm` (the email or phone matched a CRM contact; `matchedOn` says which). The push
   itself still returns `already_in_crm` if the CRM changed in between.
 
-### 14.15 Do not contact from Bellwether (1.1)
+### 14.15 Do not contact set in Bellwether stays there
 
-`POST /api/integrations/bellwether/v1/contacts/suppress`. A Do not contact set in Bellwether on a
-person it has sent opts them out in Cadence: the cold contacts the id answers for, live ones with
-the same personal email or individual CRD, moved contacts (through their CRM person) and CRM
-people with the same email, the CRM's own Do not contact included. Its keys go on the suppression
-list either way, so a later push of the person is refused; a phone protects only the people it
-matched, never a colleague on the same line.
+A Do not contact set in Bellwether stops the person from being moved to Cadence, and does nothing
+else: Bellwether never sends it, and Cadence has no way in for it (owner, 31 December 2026). A
+person marked there who is already in Cadence is still worked until someone marks them in Cadence.
+`POST /api/integrations/bellwether/v1/contacts/suppress`, which passed it on from 6 November 2026,
+answers every call with 410 and changes nothing: on 30 December one automation's list went through
+it and marked 1,099 CRM people Do not contact.
 
-Request (1 to 500 contacts; each needs its `bellwetherContactId`, else 422 with
-`contacts[i].bellwetherContactId`; `reason` is `opted_out`, `do_not_call`, `do_not_email` or
-`other`; `actor` is required):
-```json
-{
-  "contacts": [
-    { "bellwetherContactId": "105943:i:7712001", "emails": ["jane.doe@northstarwealth.com"], "phones": ["+12125550142"], "individualCrd": "7712001" }
-  ],
-  "reason": "opted_out",
-  "note": "Asked on a call",
-  "actor": { "email": "karson@acumen-strategy.com", "name": "Karson Example" }
-}
-```
-
-Response 200, one result per contact in request order: `opted_out` (something was opted out
-now), `already_opted_out` (everything that matched was already), or `not_found` (Cadence has
-nobody it covers). An id no cold contact answers for reads `opted_out` in the status from then on.
-```json
-{
-  "results": [
-    { "bellwetherContactId": "105943:i:7712001", "result": "opted_out", "cadenceContactId": "0b6a...", "crmPersonId": null }
-  ]
-}
-```
-
-A Do not contact set in Bellwether is marked on every record it reaches in Cadence, so lifting a
-post-call-form opt-out in Cadence never takes it away. A 404 from a Cadence before 1.1 means the
-person stays live there; Bellwether then shows "Still live in Cadence with <owner>".
+Nothing Bellwether may ask (ping, owners, check, contacts, status and its own tickets) marks anyone
+Do not contact or changes anything in the CRM.
 
 ### 14.16 Owners (1.1)
 

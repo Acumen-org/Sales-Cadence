@@ -10,17 +10,18 @@ import { isRoleEmail, normalizeLinkedin, personalPhone, readExtraPhones, toE164 
 import { addKeptSuppressions, addSuppressions, keepKeys, personKeys, readKeptKeys, widenedKeys } from '../sandbox/suppression';
 import { OWN_DETAIL_MATCHES } from '../sandbox/status';
 import { coldRef, personRef } from '../subject';
+import { crmFlagIsOurs, clearedInCrm, putBackInCrm, reopenNextStep } from './give-back';
 import { refuse, withSubjectLock, type GuardActor, type Refusal } from './guard';
 import { scrub } from './scrub';
 
 /**
  * The contact state machine (cold outreach PLAN 8.5). Each move between states is one function and
  * one transaction, under the contact's row lock (guard.ts):
- *   ACTIVE -> OPTED_OUT   opt out (contact page, "Asked not to be contacted", the suppress endpoint, a suppression hit)
+ *   ACTIVE -> OPTED_OUT   opt out (contact page, "Asked not to be contacted", a suppression hit)
  *   ACTIVE -> REMOVED     Remove, or retention
  *   REMOVED -> OPTED_OUT  opting out a tombstone, from the keys it kept (N027)
  *   MOVED -> (opted out)  through the CRM person it became
- *   OPTED_OUT -> ACTIVE   lifting a post-call-form opt-out (D4)
+ *   OPTED_OUT -> ACTIVE   an admin's undo of any opt-out (undo-opt-out.ts), or Biz Ops lifting a form one (D4)
  *   any -> OPTED_OUT      Erase, with every detail cleared
  * (ACTIVE -> MOVED and back are Move and Undo, in sandbox/move.ts.)
  * Each one: a conditional status update, the open next step cancelled, running enrollments ended
@@ -29,7 +30,7 @@ import { scrub } from './scrub';
  * (N026): both take the lock, and Remove only changes an ACTIVE contact that was never opted out.
  */
 
-export type OptOutSource = 'call_form' | 'contact_page' | 'suppression_list' | 'skip_reason' | 'erase' | 'bellwether' | 'person_page' | 'email_reply';
+export type OptOutSource = 'call_form' | 'contact_page' | 'suppression_list' | 'skip_reason' | 'erase' | 'person_page' | 'email_reply';
 export type TransitionOptions = { actor: AuditActor; /** The signed-in user the guard judges; null for Cadence itself. */ guard?: GuardActor | null; now?: Date; createdById?: string | null };
 export type OptOutOptions = TransitionOptions & { source: OptOutSource; reason?: string | null; /** False for the opt-outs one opt-out causes (N025), so they do not cascade. */ sweep?: boolean; endSequences?: boolean };
 export type TransitionResult = { ok: true; changed: boolean } | Refusal;
@@ -141,7 +142,8 @@ export async function optOutPerson(personId: string, opts: OptOutOptions): Promi
     seen.crmNextAction = Boolean(p.nextAction || p.nextActionDueDate);
     if (seen.crmNextAction) await tx.personCache.update({ where: { id: personId }, data: { nextAction: null, nextActionDueDate: null } });
     await tx.$executeRaw`UPDATE "Campaign" SET "personIds" = array_remove("personIds", ${personId}), "updatedAt" = now() WHERE audience::text = 'CRM' AND status::text IN ('DRAFT', 'PENDING_APPROVAL', 'SCHEDULED') AND ${personId} = ANY("personIds")`;
-    if (changed || seen.cancelled.length) await logAudit({ entityType: 'person', entityId: personId, action: 'opted_out', actor: opts.actor, details: { source: opts.source, reason: opts.reason ?? null, nextActionsCancelled: seen.cancelled.length } }, tx);
+    // The next step it takes away is kept here, so an undo can give it back (give-back.ts).
+    if (changed || seen.cancelled.length || seen.crmNextAction) await logAudit({ entityType: 'person', entityId: personId, action: 'opted_out', actor: opts.actor, details: { source: opts.source, reason: opts.reason ?? null, nextActionsCancelled: seen.cancelled.length, setsCrmFlag: !p.dnd, ...(seen.crmNextAction ? { nextStep: { nextAction: p.nextAction, nextActionDueDate: p.nextActionDueDate } } : {}) } }, tx);
     return changed;
   }, { audit: opts.actor, now });
   if (!r.ok) return r.code === 'already_opted_out' ? { ok: true, changed: false } : r;
@@ -215,7 +217,9 @@ export async function writeCrmDoNotContact(personId: string, what: { dnd: boolea
   const writes: Array<{ operation: 'setPersonDnd' | 'setPersonNextAction'; payload: Record<string, unknown> }> = [];
   if (what.dnd !== null) writes.push({ operation: 'setPersonDnd', payload: { id: personId, dnd: what.dnd } });
   if (what.clearNextAction) writes.push({ operation: 'setPersonNextAction', payload: { id: personId, nextAction: null, nextActionDueDate: null } });
-  if (!writes.length) return;
+  // Undone while this waited its turn: a block nobody has any more is never written.
+  const still = what.dnd === false || ((await prisma.personCache.findUnique({ where: { id: personId }, select: { optedOut: true } }))?.optedOut ?? false);
+  if (!writes.length || !still) return;
   let client: Awaited<ReturnType<typeof getTwentyClient>> | null = null;
   try { client = await getTwentyClient(); } catch { client = null; }
   for (const w of writes) {
@@ -314,20 +318,22 @@ export async function eraseContact(contactId: string, opts: TransitionOptions): 
 // ---------------------------------------------------------------------------
 
 /**
- * OPTED_OUT -> ACTIVE, for an opt-out that came from the post-call form only: any admin at any time,
- * or Biz Ops closing its "Think this is wrong?" ticket (D4, owner 5 Nov). It removes only that
- * opt-out's own suppression rows, restarts nothing, stamps optOutLiftedAt (Bellwether reads it), and
- * clears the CRM's Do not contact when Cadence's opt-out set it. Every lift is audited.
+ * OPTED_OUT -> ACTIVE, for an opt-out that came from the post-call form only: Biz Ops closing its
+ * "Think this is wrong?" ticket (D4, owner 5 Nov). It removes only that opt-out's own suppression rows,
+ * gives back the next step it cancelled, stamps optOutLiftedAt (Bellwether reads it), and clears the
+ * CRM's Do not contact when Cadence's opt-out set it. Every lift is audited. An admin undoes any
+ * opt-out, this one included, with undoOptOut (undo-opt-out.ts).
  */
 export async function liftOptOut(ref: { kind: 'cold' | 'person'; id: string }, opts: TransitionOptions & { viaTicket?: boolean }): Promise<TransitionResult> {
   const now = opts.now ?? new Date();
-  const seen: { personId: string | null; since: Date | null } = { personId: null, since: null };
+  const seen: { personId: string | null; ours: boolean; step: string | null; crmStep: Awaited<ReturnType<typeof clearedInCrm>>['saved'] } = { personId: null, ours: false, step: null, crmStep: null };
   const r = await withSubjectLock(ref, opts.guard ?? null, 'lift_opt_out', async (tx) => {
     const stamp = await dbNow(tx);
     if (ref.kind === 'cold') {
       const c = (await tx.sandboxContact.findUnique({ where: { id: ref.id } }))!;
       if (c.status !== 'OPTED_OUT' || c.optOutSource !== 'call_form') return false;
       await tx.suppression.deleteMany({ where: { sandboxContactId: c.id, source: 'call_form' } });
+      await reopenNextStep(tx, { sandboxContactId: c.id }, c.optedOutAt);
       await tx.sandboxContact.update({ where: { id: c.id }, data: { status: 'ACTIVE', optedOutAt: null, optOutReason: null, optOutSource: null, optOutLiftedAt: now, statusChangedAt: stamp } });
       await logAudit({ entityType: 'sandbox_contact', entityId: c.id, action: 'opt_out_lifted', actor: opts.actor, details: { viaTicket: Boolean(opts.viaTicket), optedOutAt: c.optedOutAt?.toISOString() ?? null } }, tx);
       return true;
@@ -335,9 +341,12 @@ export async function liftOptOut(ref: { kind: 'cold' | 'person'; id: string }, o
     const p = (await tx.personCache.findUnique({ where: { id: ref.id } }))!;
     if (!p.optedOut || p.optOutSource !== 'call_form') return false;
     seen.personId = p.id;
-    seen.since = p.optedOutAt;
+    seen.ours = await crmFlagIsOurs(tx, p.id, p.optedOutAt);
+    const back = await reopenNextStep(tx, { personId: p.id }, p.optedOutAt);
+    seen.step = back.step?.id ?? null;
+    if (!back.had && !back.kept && !p.nextAction && !p.nextActionDueDate) seen.crmStep = (await clearedInCrm(tx, p.id, p.optedOutAt)).saved;
     await tx.suppression.deleteMany({ where: { personId: p.id, source: 'call_form' } });
-    await tx.personCache.update({ where: { id: p.id }, data: { optedOut: false, optedOutAt: null, optOutSource: null, optOutLiftedAt: now } });
+    await tx.personCache.update({ where: { id: p.id }, data: { optedOut: false, optedOutAt: null, optOutSource: null, optOutLiftedAt: now, ...(seen.ours ? { dnd: false, dndReason: null } : {}), ...(back.step ? { nextAction: back.step.label, nextActionDueDate: back.step.dueDate } : seen.crmStep ?? {}) } });
     await tx.sandboxContact.updateMany({ where: { twentyPersonId: p.id, optOutSource: 'call_form' }, data: { optedOutAt: null, optOutReason: null, optOutSource: null, optOutLiftedAt: now, statusChangedAt: stamp } });
     // A push refused because this person had opted out reads already_in_crm again, with the lift
     // (optOutLiftedAt), so Bellwether lifts only the opt-out it was sent (contract 1.1, D4). One that
@@ -350,10 +359,11 @@ export async function liftOptOut(ref: { kind: 'cold' | 'person'; id: string }, o
   if (seen.personId) {
     // Only the Do not contact Cadence itself set is cleared: one the team set in the CRM stays.
     const id = seen.personId;
-    const ours = await prisma.twentyWrite.findFirst({ where: { operation: 'setPersonDnd', twentyId: id, ...(seen.since ? { createdAt: { gte: seen.since } } : {}) }, orderBy: { createdAt: 'desc' }, select: { payload: true } });
-    if ((ours?.payload as { dnd?: boolean } | null)?.dnd === true) {
-      await afterResponse(async () => { await writeCrmDoNotContact(id, { dnd: false }); });
-    }
+    await afterResponse(async () => {
+      if (seen.ours) await writeCrmDoNotContact(id, { dnd: false });
+      if (seen.step) await pushNextAction(seen.step);
+      else if (seen.crmStep) await putBackInCrm(id, seen.crmStep);
+    });
   }
   return { ok: true, changed: r.value };
 }

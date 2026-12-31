@@ -1910,8 +1910,20 @@ Cadence found a Teams call only through its transcript, so a call recorded witho
 
 The SEO Pod's automation sent Bellwether a list with the reason "do not email", and Cadence opted out 1,099 CRM people, 38 clients among them: a Do not contact from Bellwether covers every channel (contract 1.1), so the CRM got Do Not Disturb and lost each Next Action. The owner had the automation's key revoked and asked for an undo.
 
-- **One incident, not a new rule.** Cadence still lifts only post-call-form opt-outs (D4). `POST /api/admin/undo-bulk-opt-out` (admins; no screen) takes back one sender's opt-outs from one stretch of time, a day at most, for the people named in the request, 25 at a time. Without `apply` it only shows who and what.
+- **One incident.** `POST /api/admin/undo-bulk-opt-out` took back that sender's opt-outs of that day, 25 people at a time. Everyone was undone and checked the same day, so it is gone since 31 December (next section).
 - **Put back:** Cadence's flag, the suppression rows that request wrote (found by the request, as most carry no person), what Bellwether reads about the person, and the next action it cancelled. In the CRM: Do Not Disturb, only where Cadence set it, and a Next Action only the CRM had, read from its timeline.
 - **Never undone:** someone who asked on a call, or whom anyone else marked in Bellwether; an older entry on the list; a Next Action set since.
 - **Bellwether's own list** is lifted there: a lift here does not reach it.
 - **Two CRM records of one person** share a key (a LinkedIn link, an email). Released one at a time, the key stayed for the other and Cadence's check of the list blocked the first again (one pair of 1,099). People named together are now released together, someone blocked again that way is still listed, and so is anyone with an entry of that run left on the list.
+
+## A Do not contact in Bellwether stays there, and any can be undone fully (owner, 31 December 2026)
+
+The owner, on how one automation's list in Bellwether reached 1,099 people in the CRM: "Bellwether should never be talking to CRM and only talks to cadence when someone pushes a contact to cadence or cadence asks something." And: "I only care about DND when moving. Otherwise, that data can stay in bellwether."
+
+- **The way in is closed.** `POST /contacts/suppress` (contract 14.15) answers 410 and changes nobody. A mark set in Bellwether stops a move to Cadence and does nothing else. Someone marked there who is already in Cadence is still worked until someone marks them here. This replaces B003 and the part of D4 about marks set in Bellwether.
+- **An admin can undo any Do not contact**, from the person's or the cold contact's page ("Allow contact again"), whatever set it, with no reason asked. Before, only a post-call form's could be lifted. The confirm first says who else asked and when, which other records of the person come back with them, and what returns. An erasure is never undone, nor is anyone sharing a detail with someone erased.
+- **All of it comes back:** Cadence's flag, their entries on the suppression list, what Bellwether reads, the next step it cancelled, and in the CRM Do Not Disturb (only where Cadence set it) and the Next Action. An opt-out now keeps in the log the CRM Next Action it clears; for older ones the CRM's timeline is asked. A newer next step is never written over. Campaigns do not restart.
+- **Every record of one person together.** Two CRM records, or a CRM person and a cold contact, that share an email, LinkedIn, CRD or direct phone block each other again if one is left behind (seen on 30 December). When something else still holds them, nothing changes and the answer says what.
+- **Biz Ops** still lift only a form opt-out, from its ticket; that gives the next step back too.
+- **CRM writes that waited** (the CRM was down) are dropped when the person was undone, or blocked again, in the meantime.
+- **Cleaned up:** the entries the 30 December run left on the suppression list, for addresses nobody in Cadence holds (migration `20261231120000_bellwether_marks_30dec`). Every other entry stays.

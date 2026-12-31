@@ -474,14 +474,12 @@ describe('contract v1.1 and the push intake (W11)', () => {
     const blocks = () => [...section(ownPlan).matchAll(/```json\n([\s\S]*?)\n```/g)].map((m) => JSON.parse(m[1]));
 
     it('section 14\'s v1.1 examples have exactly the fields Cadence answers with', async () => {
-      const [pingEx, , push11Ex, , status11Ex, suppressReqEx, suppressResEx, ownersEx] = blocks();
+      const [pingEx, , push11Ex, , status11Ex, ownersEx] = blocks();
       expect(Object.keys((await ping()).body).sort()).toEqual(Object.keys(pingEx).sort());
       const c = bwContact();
       const pushed = await push(envelope([c]), V11);
       expect(Object.keys(pushed.body.results[0]).sort()).toEqual(Object.keys(push11Ex.results[0]).sort());
       for (const ex of status11Ex.results) expect(Object.keys(await statusOf(c.bellwetherContactId, '1.1')).sort()).toEqual(Object.keys(ex).sort());
-      expect(Object.keys(suppressReqEx).sort()).toEqual(['actor', 'contacts', 'note', 'reason']);
-      expect(Object.keys(suppressResEx.results[0]).sort()).toEqual(['bellwetherContactId', 'cadenceContactId', 'crmPersonId', 'result']);
       expect(Object.keys((await owners(V11)).body.owners[0])).toEqual(Object.keys(ownersEx.owners[0]));
     });
 
@@ -490,8 +488,8 @@ describe('contract v1.1 and the push intake (W11)', () => {
       if (!fs.existsSync(bellwether)) return;
       expect(section(path.join(bellwether, 'docs', 'outreach-sandbox-plan.md'))).toBe(section(ownPlan));
       const fx = JSON.parse(fs.readFileSync(path.join(bellwether, 'scripts', 'cadence_contract_fixture.json'), 'utf8'));
-      const [pingEx, pushEx, push11Ex, statusEx, status11Ex, suppressReqEx, suppressResEx, ownersEx] = blocks();
-      expect([fx.ping, fx.push_response, fx.v1_1.push_response, fx.status_response, fx.v1_1.status_response, fx.v1_1.suppress_request, fx.v1_1.suppress_response, fx.v1_1.owners_response]).toEqual([pingEx, pushEx, push11Ex, statusEx, status11Ex, suppressReqEx, suppressResEx, ownersEx]);
+      const [pingEx, pushEx, push11Ex, statusEx, status11Ex, ownersEx] = blocks();
+      expect([fx.ping, fx.push_response, fx.v1_1.push_response, fx.status_response, fx.v1_1.status_response, fx.v1_1.owners_response]).toEqual([pingEx, pushEx, push11Ex, statusEx, status11Ex, ownersEx]);
       expect(fx.v1_1.ping).toEqual(pingEx);
     });
   });

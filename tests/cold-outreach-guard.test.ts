@@ -86,6 +86,16 @@ describe('the guard (PLAN 8.1)', () => {
       const page = canAct(admin, subject(admin, 'own', { status: 'OPTED_OUT', optOutSource: 'contact_page' }), 'lift_opt_out');
       expect(page).toEqual(expect.objectContaining({ ok: false, reason: 'Only an opt-out from the post-call form can be lifted. This one came from the contact page.' }));
     });
+
+    it('undoing a Do not contact: admins only, whatever set it, never an erasure (owner, 31 Dec 2026)', () => {
+      for (const role of ROLES) for (const optOutSource of ['call_form', 'contact_page', 'suppression_list', 'email_reply', 'bellwether']) {
+        const a = actor(role);
+        expect(canAct(a, subject(a, 'own', { status: 'OPTED_OUT', optOutSource }), 'undo_opt_out').ok).toBe(role === 'ADMIN');
+      }
+      const a = actor('ADMIN');
+      expect(canAct(a, subject(a, 'own', { status: 'OPTED_OUT', optOutSource: 'erase' }), 'undo_opt_out')).toEqual(expect.objectContaining({ ok: false, reason: 'They were erased on request. That stays for good.' }));
+      for (const status of ['ACTIVE', 'REMOVED', 'MOVED'] as const) expect(canAct(a, subject(a, 'own', { status, twentyPersonId: status === 'MOVED' ? 'p1' : null }), 'undo_opt_out').ok).toBe(false);
+    });
   });
 
   it('which status allows which act', () => {

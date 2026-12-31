@@ -5,12 +5,12 @@ import { requireUser } from '../auth/current-user';
 import { isAdmin } from '../auth/rbac';
 import { userActor } from '../audit';
 import { coldRef, personRef, type SubjectRef } from '../subject';
-import { closeTicket, liftFormOptOut, raiseOptOutTicket } from '../tickets';
+import { closeTicket, raiseOptOutTicket, undoDoNotContact } from '../tickets';
 import type { ActionResult } from './users';
 
 /**
- * Tickets and lifting a form opt-out (D4). Raising a ticket is open to anyone signed in; closing one is
- * Biz Ops' and admins'; lifting an opt-out directly is any admin's, at any time, with no reason.
+ * Tickets (D4) and undoing a Do not contact. Raising a ticket is open to anyone signed in; closing one is
+ * Biz Ops' and admins'; undoing a Do not contact is any admin's, at any time, with no reason.
  */
 
 function refOf(fd: FormData): SubjectRef | null {
@@ -34,13 +34,13 @@ export async function raiseOptOutTicketAction(fd: FormData): Promise<ActionResul
   return r.ok ? { ok: true, message: r.message } : r;
 }
 
-/** An admin undoes a form opt-out at once: no reason needed, and it is audited. */
-export async function liftOptOutAction(fd: FormData): Promise<ActionResult> {
+/** An admin undoes a Do not contact at once, whatever set it: no reason needed, and it is audited. */
+export async function undoDoNotContactAction(fd: FormData): Promise<ActionResult> {
   const user = await requireUser();
-  if (!isAdmin(user)) return { ok: false, error: 'Only an admin can undo an opt-out here. Anyone can ask Biz Ops with "Think this is wrong?".' };
+  if (!isAdmin(user)) return { ok: false, error: 'Only an admin can undo a Do not contact.' };
   const ref = refOf(fd);
-  if (!ref) return { ok: false, error: 'Choose whose opt-out to undo.' };
-  const r = await liftFormOptOut(ref, user, userActor(user));
+  if (!ref) return { ok: false, error: 'Choose who can be contacted again.' };
+  const r = await undoDoNotContact(ref, user, userActor(user));
   if (r.ok) refresh();
   return r;
 }

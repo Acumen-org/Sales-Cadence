@@ -21,6 +21,7 @@ import { pendingForms } from '../calls/form';
 import { callTimeWords } from '../calls/words';
 import { HIDDEN_CALL, mayHearCall } from '../calls/access';
 import { formOptOut } from '../tickets';
+import { undoEffects } from '../outreach/undo-opt-out';
 import { openSuggestions } from '../outreach/suggestions';
 import { mailTrackedFor } from '../mail/graph-mail';
 import { coldRef, COLD_CONTACT_BASE, coldMoveHref, personRef, subjectHref } from '../subject';
@@ -300,6 +301,8 @@ export async function loadContactPage(id: string, user: SessionUser, now = new D
     banner = { kind: 'removed', by: byUser ?? 'Cadence (no activity for a long time)', on: contact.piiClearedAt ? dayYear(contact.piiClearedAt) : dayYear(contact.statusChangedAt), reason: contact.removedReason };
   }
   const formOpt = contact.status === 'OPTED_OUT' && !contact.piiClearedAt ? await formOptOut(coldRef(id)) : null;
+  /** What an admin's undo of the Do not contact would do, for its confirm; null when there is none to undo, or no admin. */
+  const undo = contact.status === 'OPTED_OUT' && !contact.piiClearedAt && admin ? await undoEffects(coldRef(id), dayYear) : null;
 
   // Overview: the checklist (B104, B154, B155, B050).
   const ownerPods = contact.ownerId && contact.owner?.active ? (await prisma.userPod.findMany({ where: { userId: contact.ownerId, pod: { archived: false } }, select: { podId: true } })).map((p) => p.podId) : null;
@@ -412,7 +415,7 @@ export async function loadContactPage(id: string, user: SessionUser, now = new D
   return {
     contact, id, name, firstName, live, erased, removed, sub, cue, today, settings,
     newerNote: source.newerNote, possibleBounce: live && contact.possibleBounceAt && !contact.badEmail ? { at: contact.possibleBounceAt, on: dayYear(contact.possibleBounceAt), mayAct: work.ok } : null,
-    banner, formOpt, blocker, mayWork, mayClaim, claimFirst, claimPods: claimPodIds ? pods.filter((p) => claimPodIds.includes(p.id)) : null, workWhy, admin, bizOps, sales,
+    banner, formOpt, undo, blocker, mayWork, mayClaim, claimFirst, claimPods: claimPodIds ? pods.filter((p) => claimPodIds.includes(p.id)) : null, workWhy, admin, bizOps, sales,
     readOnly: live && !work.ok ? work.reason : null,
     /** The one line under a row of buttons that are all off for the same reason. */
     readOnlyLine: live && !work.ok ? (work.code === 'moving' ? 'Being moved to the CRM: the buttons come back if the move fails.' : work.code === 'not_yours' || work.code === 'other_pod' ? `${shortWhy(work, s)}: you can read it, and opt them out if they ask, but not work it.` : work.reason) : null,

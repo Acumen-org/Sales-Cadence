@@ -62,8 +62,10 @@ describe('Activity: one feed, every action in plain words', () => {
   it('every audit action Cadence writes, the earlier stages\' included, has words of its own', () => {
     const actions = auditActions();
     // The stages' new actions are found, so the scan is reading what it should.
-    for (const a of ['approval_removed', 'email_counted_once', 'bellwether_do_not_contact', 'next_action_auto_closed', 'sandbox_moved', 'move_undone', 'opt_out_lifted', 'call_discarded', 'raised', 'reply_counted_once', 'caller_number_released']) expect(actions).toContain(a);
+    for (const a of ['approval_removed', 'email_counted_once', 'suppression_cleaned', 'next_action_auto_closed', 'sandbox_moved', 'move_undone', 'opt_out_lifted', 'call_discarded', 'raised', 'reply_counted_once', 'caller_number_released']) expect(actions).toContain(a);
     expect([...actions].filter((a) => !describeAudit(a, {}, null).known)).toEqual([]);
+    // Written until 31 December 2026, and still in the log.
+    for (const a of ['bellwether_do_not_contact', 'suppress_received']) expect(describeAudit(a, {}, null).known).toBe(true);
     // Plain words, never the stored name.
     expect(describeAudit('approval_removed', {}, null, 'campaign').title).toBe('Back to draft: cold campaigns need no approval');
     expect(describeAudit('removed', { by: 'retention' }, null, 'sandbox_contact').title).toBe('Removed by retention: no activity for a long time');
