@@ -118,6 +118,18 @@ describe('an admin undoes a Do not contact', () => {
     expect((await person(p.id)).nextAction).toBe('New');
   });
 
+  it('a newer next step Cadence already knows of stays, and the words say so', async () => {
+    const p = await clean('person-02', old);
+    await optOutPerson(p.id, { source: 'person_page', actor: by() });
+    const now = { nextAction: 'New', nextActionDueDate: '2027-02-01' };
+    Object.assign(crm(p.id), now);
+    await prisma.personCache.update({ where: { id: p.id }, data: now });
+    expect(await undoEffects(personRef(p.id), day)).toContain('Their next step now stays as it is.');
+    auth.requireUser.mockResolvedValue(session(b.users.ria));
+    expect(await act({ personId: p.id })).toEqual({ ok: true, message: 'They can be contacted again. The next step they have now stays. Campaigns do not restart.' });
+    expect([crm(p.id).nextAction, (await person(p.id)).nextAction]).toEqual(['New', 'New']);
+  });
+
   it('one from before 31 December, with nothing kept: the CRM\'s own history says what the step was, or the answer says it is lost', async () => {
     const [p, q] = [await clean('person-02', old), await clean('person-03', old)];
     for (const x of [p, q]) {
@@ -157,12 +169,15 @@ describe('an admin undoes a Do not contact', () => {
     const [p, q] = [await clean('person-02', old, { linkedinUrl: link }), await clean('person-03', undefined, { linkedinUrl: link })];
     const c = await readyContact(b.users.alisa.id, b.pods.Alisa.id, { email: p.email!.toLowerCase() });
     const stranger = await clean('person-04');
+    await prisma.nextAction.create({ data: { sandboxContactId: c.id, foUserId: b.users.alisa.id, label: 'Call back', action: 'CALL', dueDate: '2099-01-05', crmPending: false, audience: 'SANDBOX' } });
     for (const id of [p.id, q.id, stranger.id]) await optOutPerson(id, { source: 'person_page', actor: by() });
     await optOutContact(c.id, { source: 'contact_page', actor: by() });
-    expect(await undoEffects(personRef(p.id), day)).toEqual(expect.arrayContaining([expect.stringMatching(/is the same person, blocked by the person page, and is undone with them\.$/), expect.stringMatching(/^Sam Rivera\d+ at Rivera Wealth Partners is the same person/)]));
+    expect(await undoEffects(personRef(p.id), day)).toEqual(expect.arrayContaining([expect.stringMatching(/is the same person, also Do not contact \(from the person page\)\. Both are undone together\.$/), expect.stringMatching(/^Sam Rivera\d+ at Rivera Wealth Partners is the same person/), expect.stringMatching(/^Their next step comes back: Call about the fund, due /), expect.stringMatching(/^Sam Rivera\d+ at Rivera Wealth Partners: the next step comes back: Call back, due /)]));
 
     const r = await undo(coldRef(c.id));
-    expect(r.ok && [r.ids.people.sort(), r.ids.contacts]).toEqual([[p.id, q.id], [c.id]]);
+    // The answer names the step of the record it was asked on; both are back.
+    expect(r.ok && [r.ids.people.sort(), r.ids.contacts, r.nextStep]).toEqual([[p.id, q.id], [c.id], expect.stringContaining('Call back, due')]);
+    expect([crm(p.id).nextAction, await prisma.nextAction.count({ where: { sandboxContactId: c.id, state: 'OPEN' } })]).toEqual(['Call about the fund', 1]);
     for (const id of [p.id, q.id]) { expect(await optOutIfSuppressed(await person(id))).toBe(false); expect(crm(id).dnd).toBe(false); }
     expect((await cold(c.id)).status).toBe('ACTIVE');
     expect([(await person(stranger.id)).optedOut, crm(stranger.id).dnd, await onList(stranger.email!)]).toEqual([true, true, 1]);

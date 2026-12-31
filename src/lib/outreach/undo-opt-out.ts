@@ -100,7 +100,7 @@ async function crmSteps(s: Same): Promise<Map<string, { cleared: boolean; before
   return out;
 }
 
-export type UndoneOptOut = { ok: true; ids: { people: string[]; contacts: string[] }; /** The next step that came back, as it reads. */ nextStep: string | null; /** They had one, and nothing says what it was. */ nextStepLost: boolean };
+export type UndoneOptOut = { ok: true; ids: { people: string[]; contacts: string[] }; /** The next step that came back, as it reads. */ nextStep: string | null; /** They have a newer one, which stays. */ nextStepKept: boolean; /** They had one, and nothing says what it was. */ nextStepLost: boolean };
 
 const stepWords = (label: string | null, due: string | null) => [label || 'Next step', due ? `due ${formatLocalDate(due, 'long')}` : null].filter(Boolean).join(', ');
 
@@ -108,7 +108,7 @@ export async function undoOptOut(ref: SubjectRef, opts: { actor: AuditActor; gua
   const now = opts.now ?? new Date();
   const steps = await crmSteps(await sameBlockedPerson(prisma, ref));
   const after: (() => Promise<unknown>)[] = [];
-  const done = { nextStep: null as string | null, lost: false };
+  const done = { steps: new Map<string, string>(), kept: false, lost: false };
   const r = await withSubjectLock(ref, opts.guard, 'undo_opt_out', async (tx) => {
     const first = await sameBlockedPerson(tx, ref);
     // The others are locked too, in one order, then read again: an opt-out that got in first is seen.
@@ -128,9 +128,10 @@ export async function undoOptOut(ref: SubjectRef, opts: { actor: AuditActor; gua
       const back = await reopenNextStep(tx, { personId: p.id }, p.optedOutAt);
       const crm = steps.get(p.id);
       const crmOnly = !back.had && !back.kept && crm?.before && !p.nextAction && !p.nextActionDueDate ? crm.before : null;
-      if (back.step) { const id = back.step.id; done.nextStep ??= stepWords(back.step.label, back.step.dueDate); after.push(() => pushNextAction(id)); }
-      else if (crmOnly) { done.nextStep ??= stepWords(crmOnly.nextAction, crmOnly.nextActionDueDate); after.push(() => putBackInCrm(p.id, crmOnly)); }
-      else if (!back.had && !back.kept && crm?.cleared && !p.nextAction && !p.nextActionDueDate) done.lost = true;
+      if (back.step) { const id = back.step.id; done.steps.set(p.id, stepWords(back.step.label, back.step.dueDate)); after.push(() => pushNextAction(id)); }
+      else if (crmOnly) { done.steps.set(p.id, stepWords(crmOnly.nextAction, crmOnly.nextActionDueDate)); after.push(() => putBackInCrm(p.id, crmOnly)); }
+      else if (back.kept || p.nextAction || p.nextActionDueDate) done.kept = true;
+      else if (!back.had && crm?.cleared) done.lost = true;
       const ours = await crmFlagIsOurs(tx, p.id, p.optedOutAt);
       if (ours) after.unshift(() => writeCrmDoNotContact(p.id, { dnd: false }));
       await tx.personCache.update({ where: { id: p.id }, data: { optedOut: false, optedOutAt: null, optOutSource: null, optOutLiftedAt: now, ...(ours ? { dnd: false, dndReason: null } : {}), ...(back.step ? { nextAction: back.step.label, nextActionDueDate: back.step.dueDate } : crmOnly ?? {}) } });
@@ -139,7 +140,8 @@ export async function undoOptOut(ref: SubjectRef, opts: { actor: AuditActor; gua
     }
     for (const c of s.contacts) {
       const back = await reopenNextStep(tx, { sandboxContactId: c.id }, c.optedOutAt);
-      if (back.step) done.nextStep ??= stepWords(back.step.label, back.step.dueDate);
+      if (back.step) done.steps.set(c.id, stepWords(back.step.label, back.step.dueDate));
+      else if (back.kept) done.kept = true;
       // A moved contact's own record only stops reading as opted out: they live in the CRM.
       await tx.sandboxContact.update({ where: { id: c.id }, data: { ...lifted, ...(c.status === 'OPTED_OUT' ? { status: 'ACTIVE' as const } : {}) } });
       await logAudit({ entityType: 'sandbox_contact', entityId: c.id, action: 'opt_out_lifted', actor: opts.actor, details: { undo: true, source: c.optOutSource, optedOutAt: c.optedOutAt?.toISOString() ?? null, together } }, tx);
@@ -149,7 +151,21 @@ export async function undoOptOut(ref: SubjectRef, opts: { actor: AuditActor; gua
   if (!r.ok) return r;
   // The CRM last, outside the lock: a write it refuses waits in the outbox like any other.
   await afterResponse(async () => { for (const work of after) await work(); });
-  return { ok: true, ids: r.value, nextStep: done.nextStep, nextStepLost: done.lost && !done.nextStep };
+  const nextStep = done.steps.get(ref.id) ?? [...done.steps.values()][0] ?? null;
+  return { ok: true, ids: r.value, nextStep, nextStepKept: done.kept && !nextStep, nextStepLost: done.lost && !done.kept && !nextStep };
+}
+
+/** The next step one record gets back, as the confirm says it; null when it had none. */
+async function stepLine(r: PersonCache | SandboxContact, whose: string): Promise<string | null> {
+  const where: Prisma.NextActionWhereInput = 'optedOut' in r ? { personId: r.id } : { sandboxContactId: r.id, personId: null };
+  if (!r.optedOutAt) return null;
+  if (('optedOut' in r && (r.nextAction || r.nextActionDueDate)) || (await prisma.nextAction.count({ where: { ...where, state: 'OPEN' } }))) return `${whose} next step now stays as it is.`;
+  const had = await prisma.nextAction.findFirst({ where: { ...where, state: 'CANCELLED', closedAt: { gte: r.optedOutAt } }, orderBy: { closedAt: 'desc' }, select: { label: true, dueDate: true } });
+  if (had) return `${whose} next step comes back: ${stepWords(had.label, had.dueDate)}.`;
+  if (!('optedOut' in r)) return null;
+  const crm = await clearedInCrm(prisma, r.id, r.optedOutAt);
+  if (crm.saved) return `${whose} next step comes back: ${stepWords(crm.saved.nextAction, crm.saved.nextActionDueDate)}.`;
+  return crm.cleared ? `${whose} next step comes back if the CRM still says what it was.` : null;
 }
 
 /**
@@ -162,21 +178,21 @@ export async function undoEffects(ref: SubjectRef, day: (d: Date) => string): Pr
   if (!self || !self.optedOutAt || self.optOutSource === 'erase' || ('piiClearedAt' in self && self.piiClearedAt)) return null;
   const all = [...s.people, ...s.contacts];
   const ids = all.map((r) => r.id);
-  const [calls, marks, typed, steps] = await Promise.all([
+  const [calls, marks, typed] = await Promise.all([
     prisma.callForm.findMany({ where: { outcome: 'do_not_contact', call: { OR: [{ personId: { in: ids } }, { sandboxContactId: { in: ids } }] } }, orderBy: { submittedAt: 'desc' }, take: 1, select: { submittedAt: true } }),
     prisma.auditLog.findMany({ where: { entityId: { in: ids }, action: 'bellwether_do_not_contact', NOT: { actorLabel: { startsWith: 'bellwether:api:' } } }, orderBy: { createdAt: 'desc' }, take: 1, select: { createdAt: true, actorLabel: true } }),
     prisma.suppression.count({ where: { AND: [theirEntries(s), { source: 'suppression_list', createdById: { not: null }, personId: null, sandboxContactId: null }] } }),
-    prisma.nextAction.findMany({ where: { OR: [{ personId: { in: ids } }, { sandboxContactId: { in: ids }, personId: null }], state: 'CANCELLED', closedAt: { gte: new Date(Math.min(...all.map((r) => (r.optedOutAt ?? new Date()).getTime()))) } }, orderBy: { closedAt: 'desc' }, take: 1, select: { label: true, dueDate: true } }),
   ]);
-  const crm = s.people.length ? await clearedInCrm(prisma, s.people[0].id, s.people[0].optedOutAt) : null;
-  const step = steps[0] ? stepWords(steps[0].label, steps[0].dueDate) : crm?.saved ? stepWords(crm.saved.nextAction, crm.saved.nextActionDueDate) : null;
+  const label = (r: (typeof all)[number]) => `${nameOf(r)}${r.companyName ? ` at ${r.companyName}` : ''}`;
+  const others = all.filter((r) => r.id !== self.id);
+  const steps = (await Promise.all([self, ...others].map((r) => stepLine(r, r.id === self.id ? 'Their' : `${label(r)}: the`)))).filter((l): l is string => Boolean(l));
   const flags = await Promise.all(s.people.map((p) => crmFlagIsOurs(prisma, p.id, p.optedOutAt)));
   return [
     ...(calls[0] ? [`They asked on a call on ${day(calls[0].submittedAt)} not to be contacted.`] : []),
     ...(marks[0] ? [`${(marks[0].actorLabel ?? '').replace(/^bellwether:/, '') || 'Someone'} marked them Do not contact in Bellwether on ${day(marks[0].createdAt)}. That mark stays in Bellwether.`] : []),
     ...(typed ? ['An admin put their details on the suppression list by hand. That entry goes too.'] : []),
-    ...all.filter((r) => r.id !== self.id).map((r) => `${nameOf(r)}${r.companyName ? ` at ${r.companyName}` : ''} is the same person, blocked by ${optOutSourceWords(r.optOutSource)}, and is undone with them.`),
-    step ? `Their next step comes back: ${step}.` : crm?.cleared ? 'Their next step comes back if the CRM still says what it was.' : 'They had no next step to bring back.',
+    ...others.map((r) => `${label(r)} is the same person, also Do not contact (from ${optOutSourceWords(r.optOutSource)}). Both are undone together.`),
+    ...(steps.length ? steps : ['They had no next step to bring back.']),
     ...(s.people.length ? [flags.every(Boolean) ? 'Do Not Disturb is turned off in the CRM.' : 'The CRM had its own Do Not Disturb before this. That stays.'] : []),
     'Campaigns do not restart.',
   ];

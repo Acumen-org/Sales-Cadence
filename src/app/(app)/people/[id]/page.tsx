@@ -11,6 +11,7 @@ import { openSuggestions } from '@/lib/outreach/suggestions';
 import { SuggestionList } from '@/components/calls/suggestions';
 import { formOptOut } from '@/lib/tickets';
 import { FormOptOutControls, UndoDoNotContact } from '@/components/tickets/close-ticket-form';
+import { Flash } from '@/components/flash';
 import { personRef } from '@/lib/subject';
 import { nextActionAccess, REPEAT_LABELS } from '@/lib/next-actions';
 import { ACTION_LABELS } from '@/lib/sequences/steps';
@@ -57,7 +58,7 @@ const filled = <T extends { value: ReactNode }>(items: T[]) => items.filter((i) 
  * LinkedIn, opportunities and colleagues. Activity is one feed by day with a filter per kind; Emails
  * are conversations.
  */
-export default async function PersonPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ tab?: string; crmNotes?: string; crmEmails?: string }> }) {
+export default async function PersonPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ tab?: string; crmNotes?: string; crmEmails?: string; flash?: string; flashTone?: string }> }) {
   const user = await requireUser();
   const { id } = await params;
   const sp = await searchParams;
@@ -166,6 +167,7 @@ export default async function PersonPage({ params, searchParams }: { params: Pro
 
   return (
     <>
+      {typeof sp.flash === 'string' && sp.flash ? <Flash message={sp.flash.slice(0, 300)} tone={sp.flashTone === 'error' ? 'error' : 'ok'} /> : null}
       <RecordSync kind="person" id={id} />
       <div className="px-6 pt-2">
         <RecordHeader

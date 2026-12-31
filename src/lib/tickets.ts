@@ -186,7 +186,7 @@ export async function undoDoNotContact(ref: SubjectRef, user: { id: string; name
   const r = await undoOptOut(ref, { actor, guard: { id: user.id, role: user.role, podIds: user.podIds }, now });
   if (!r.ok) return { ok: false, error: r.reason };
   await prisma.ticket.updateMany({ where: { kind: 'OPT_OUT', open: true, OR: [{ personId: { in: r.ids.people } }, { sandboxContactId: { in: r.ids.contacts } }] }, data: { open: false, resolvedById: user.id, resolvedAt: now, resolution: `Undone by ${user.name}.`, outcome: 'lifted' } });
-  const step = r.nextStep ? `Their next step is back: ${r.nextStep}.` : r.nextStepLost ? 'The CRM does not say what their next step was: set a new one.' : 'They had no next step.';
+  const step = r.nextStep ? `Their next step is back: ${r.nextStep}.` : r.nextStepKept ? 'The next step they have now stays.' : r.nextStepLost ? 'The CRM does not say what their next step was: set a new one.' : 'They had no next step.';
   return { ok: true, message: `They can be contacted again. ${step} Campaigns do not restart.${await stillBlocked(ref, now)}` };
 }
 
