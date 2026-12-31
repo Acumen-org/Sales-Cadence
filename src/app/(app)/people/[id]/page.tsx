@@ -5,11 +5,13 @@ import { canReadPerson } from '@/lib/people-scope';
 import { accountScopeCompanyIds } from '@/lib/accounts-query';
 import { notFound } from 'next/navigation';
 import { requireUser, toActor } from '@/lib/auth/current-user';
-import { canAct, loadPersonSubject } from '@/lib/outreach/guard';
+import { canAct, loadPersonSubject, optOutSourceWords } from '@/lib/outreach/guard';
+import { undoEffects } from '@/lib/outreach/undo-opt-out';
 import { openSuggestions } from '@/lib/outreach/suggestions';
 import { SuggestionList } from '@/components/calls/suggestions';
 import { formOptOut } from '@/lib/tickets';
-import { FormOptOutControls } from '@/components/tickets/close-ticket-form';
+import { FormOptOutControls, UndoDoNotContact } from '@/components/tickets/close-ticket-form';
+import { Flash } from '@/components/flash';
 import { personRef } from '@/lib/subject';
 import { nextActionAccess, REPEAT_LABELS } from '@/lib/next-actions';
 import { ACTION_LABELS } from '@/lib/sequences/steps';
@@ -56,7 +58,7 @@ const filled = <T extends { value: ReactNode }>(items: T[]) => items.filter((i) 
  * LinkedIn, opportunities and colleagues. Activity is one feed by day with a filter per kind; Emails
  * are conversations.
  */
-export default async function PersonPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ tab?: string; crmNotes?: string; crmEmails?: string }> }) {
+export default async function PersonPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ tab?: string; crmNotes?: string; crmEmails?: string; flash?: string; flashTone?: string }> }) {
   const user = await requireUser();
   const { id } = await params;
   const sp = await searchParams;
@@ -107,6 +109,9 @@ export default async function PersonPage({ params, searchParams }: { params: Pro
   const nowLocal = new Intl.DateTimeFormat('sv-SE', { timeZone: user.timezone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date()).replace(' ', 'T');
   // D4: an opt-out from the post-call form can be questioned by anyone and undone by an admin.
   const formOpt = person.optedOut ? await formOptOut(personRef(id)) : null;
+  // Anything else that opted them out says what it was, and an admin may take any of it back (31 Dec 2026).
+  const optedOutBy = person.optedOut && !formOpt ? audit.find((a) => a.entityType === 'person' && a.action === 'opted_out') : null;
+  const undo = person.optedOut && user.role === 'ADMIN' ? await undoEffects(personRef(id), (d) => formatInstant(d, user.timezone)) : null;
   const mayWorkNext = openNext ? openNext.foUserId === user.id || user.role === 'ADMIN' || (nextAccess.canAssign && nextAccess.fos.some((f) => f.id === openNext.foUserId)) : false;
 
   let notes: TwentyNote[] = [];
@@ -162,6 +167,7 @@ export default async function PersonPage({ params, searchParams }: { params: Pro
 
   return (
     <>
+      {typeof sp.flash === 'string' && sp.flash ? <Flash message={sp.flash.slice(0, 300)} tone={sp.flashTone === 'error' ? 'error' : 'ok'} /> : null}
       <RecordSync kind="person" id={id} />
       <div className="px-6 pt-2">
         <RecordHeader
@@ -187,10 +193,14 @@ export default async function PersonPage({ params, searchParams }: { params: Pro
         />
         {formOpt ? <div className="mt-2"><Notice tone="error"><span className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
           <span><span className="font-medium">Do not contact</span> since {formOpt.at ? formatInstant(formOpt.at, user.timezone) : 'the call'}: {formOpt.byName ?? 'a rep'} chose &quot;Asked not to be contacted&quot; on the post-call form.</span>
-          <FormOptOutControls subject={{ personId: id }} name={name} mayLift={user.role === 'ADMIN'} ticket={formOpt.ticket ? `Biz Ops are looking at it: raised by ${formOpt.ticket.raisedBy ?? 'someone'}.` : null} />
+          <FormOptOutControls subject={{ personId: id }} name={name} undo={undo} ticket={formOpt.ticket ? `Biz Ops are looking at it: raised by ${formOpt.ticket.raisedBy ?? 'someone'}.` : null} />
+        </span></Notice></div> : null}
+        {person.optedOut && !formOpt ? <div className="mt-2"><Notice tone="error"><span className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
+          <span><span className="font-semibold">Do not contact</span>{person.optedOutAt ? ` since ${formatInstant(person.optedOutAt, user.timezone)}` : ''}, from {optOutSourceWords(person.optOutSource)}{optedOutBy?.actorType === 'USER' && optedOutBy.actorLabel ? `, by ${optedOutBy.actorLabel}` : ''}.</span>
+          {undo ? <UndoDoNotContact subject={{ personId: id }} name={name} effects={undo} /> : null}
         </span></Notice></div> : null}
         {/* Consent only appears when there is a restriction: its absence is normal. */}
-        {person.dnd && !formOpt ? <div className="mt-2"><Notice tone="error">
+        {person.dnd && !person.optedOut ? <div className="mt-2"><Notice tone="error">
           <span className="font-medium">{optionLabel(person.dndReason ?? 'DO_NOT_CONTACT')}</span>, set in the CRM.
           {isUnmappedDndValue(person.dndReason, defaultTwentySchema) ? " This option is not in Cadence's field mapping; it is treated as do not contact. An admin should add it to the mapping or correct it in the CRM." : null}
         </Notice></div> : null}

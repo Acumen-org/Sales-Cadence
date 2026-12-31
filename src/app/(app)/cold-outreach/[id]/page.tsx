@@ -17,7 +17,7 @@ import { SubjectBadges } from '@/components/subject-badges';
 import { CallButton } from '@/components/calls/call-button';
 import { LogCallButton } from '@/components/calls/log-call';
 import { SuggestionList } from '@/components/calls/suggestions';
-import { FormOptOutControls } from '@/components/tickets/close-ticket-form';
+import { FormOptOutControls, UndoDoNotContact } from '@/components/tickets/close-ticket-form';
 import { EnrollmentActions } from '@/components/campaigns/enrollment-actions';
 import { RemoveFromCampaign } from '@/components/campaigns/add-to-campaign';
 import { UndoMoveButton } from '@/components/sandbox/move-undo';
@@ -134,7 +134,7 @@ function TopNotices({ m }: { m: ContactPage }) {
   if (b?.kind === 'do_not_contact') notices.push(<Notice key="b" tone="error"><div className="space-y-1.5">
     <div><span className="font-semibold">Do not contact</span>{b.since ? ` since ${b.since}` : ''}{b.by ? `, set by ${b.by}` : ''} on {b.where}.{b.reason ? ` Why: ${b.reason}` : ''}</div>
     <div>Do not email, call or message this person. Cadence blocks calls and campaigns.</div>
-    {m.formOpt ? <div className="flex flex-wrap items-center gap-2">{m.formOpt.lastTicket?.outcome === 'kept' ? <span className="text-[12.5px]">Biz Ops checked it: {m.formOpt.lastTicket.resolution ?? 'it stays'}.</span> : null}<FormOptOutControls subject={{ sandboxContactId: m.id }} name={m.name} mayLift={m.admin} ticket={m.formOpt.ticket ? `Biz Ops are looking at it: raised by ${m.formOpt.ticket.raisedBy ?? 'someone'}.` : null} />{m.formOpt.callId ? <Link href={`/calls/${m.formOpt.callId}`} className="text-[12.5px] underline">The call</Link> : null}</div> : null}
+    {m.formOpt ? <div className="flex flex-wrap items-center gap-2">{m.formOpt.lastTicket?.outcome === 'kept' ? <span className="text-[12.5px]">Biz Ops checked it: {m.formOpt.lastTicket.resolution ?? 'it stays'}.</span> : null}<FormOptOutControls subject={{ sandboxContactId: m.id }} name={m.name} undo={m.undo} ticket={m.formOpt.ticket ? `Biz Ops are looking at it: raised by ${m.formOpt.ticket.raisedBy ?? 'someone'}.` : null} />{m.formOpt.callId ? <Link href={`/calls/${m.formOpt.callId}`} className="text-[12.5px] underline">The call</Link> : null}</div> : m.undo ? <UndoDoNotContact subject={{ sandboxContactId: m.id }} name={m.name} effects={m.undo} /> : null}
   </div></Notice>);
   // B150: who, when, and what was cleared; N027: what can still be done.
   if (b?.kind === 'removed') notices.push(<Notice key="b" tone="warn"><div className="space-y-1">

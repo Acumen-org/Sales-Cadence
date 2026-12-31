@@ -4,7 +4,6 @@ import { env } from '../env';
 import { clientIp } from '../public-api/keys';
 import { apiError, authorize, checkContacts, contractOf, CONTRACTS, databaseDown, errorBody, MAX_BATCH, ownersList, pushAnswerFor, pushWithIdempotency, rateLimit, readJson, validateEnvelope, type ApiError } from './bellwether-api';
 import { decodeCursor, iso, statusByIds, statusChangedSince } from './status';
-import { suppressContacts, validateSuppress } from './bellwether-suppress';
 import { closeBellwetherTicket, raiseBellwetherTicket, validateClose, validateRaise } from './bellwether-tickets';
 
 /**
@@ -80,17 +79,15 @@ export async function handleCheck(req: Request): Promise<NextResponse> {
   });
 }
 
-/** Contract v1.1: a Do not contact set in Bellwether opts the person out in Cadence (B003). Counts against the push limit. */
+/**
+ * Closed (owner, 31 December 2026; contract 14.15): a Do not contact set in Bellwether stays in Bellwether.
+ * On 30 December an automation marked 1,099 people there, and through this door every one was opted out
+ * here and set to Do Not Disturb in the CRM. It reads nothing and changes nobody, whatever it is sent.
+ */
 export async function handleSuppress(req: Request): Promise<NextResponse> {
   return guarded(async () => {
-    const key = req.headers.get('x-cadence-api-key');
-    const denied = (await authorize(key, callerOf(req))) ?? (await rateLimit('push', key ?? ''));
-    if (denied) return errorResponse(denied);
-    const read = await readJson(req);
-    if (isError(read)) return errorResponse(read);
-    const request = validateSuppress(read.body);
-    if (isError(request)) return errorResponse(request);
-    return ok(await suppressContacts(request));
+    const denied = await authorize(req.headers.get('x-cadence-api-key'), callerOf(req));
+    return errorResponse(denied ?? apiError(410, 'gone', 'Closed since 31 December 2026. A Do not contact set in Bellwether stays in Bellwether; mark people in Cadence to stop contact here.'));
   });
 }
 

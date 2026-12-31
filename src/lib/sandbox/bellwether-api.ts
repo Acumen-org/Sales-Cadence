@@ -79,7 +79,7 @@ export async function authorize(header: string | null, caller: string | null = n
 }
 
 /**
- * 30 push (and check, and suppress) requests and 60 status (and owners) requests a minute per key.
+ * 30 push (and check) requests and 60 status (and owners) requests a minute per key.
  * U27: counted in the database, so the limit holds across every server process and restarts.
  */
 const LIMITS = { push: 30, status: 60 } as const;

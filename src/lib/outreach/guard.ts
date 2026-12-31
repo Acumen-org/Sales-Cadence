@@ -15,7 +15,7 @@ import { applyTransfer, podForOwner } from './transfer';
  * while the lock is held: callers make them after the transaction.
  */
 
-export type Act = 'note' | 'edit' | 'next_action' | 'call' | 'log_call' | 'form_next_step' | 'claim' | 'assign' | 'release' | 'enroll' | 'move' | 'undo' | 'opt_out' | 'lift_opt_out' | 'remove' | 'erase';
+export type Act = 'note' | 'edit' | 'next_action' | 'call' | 'log_call' | 'form_next_step' | 'claim' | 'assign' | 'release' | 'enroll' | 'move' | 'undo' | 'opt_out' | 'lift_opt_out' | 'undo_opt_out' | 'remove' | 'erase';
 
 /** The button that fixes a refusal, when there is one. */
 export type Fix = { label: string; href?: string | null };
@@ -59,10 +59,13 @@ export const WORK_ACTS = new Set<Act>(['note', 'edit', 'next_action', 'call', 'l
 /** Acts that count as activity on the contact, for retention (N032). */
 export const ACTIVITY_ACTS = new Set<Act>(['note', 'edit', 'next_action', 'call', 'log_call', 'form_next_step', 'claim', 'assign', 'enroll', 'undo']);
 
-const SOURCE_WORDS: Record<string, string> = { call_form: 'the post-call form', contact_page: 'the contact page', suppression_list: 'the suppression list', bellwether: 'Bellwether', erase: 'an erasure', skip_reason: 'a skipped step', person_page: 'the person page', email_reply: 'an email reply asking to stop' };
+const SOURCE_WORDS: Record<string, string> = { call_form: 'the post-call form', contact_page: 'the contact page', suppression_list: 'the suppression list', bellwether: 'Bellwether, before 31 December 2026', erase: 'an erasure', skip_reason: 'a skipped step', person_page: 'the person page', email_reply: 'an email reply asking to stop' };
 export const optOutSourceWords = (source: string | null | undefined) => SOURCE_WORDS[source ?? ''] ?? 'Cadence';
 
 const leadersOf = (pod: string | null) => (pod ? `the Senior FOs, Sales Leaders and Pod Managers of ${pod}` : 'the leaders of its pod');
+
+/** An admin may undo whatever set it (owner, 31 December 2026), except an erasure: that is a legal request. */
+const undoable = (source: string | null): Refusal | null => (source === 'erase' ? refuse('not_liftable', 'They were erased on request. That stays for good.') : null);
 
 /** Step 1 of the guard: which status allows which act. */
 function statusAllows(s: ColdSubject, act: Act): Refusal | null {
@@ -77,6 +80,7 @@ function statusAllows(s: ColdSubject, act: Act): Refusal | null {
     if (s.optOutSource !== 'call_form') return refuse('not_liftable', `Only an opt-out from the post-call form can be lifted. This one came from ${optOutSourceWords(s.optOutSource)}.`);
     return null;
   }
+  if (act === 'undo_opt_out') return s.status === 'OPTED_OUT' ? undoable(s.optOutSource) : refuse('not_liftable', s.status === 'MOVED' ? 'This contact is in the CRM now. Undo it on their People page.' : 'This contact is not Do not contact, or it was undone already.');
   if (s.status === 'ACTIVE') return null;
   if (s.status === 'OPTED_OUT') return refuse('opted_out', 'This contact was opted out; nothing was changed.');
   if (s.status === 'REMOVED') return refuse('removed', 'This contact was removed; nothing was changed.');
@@ -143,6 +147,8 @@ function ownershipRefusal(a: GuardActor, s: ColdSubject, act: Act, opts: CanActO
       return isAdmin(a) ? null : refuse('admins_only', 'Only admins can erase a contact.');
     case 'lift_opt_out':
       return isAdmin(a) || (isBizOps(a) && opts.viaTicket) ? null : refuse('admins_only', 'Only an admin, or Biz Ops closing its ticket, can lift an opt-out.');
+    case 'undo_opt_out':
+      return isAdmin(a) ? null : refuse('admins_only', 'Only an admin can undo a Do not contact.');
   }
 }
 
@@ -162,6 +168,10 @@ export function canAct(a: GuardActor, s: GuardSubject, act: Act, opts: CanActOpt
       if (!s.optedOut) return refuse('not_liftable', 'This person is not opted out in Cadence.');
       if (s.optOutSource !== 'call_form') return refuse('not_liftable', `Only an opt-out from the post-call form can be lifted. This one came from ${optOutSourceWords(s.optOutSource)}.`);
       return isAdmin(a) || (isBizOps(a) && opts.viaTicket) ? { ok: true } : refuse('admins_only', 'Only an admin, or Biz Ops closing its ticket, can lift an opt-out.');
+    }
+    if (act === 'undo_opt_out') {
+      if (!isAdmin(a)) return refuse('admins_only', 'Only an admin can undo a Do not contact.');
+      return s.optedOut ? undoable(s.optOutSource) ?? { ok: true } : refuse('not_liftable', 'This person is not Do not contact in Cadence, or it was undone already.');
     }
     if (act === 'opt_out' && s.optedOut) return refuse('already_opted_out', 'This person is already opted out.');
     return { ok: true };

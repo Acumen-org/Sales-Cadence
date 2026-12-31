@@ -4,6 +4,7 @@ import { logAudit, type AuditActor } from './audit';
 import { canCheckMeetingNumbers, type Actor } from './auth/rbac';
 import { coldRef, personRef, subjectHref, type SubjectRef } from './subject';
 import { liftOptOut } from './outreach/transitions';
+import { undoOptOut } from './outreach/undo-opt-out';
 import { contactability } from './outreach/contactability';
 import type { GuardActor } from './outreach/guard';
 import { leaveRowOut, type BaserowTicketDetails } from './baserow/tickets';
@@ -16,11 +17,10 @@ import { leaveRowOut, type BaserowTicketDetails } from './baserow/tickets';
  * itself (owner, 8 Dec 2026), a Baserow row it could not add as a meeting and a Baserow connection
  * that stopped working (kinds BASEROW_ROW and BASEROW_CONNECTION, src/lib/baserow/tickets.ts).
  *
- * A form opt-out can be lifted by any admin at any time with no reason, or by Biz Ops when they close
- * its ticket. Every lift goes through liftOptOut: audited with who and when, it removes only that
- * opt-out's own suppression rows, restarts nothing, and stamps optOutLiftedAt (with statusChangedAt)
- * for Bellwether's status feed. It never takes away a Do not contact Bellwether set: when Bellwether
- * marked the person too, the lift is refused and says so.
+ * Biz Ops may lift a form opt-out when they close its ticket: liftOptOut, audited with who and when,
+ * removes only that opt-out's own suppression rows, gives back the next step it cancelled, and stamps
+ * optOutLiftedAt (with statusChangedAt) for Bellwether's status feed. An admin undoes any Do not
+ * contact, whatever set it, at any time with no reason (undoDoNotContact, owner 31 Dec 2026).
  */
 
 /** Biz Ops and admins work the Tickets section. */
@@ -157,30 +157,37 @@ export async function raiseOptOutTicket(ref: SubjectRef, note: string, user: { i
   return { ok: true, id: ticket.id, message: 'Raised. Biz Ops will look at it and answer here.' };
 }
 
-/** Did Bellwether mark this person Do not contact too? Then a lift here would take that away: refused. */
-async function bellwetherStillSays(ref: SubjectRef, since: Date | null): Promise<boolean> {
-  const ids = [ref.id];
-  if (ref.kind === 'person') ids.push(...(await prisma.sandboxContact.findMany({ where: { twentyPersonId: ref.id }, select: { id: true } })).map((c) => c.id));
-  return (await prisma.auditLog.count({ where: { entityId: { in: ids }, action: 'bellwether_do_not_contact', ...(since ? { createdAt: { gte: since } } : {}) } })) > 0;
-}
-
 /**
- * Lift a form opt-out (D4): an admin at any time with no reason, or Biz Ops closing its ticket.
- * Its open ticket closes with it. The answer says what still blocks contact, if anything does.
+ * Lift a form opt-out (D4): Biz Ops, or an admin, closing its ticket. The ticket closes with it. The
+ * answer says what still blocks contact, if anything does.
  */
 export async function liftFormOptOut(ref: SubjectRef, user: { id: string; name: string; role: Role; podIds: string[] }, actor: AuditActor, opts: { viaTicket?: string; note?: string | null; now?: Date } = {}): Promise<{ ok: true; message: string } | { ok: false; error: string }> {
   const now = opts.now ?? new Date();
   const opt = await formOptOut(ref);
   if (!opt) return { ok: false, error: 'Only an opt-out from the post-call form can be lifted, and this one is not, or was lifted already.' };
-  if (await bellwetherStillSays(ref, opt.at)) return { ok: false, error: 'Bellwether marked this person Do not contact too. That stays, so the opt-out stays: ask in Bellwether first.' };
   const guard: GuardActor = { id: user.id, role: user.role, podIds: user.podIds };
   const r = await liftOptOut(ref, { actor, guard, now, viaTicket: Boolean(opts.viaTicket) });
   if (!r.ok) return { ok: false, error: r.reason };
-  // The ticket closes with the lift: the one Biz Ops is closing, or any left open when an admin lifts it directly.
   const resolution = opts.note?.trim() || `Lifted by ${user.name}.`;
   await prisma.ticket.updateMany({ where: { kind: 'OPT_OUT', open: true, ...subjectWhere(ref) }, data: { open: false, resolvedById: user.id, resolvedAt: now, resolution: resolution.slice(0, 1000), outcome: 'lifted' } });
+  return { ok: true, message: `Opt-out lifted. Their next step is back if they had one. Campaigns do not restart.${await stillBlocked(ref, now)}` };
+}
+
+async function stillBlocked(ref: SubjectRef, now: Date): Promise<string> {
   const still = await contactability(ref, { act: 'next_step', now });
-  return { ok: true, message: `Opt-out lifted. Nothing restarts: set a next step if one is wanted.${!still.ok && still.block !== 'no_channel' ? ` Still blocked: ${still.reason}` : ''}` };
+  return !still.ok && still.block !== 'no_channel' ? ` Still blocked: ${still.reason}` : '';
+}
+
+/**
+ * An admin takes a Do not contact back, whatever set it, for every record of the same person at once
+ * (undo-opt-out.ts). Any open "Think this is wrong?" ticket about them closes with it.
+ */
+export async function undoDoNotContact(ref: SubjectRef, user: { id: string; name: string; role: Role; podIds: string[] }, actor: AuditActor, now = new Date()): Promise<{ ok: true; message: string } | { ok: false; error: string }> {
+  const r = await undoOptOut(ref, { actor, guard: { id: user.id, role: user.role, podIds: user.podIds }, now });
+  if (!r.ok) return { ok: false, error: r.reason };
+  await prisma.ticket.updateMany({ where: { kind: 'OPT_OUT', open: true, OR: [{ personId: { in: r.ids.people } }, { sandboxContactId: { in: r.ids.contacts } }] }, data: { open: false, resolvedById: user.id, resolvedAt: now, resolution: `Undone by ${user.name}.`, outcome: 'lifted' } });
+  const step = r.nextStep ? `Their next step is back: ${r.nextStep}.` : r.nextStepKept ? 'The next step they have now stays.' : r.nextStepLost ? 'The CRM does not say what their next step was: set a new one.' : 'They had no next step.';
+  return { ok: true, message: `They can be contacted again. ${step} Campaigns do not restart.${await stillBlocked(ref, now)}` };
 }
 
 /** Biz Ops (or an admin) closes a ticket with a note; on an opt-out ticket they may lift the opt-out (D4). */

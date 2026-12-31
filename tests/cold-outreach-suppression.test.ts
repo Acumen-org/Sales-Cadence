@@ -181,7 +181,7 @@ describe('suppression follows the person', () => {
   });
 
   describe('D4: lifting a form opt-out', () => {
-    it('an admin lifts a form opt-out: active again, only its own suppressions go, nothing restarts', async () => {
+    it('an admin lifts a form opt-out: active again, only its own suppressions go', async () => {
       const c = await readyContact(b.users.alisa.id, b.pods.Alisa.id);
       const call = await logManualCall({ userId: b.users.alisa.id, sandboxContactId: c.id });
       await submitCallForm(call.id, { outcome: 'do_not_contact', rating: 2, notes: 'Stop', nextStep: 'none' }, { id: b.users.alisa.id, name: 'Alisa', timezone: 'Europe/London' });

@@ -76,6 +76,9 @@ type NoteInput = Parameters<TwentyClient['createNote']>[0];
 type TaskInput = Parameters<TwentyClient['createTask']>[0];
 type TaskPatch = Parameters<TwentyClient['updateTask']>[1];
 
+/** Whether Cadence has this person as Do not contact now; a queued CRM write from an earlier answer is dropped. */
+const blockedNow = async (personId: string) => (await prisma.personCache.findUnique({ where: { id: personId }, select: { optedOut: true } }))?.optedOut ?? false;
+
 async function replay(client: TwentyClient, row: TwentyWrite): Promise<string | null> {
   const payload = row.payload as Record<string, unknown>;
   switch (row.operation) {
@@ -122,11 +125,18 @@ async function replay(client: TwentyClient, row: TwentyWrite): Promise<string | 
     case 'setPersonDnd': {
       // An opt-out's Do not contact (D6), written again until Twenty takes it.
       const { id, dnd, reason } = payload as { id: string; dnd: boolean; reason?: string | null };
+      // Undone, or asked for again, while it waited: only what still holds is written.
+      if ((await blockedNow(id)) !== dnd) return id;
       await client.setPersonDnd(id, { dnd, reason: reason ?? null });
       return id;
     }
     case 'setPersonNextAction': {
       const { id, nextAction, nextActionDueDate } = payload as { id: string; nextAction: string | null; nextActionDueDate: string | null };
+      // Only an opt-out (clears it) and its undo (puts it back) wait here: neither is made once the other has
+      // happened, or over a newer step. Everyday next steps never come this way: they stay pending on the
+      // next step itself and are sent again from there (pushNextAction).
+      const clears = !nextAction && !nextActionDueDate;
+      if ((await blockedNow(id)) !== clears || (!clears && (await prisma.nextAction.count({ where: { personId: id, state: 'OPEN' } })))) return id;
       await client.setPersonNextAction(id, { nextAction, nextActionDueDate });
       return id;
     }

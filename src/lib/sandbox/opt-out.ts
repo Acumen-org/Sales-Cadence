@@ -8,7 +8,7 @@ import { isRoleEmail, normalizeLinkedin } from './normalize';
 /**
  * The one opt-out path (plan section 13, decision 23), now the state machine's (cold outreach PLAN
  * 8.5, src/lib/outreach/transitions.ts). The call form's "Asked not to be contacted", the contact
- * page's Opt out, an entry on the suppression list, Bellwether's Do not contact and erasure all come
+ * page's Opt out, an entry on the suppression list and erasure all come
  * here, so every one of them sets the contact's status to opted_out with statusChangedAt in the same
  * write, and Bellwether's status sync reads it.
  */
